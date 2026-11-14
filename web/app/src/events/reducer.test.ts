@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest'
+import { FIXTURE_NAMES, loadFixture } from '../sources/fixtures.ts'
+import {
+  MAX_SERIES_POINTS,
+  createInitialState,
+  mergeTaskOrder,
+  reduce,
+  reduceAll,
+  type MissionState,
+  type Phase,
+} from './reducer.ts'
+import { selectRuns, selectTasks } from './selectors.ts'
+import type { UiEvent } from './types.ts'
+
+const statuses = (state: MissionState) =>
+  Object.fromEntries(selectTasks(selectRuns(state)[0]).map((task) => [task.id, task.status]))
+
+describe('every fixture', () => {
+  it('has fixtures to test', () => {
+    expect(FIXTURE_NAMES.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it.each(FIXTURE_NAMES)('%s is a well-formed, internally consistent stream', (name) => {
+    const events = loadFixture(name)
+
+    expect(events[0].type).toBe('session.started')
+    events.forEach((event, index) => {
+      expect(event.seq).toBe(index + 1)
+      if (index > 0) expect(event.t).toBeGreaterThanOrEqual(events[index - 1].t)
+    })
+
+    // Every event that names a task must name one the reducer already knows.
+    let state = createInitialState()
+    for (const event of events) {
+      if ('taskId' in event && event.taskId && 'runId' in event) {
+        expect(state.runs[event.runId]?.tasks[event.taskId], `${event.type} -> ${event.taskId}`).toBeDefined()
+      }
+      state = reduce(state, event)
+    }
+
+    const run = selectRuns(state)[0]
+    expect(run.phase).toBe('finished')
+    expect(run.finished).not.toBeNull()
+    expect(state.lastSeq).toBe(events.length)
+    // Nothing is left half-done after the run ends.
+    for (const task of selectTasks(run)) {
+      expect(['running', 'verifying', 'pending']).not.toContain(task.status)
+    }
+  })
+})
+
+describe('partial-rotation.llm-replan', () => {
+  const events = loadFixture('partial-rotation.llm-replan')
+  const state = reduceAll(events)
+  const run = selectRuns(state)[0]
+
+  it('recovers: one deviated task, one correction, a second plan version', () => {
+    expect(statuses(state)).toEqual({
+      t1: 'verified',
+      t2: 'verified',
+      t3: 'deviated',
+      t3b: 'verified',
+      t4: 'verified',
+    })
+    expect(run.taskOrder).toEqual(['t1', 't2', 't3', 't3b', 't4'])
+    expect(run.plan?.version).toBe(2)
+    expect(run.corrections).toBe(1)
+    expect(run.tasks['t3b'].introducedIn).toBe(2)
+    expect(run.tasks['t3b'].attempt).toBe(1)
+  })
+
+  it('records each plan revision with what it added and removed', () => {
+    expect(run.revisions).toHaveLength(2)
+    expect(run.revisions[0]).toMatchObject({ version: 1, added: ['t1', 't2', 't3', 't4'], removed: [] })
+    expect(run.revisions[1]).toMatchObject({
+      version: 2,
+      reason: 'Task 3 stopped at 58° of 90°',
+      added: ['t3b'],
+      removed: [],
+    })
+    // The correction and the revision it caused share a moment, so the UI can link them.
+    expect(run.tasks['t3'].correction?.at).toBe(run.revisions[1].t)
+  })
+
+  it('records the diagnosis, the correction, and the injected fault on the failed task', () => {
+    const t3 = run.tasks['t3']
+    expect(t3.observed).toBe(58)
+    expect(t3.residual).toBe(32)
+    expect(t3.diagnosis?.failure).toBe('partial')
+    expect(t3.correction).toMatchObject({ source: 'llm', kind: 'replan', attempt: 1 })
+    expect(t3.faults).toHaveLength(1)
+    expect(run.fault?.id).toBe('partial_rotation_64')
+  })
+
+  it('accounts for LLM time and notes', () => {
+    expect(run.llmCalls).toBe(2)
+    expect(run.llmMs).toBe(9800)
+    expect(run.thinking).toBeNull()
+    expect(run.notes).toHaveLength(1)
+    expect(run.notes[0].afterTaskId).toBe('t3')
+  })
+
+  it('reports success and agrees with ground truth', () => {
+    expect(run.finished).toMatchObject({ outcome: 'success', truth: 'success' })
+    expect(run.finished?.stats).toMatchObject({ corrections: 1, safetyRejections: 0, llmMs: 9800 })
+  })
+
+  it('moves through the loop phases in order', () => {
+    const phases: Phase[] = []
+    let current = createInitialState()
+    for (const event of events) {
+      current = reduce(current, event)
+      const phase = current.runs['run_1']?.phase
+      if (phase && phases.at(-1) !== phase) phases.push(phase)
+    }
+    expect(phases).toEqual([
+      'planning',
+      'executing',
+      'verifying',
+      'executing',
+      'verifying',
+      'executing',
+      'verifying',
+      'diagnosing',
+      'correcting',
+      'executing',
+      'verifying',
+      'executing',
+      'verifying',
+      'executing',
+      'finished',
+    ])
+  })
+
+  it('buffers telemetry and ground truth, with markers for the recorder chart', () => {
+    expect(run.telemetry.length).toBeGreaterThan(100)
+    expect(run.truth.length).toBe(run.telemetry.length)
+    expect(run.truth.at(-1)?.yawDeg).toBe(90)
+    expect(run.telemetry.at(-1)?.flightState).toBe('landed')
+    expect(run.markers.filter((marker) => marker.kind === 'command')).toHaveLength(5)
+    expect(run.markers.filter((marker) => marker.kind === 'fault')).toHaveLength(1)
+    expect(run.markers.find((marker) => marker.kind === 'verify' && marker.taskId === 't3')?.ok).toBe(false)
+  })
+})
+
+describe('partial-rotation.open-loop', () => {
+  const state = reduceAll(loadFixture('partial-rotation.open-loop'))
+  const run = selectRuns(state)[0]
+
+  it('never verifies, so the failure is silent', () => {
+    expect(Object.values(statuses(state))).toEqual(['unverified', 'unverified', 'unverified', 'unverified'])
+    expect(run.corrections).toBe(0)
+    expect(run.tasks['t3'].diagnosis).toBeUndefined()
+  })
+
+  it('claims success while ground truth says failed', () => {
+    expect(run.finished).toMatchObject({ outcome: 'success', truth: 'failed' })
+    expect(run.finished?.truthDetail).toMatch(/58/)
+  })
+})
+
+describe('limit-conflict.rule-based', () => {
+  const state = reduceAll(loadFixture('limit-conflict.rule-based'))
+  const run = selectRuns(state)[0]
+
+  it('blocks the climb, replaces the rotation, and lands', () => {
+    expect(statuses(state)).toEqual({ t1: 'verified', t2: 'blocked', t3: 'replaced', t4: 'verified' })
+    // Replaced tasks keep their old position so the UI can show them struck through.
+    expect(run.taskOrder).toEqual(['t1', 't2', 't3', 't4'])
+    expect(run.safetyRejections).toBe(1)
+    expect(run.tasks['t2'].safety).toMatchObject({ verdict: 'rejected', rule: 'altitude_limit' })
+    expect(run.tasks['t2'].commands).toHaveLength(0)
+  })
+
+  it('records the dropped rotation as removed in the revision', () => {
+    expect(run.revisions[1]).toMatchObject({ version: 2, reason: 'Rule: land and report', added: [], removed: ['t3'] })
+  })
+
+  it('records a rule-sourced correction and a failed outcome', () => {
+    expect(run.tasks['t2'].correction).toMatchObject({ source: 'rule', kind: 'land_and_report' })
+    expect(run.finished).toMatchObject({ outcome: 'failed', truth: 'failed' })
+  })
+})
+
+describe('mergeTaskOrder', () => {
+  it('inserts new tasks before the next surviving task', () => {
+    expect(mergeTaskOrder(['a', 'b', 'c'], ['a', 'b', 'x', 'c'])).toEqual(['a', 'b', 'x', 'c'])
+  })
+
+  it('keeps removed tasks at their old position', () => {
+    expect(mergeTaskOrder(['a', 'b', 'c'], ['a', 'c'])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('appends tasks that come after everything known', () => {
+    expect(mergeTaskOrder(['a'], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('handles an empty previous order', () => {
+    expect(mergeTaskOrder([], ['a', 'b'])).toEqual(['a', 'b'])
+  })
+
+  it('does not duplicate ids when the new plan reorders survivors', () => {
+    const merged = mergeTaskOrder(['a', 'b', 'c'], ['c', 'a', 'b'])
+    expect([...merged].sort()).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('reduce edge cases', () => {
+  const events = loadFixture('partial-rotation.llm-replan')
+
+  it('ignores events at or below lastSeq (safe for resume)', () => {
+    const head = events.slice(0, 120)
+    const once = reduceAll(head)
+    const again = reduceAll(head.slice(60), once)
+    expect(again).toBe(once)
+  })
+
+  it('discards earlier state when a new session starts', () => {
+    const first = reduceAll(events.slice(0, 80))
+    const restarted = reduce(first, events[0])
+    expect(restarted.runOrder).toEqual([])
+    expect(restarted.lastSeq).toBe(1)
+  })
+
+  it('ignores events for a run it has never seen', () => {
+    const state = reduceAll(events.slice(0, 1))
+    const stray: UiEvent = {
+      seq: 2,
+      t: 10,
+      type: 'telemetry.sample',
+      runId: 'ghost',
+      altitudeCm: 1,
+      yawDeg: 1,
+      batteryPct: 90,
+      flightState: 'hovering',
+    }
+    const next = reduce(state, stray)
+    expect(next.runs).toEqual({})
+    expect(next.lastSeq).toBe(2)
+  })
+
+  it('caps the telemetry buffer', () => {
+    let state = reduceAll(events.slice(0, events.findIndex((event) => event.type === 'run.started') + 1))
+    for (let i = 0; i < MAX_SERIES_POINTS + 25; i++) {
+      state = reduce(state, {
+        seq: state.lastSeq + 1,
+        t: 10_000 + i,
+        type: 'telemetry.sample',
+        runId: 'run_1',
+        altitudeCm: i,
+        yawDeg: 0,
+        batteryPct: 90,
+        flightState: 'hovering',
+      })
+    }
+    const telemetry = state.runs['run_1'].telemetry
+    expect(telemetry).toHaveLength(MAX_SERIES_POINTS)
+    expect(telemetry.at(-1)?.altitudeCm).toBe(MAX_SERIES_POINTS + 24)
+  })
+
+  it('keeps unrelated slices referentially stable when only telemetry changes', () => {
+    const base = reduceAll(events.slice(0, 200))
+    const next = reduce(base, {
+      seq: base.lastSeq + 1,
+      t: base.now + 200,
+      type: 'telemetry.sample',
+      runId: 'run_1',
+      altitudeCm: 50,
+      yawDeg: 0,
+      batteryPct: 90,
+      flightState: 'hovering',
+    })
+    expect(next.runs['run_1'].tasks).toBe(base.runs['run_1'].tasks)
+    expect(next.links).toBe(base.links)
+  })
+})

@@ -1,0 +1,63 @@
+import type { FlightState, MissionState } from '@/events'
+import { SCENARIO_LABEL } from './labels.ts'
+
+/** Display text and tone for the drone and the mission, derived from the mission state. */
+
+export const FLIGHT_STATE_LABEL: Record<FlightState, string> = {
+  landed: 'Landed',
+  taking_off: 'Taking off',
+  hovering: 'Hovering',
+  moving: 'Moving',
+  landing: 'Landing',
+}
+
+export type DroneTone = 'ok' | 'warn' | 'danger' | 'unknown'
+
+export interface DroneStatus {
+  tone: DroneTone
+  label: string
+}
+
+/** The latest telemetry flight state across runs, if any. */
+function latestFlightState(mission: MissionState): FlightState | undefined {
+  for (let i = mission.runOrder.length - 1; i >= 0; i--) {
+    const point = mission.runs[mission.runOrder[i]]?.telemetry.at(-1)
+    if (point) return point.flightState
+  }
+  return undefined
+}
+
+/** One-glance drone health: link first, then the safety state, then what the drone is doing. */
+export function droneStatus(mission: MissionState): DroneStatus {
+  if (!mission.session) return { tone: 'unknown', label: 'No session' }
+
+  const link = mission.links.pi_drone
+  if (!link) return { tone: 'unknown', label: 'Waiting for the drone link' }
+  if (link.state === 'down') return { tone: 'danger', label: 'Drone link lost' }
+
+  switch (mission.safety.state) {
+    case 'killed':
+      return { tone: 'danger', label: 'Motors cut' }
+    case 'landing':
+      return { tone: 'warn', label: 'Landing on request' }
+    case 'holding':
+      return { tone: 'warn', label: 'Holding position' }
+    case 'normal':
+      break
+  }
+
+  if (link.state === 'degraded') return { tone: 'warn', label: 'Link degraded' }
+
+  const flight = latestFlightState(mission)
+  return { tone: 'ok', label: flight ? FLIGHT_STATE_LABEL[flight] : 'Connected' }
+}
+
+/** The mission title: a friendly scenario name, else the instruction shortened, else a placeholder. */
+export function missionTitle(mission: MissionState): string {
+  const first = mission.runOrder[0] ? mission.runs[mission.runOrder[0]] : undefined
+  if (!first) return 'New mission'
+  const scenario = first.scenarioId ? SCENARIO_LABEL[first.scenarioId] : undefined
+  if (scenario) return scenario
+  const text = first.instruction.trim()
+  return text.length > 36 ? `${text.slice(0, 35).trimEnd()}…` : text
+}

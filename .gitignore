@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Dependencies and build output (the app has its own .gitignore too)
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Logs
+*.log
+
+# Secrets: API keys for the model providers must never be committed
+.env
+.env.*
+!.env.example
+
+# Python backend (not started yet)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local tool state. .claude/launch.json (the preview config) is tracked on purpose.
+.claude/settings.local.json
+**/.claude/worktrees/

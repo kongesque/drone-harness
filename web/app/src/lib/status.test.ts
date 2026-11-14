@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import { createInitialState, reduce, reduceAll, type UiEvent } from '@/events'
+import { loadFixture } from '@/sources/fixtures'
+import { droneStatus, missionTitle } from './status.ts'
+
+const events = loadFixture('partial-rotation.llm-replan')
+const upTo = (predicate: (event: UiEvent) => boolean) => reduceAll(events.slice(0, events.findIndex(predicate) + 1))
+
+describe('droneStatus', () => {
+  it('is unknown before any session', () => {
+    expect(droneStatus(createInitialState())).toEqual({ tone: 'unknown', label: 'No session' })
+  })
+
+  it('waits for the drone link after the session starts', () => {
+    expect(droneStatus(reduceAll(events.slice(0, 1)))).toEqual({
+      tone: 'unknown',
+      label: 'Waiting for the drone link',
+    })
+  })
+
+  it('is ok and says "Connected" before telemetry arrives', () => {
+    expect(droneStatus(reduceAll(events.slice(0, 4)))).toEqual({ tone: 'ok', label: 'Connected' })
+  })
+
+  it('reports what the drone is doing once telemetry flows', () => {
+    const hovering = upTo((e) => e.type === 'diagnosis.created')
+    expect(droneStatus(hovering)).toEqual({ tone: 'ok', label: 'Hovering' })
+    const moving = upTo((e) => e.type === 'task.started' && e.taskId === 't3b')
+    // Right at task start the drone has not moved yet; check a later telemetry sample instead.
+    expect(droneStatus(moving).tone).toBe('ok')
+  })
+
+  it('warns when the link degrades and shows danger when it is lost', () => {
+    const base = reduceAll(events.slice(0, 4))
+    const linkEvent = (state: 'degraded' | 'down'): UiEvent => ({
+      seq: base.lastSeq + 1,
+      t: base.now,
+      type: 'link.status',
+      link: 'pi_drone',
+      state,
+    })
+    expect(droneStatus(reduce(base, linkEvent('degraded')))).toEqual({ tone: 'warn', label: 'Link degraded' })
+    expect(droneStatus(reduce(base, linkEvent('down')))).toEqual({ tone: 'danger', label: 'Drone link lost' })
+  })
+
+  it('lets a safety stop override a healthy link', () => {
+    const base = reduceAll(events.slice(0, 4))
+    const stop = (state: 'holding' | 'landing' | 'killed'): UiEvent => ({
+      seq: base.lastSeq + 1,
+      t: base.now,
+      type: 'safety.state',
+      state,
+      source: 'hardware',
+    })
+    expect(droneStatus(reduce(base, stop('holding')))).toEqual({ tone: 'warn', label: 'Holding position' })
+    expect(droneStatus(reduce(base, stop('killed')))).toEqual({ tone: 'danger', label: 'Motors cut' })
+  })
+})
+
+describe('missionTitle', () => {
+  it('is a placeholder with no run', () => {
+    expect(missionTitle(createInitialState())).toBe('New mission')
+  })
+
+  it('uses the scenario name when it is known', () => {
+    expect(missionTitle(reduceAll(events))).toBe('Partial rotation')
+  })
+
+  it('falls back to the instruction, shortened', () => {
+    const state = reduceAll(events)
+    const run = state.runs['run_1']
+    const custom = {
+      ...state,
+      runs: {
+        ...state.runs,
+        run_1: { ...run, scenarioId: undefined, instruction: 'Take off, go up 50 cm, rotate right 90 degrees, then land.' },
+      },
+    }
+    const title = missionTitle(custom)
+    expect(title.length).toBeLessThanOrEqual(36)
+    expect(title.endsWith('…')).toBe(true)
+  })
+})

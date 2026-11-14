@@ -1,0 +1,424 @@
+/**
+ * Event contract between the backend (Raspberry Pi) and the UI.
+ *
+ * The UI is a pure function of an ordered stream of these events. The backend owns all
+ * mission state and all safety decisions; the UI only renders events and sends requests
+ * (see ClientMessage). Human-readable catalog: docs/event-contract.md.
+ *
+ * Rules:
+ * - Every event has `seq` (strictly increasing, 1-based, used for resume and de-duplication)
+ *   and `t` (milliseconds since the session started, used for replay pacing).
+ * - Run-scoped events carry `runId`. Session-scoped events do not.
+ * - This file must stay import-free: scripts run it directly in Node (type stripping).
+ * - Changes are additive where possible. Bump SCHEMA_VERSION on a breaking change.
+ */
+
+export const SCHEMA_VERSION = 1
+
+// ---------------------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------------------
+
+export type Mode = 'sim' | 'real'
+
+/** The four conditions from docs/design-decisions.md (7.5). */
+export type Strategy = 'open_loop' | 'verify_abort' | 'rule_based' | 'llm_replan'
+
+export type RunId = string
+export type TaskId = string
+
+export interface SafetyLimits {
+  maxAltitudeCm: number
+  minBatteryPct: number
+}
+
+export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'
+export type LinkState = 'ok' | 'degraded' | 'down'
+
+export type PreflightCheckId =
+  | 'ui_pi_link'
+  | 'pi_drone_link'
+  | 'llm_reachable'
+  | 'telemetry_fresh'
+  | 'battery'
+  | 'geofence'
+  | 'stop_button'
+  | 'area_clear'
+export type CheckState = 'pending' | 'pass' | 'fail'
+
+export type SafetyState = 'normal' | 'holding' | 'landing' | 'killed'
+export type StopSource = 'ui' | 'hardware' | 'agent' | 'supervisor'
+export type SafetyRule =
+  | 'altitude_limit'
+  | 'battery_min'
+  | 'rate_limit'
+  | 'unsupported_action'
+  | 'state_check'
+
+export type FlightState = 'landed' | 'taking_off' | 'hovering' | 'moving' | 'landing'
+
+/** The supported action set (proposal section B). `move` cannot be verified from basic telemetry. */
+export type ActionSpec =
+  | { kind: 'takeoff' }
+  | { kind: 'land' }
+  | { kind: 'rotate'; direction: 'cw' | 'ccw'; degrees: number }
+  | { kind: 'ascend'; cm: number }
+  | { kind: 'descend'; cm: number }
+  | { kind: 'move'; direction: 'forward' | 'back'; cm: number }
+  | { kind: 'hover'; seconds: number }
+  | { kind: 'abort' }
+
+export type Metric = 'altitude_cm' | 'yaw_delta_deg'
+
+/**
+ * What the deterministic verifier expects after a task. Derived by code from the requested
+ * action, never supplied by the LLM. For `yaw_delta_deg`, `target` is relative and `baseline`
+ * is the absolute yaw at task start, so the UI can compute the live delta from telemetry.
+ */
+export interface Expectation {
+  metric: Metric
+  target: number
+  tolerance: number
+  baseline?: number
+}
+
+export interface PlanTask {
+  /** Stable across plan versions: unchanged tasks keep their id, new tasks get a new one. */
+  id: TaskId
+  action: ActionSpec
+  /** Short human label, for example "Rotate right 90°". */
+  label: string
+  rationale?: string
+  /** False for actions the basic telemetry cannot confirm (forward/back). */
+  verifiable: boolean
+}
+
+/** How the agent read an ambiguous phrase, shown as chips before flight. */
+export interface Interpretation {
+  phrase: string
+  meaning: string
+}
+
+export interface Plan {
+  id: string
+  /** 1 for the first plan; incremented by each revision. */
+  version: number
+  tasks: PlanTask[]
+  interpretations?: Interpretation[]
+  requiresApproval: boolean
+  rationale?: string
+}
+
+export type FailureType =
+  | 'no_change'
+  | 'partial'
+  | 'overshoot'
+  | 'wrong_direction'
+  | 'delayed'
+  | 'telemetry_stale'
+  | 'rejected'
+  | 'persistent'
+  | 'unknown'
+
+export type CorrectionKind =
+  | 'resend'
+  | 'residual'
+  | 'replan'
+  | 'skip_step'
+  | 'land_and_report'
+  | 'abort'
+
+export type CorrectionSource = 'rule' | 'llm'
+
+/** `success`/`failed` are what the system itself reports. `stopped` is a human stop. */
+export type RunOutcome = 'success' | 'failed' | 'aborted' | 'stopped'
+
+export type VerifyVerdict = 'verified' | 'deviated' | 'unverified' | 'stale'
+
+export interface RunStats {
+  totalMs: number
+  llmMs: number
+  flightMs: number
+  corrections: number
+  safetyRejections: number
+}
+
+// ---------------------------------------------------------------------------
+// Events (server -> UI)
+// ---------------------------------------------------------------------------
+
+interface Base {
+  seq: number
+  t: number
+}
+
+// ---- Session scope
+
+/** First event of a stream. A UI that receives it discards any previous state. */
+export interface SessionStartedEvent extends Base {
+  type: 'session.started'
+  schemaVersion: number
+  mode: Mode
+  limits: SafetyLimits
+}
+
+export interface LinkStatusEvent extends Base {
+  type: 'link.status'
+  link: LinkId
+  state: LinkState
+  latencyMs?: number
+}
+
+export interface PreflightCheckEvent extends Base {
+  type: 'preflight.check'
+  check: PreflightCheckId
+  state: CheckState
+  detail?: string
+}
+
+export interface SafetyStateEvent extends Base {
+  type: 'safety.state'
+  state: SafetyState
+  source: StopSource
+  reason?: string
+}
+
+export interface SystemNoticeEvent extends Base {
+  type: 'system.notice'
+  level: 'info' | 'warn' | 'error'
+  text: string
+  code?: string
+  runId?: RunId
+}
+
+// ---- Run scope
+
+export interface RunStartedEvent extends Base {
+  type: 'run.started'
+  runId: RunId
+  instruction: string
+  strategy: Strategy
+  scenarioId?: string
+  /** Set when a fault is being injected on purpose. The UI must label it. */
+  fault?: { id: string; label: string }
+  model?: { id: string; effort?: string }
+  retryCap: number
+  seed?: number
+}
+
+export interface LlmCallStartedEvent extends Base {
+  type: 'llm.call_started'
+  runId: RunId
+  callId: string
+  purpose: 'plan' | 'correct'
+}
+
+export interface LlmCallFinishedEvent extends Base {
+  type: 'llm.call_finished'
+  runId: RunId
+  callId: string
+  latencyMs: number
+  outcome: 'ok' | 'refusal' | 'error'
+  /** The model that actually answered (differs from the requested one after a fallback). */
+  model?: string
+  inputTokens?: number
+  outputTokens?: number
+}
+
+export interface PlanCreatedEvent extends Base {
+  type: 'plan.created'
+  runId: RunId
+  plan: Plan
+}
+
+export interface PlanRevisedEvent extends Base {
+  type: 'plan.revised'
+  runId: RunId
+  plan: Plan
+  reason: string
+}
+
+export interface PlanApprovedEvent extends Base {
+  type: 'plan.approved'
+  runId: RunId
+  planId: string
+  by: 'user' | 'auto'
+}
+
+export interface UserMessageEvent extends Base {
+  type: 'message.user'
+  runId?: RunId
+  text: string
+}
+
+export interface AgentMessageEvent extends Base {
+  type: 'message.agent'
+  runId: RunId
+  text: string
+}
+
+export interface TaskStartedEvent extends Base {
+  type: 'task.started'
+  runId: RunId
+  taskId: TaskId
+  /** 0 for tasks in the original plan; 1..retryCap for tasks created by a correction. */
+  attempt: number
+  /** Null when the task cannot be verified (open-loop, or move). */
+  expected: Expectation | null
+}
+
+export interface SafetyVerdictEvent extends Base {
+  type: 'safety.verdict'
+  runId: RunId
+  taskId: TaskId
+  /** The safety layer rejects unsafe commands; it never silently clamps them. */
+  verdict: 'allowed' | 'rejected'
+  rule?: SafetyRule
+  message?: string
+}
+
+export interface CommandSentEvent extends Base {
+  type: 'command.sent'
+  runId: RunId
+  taskId: TaskId
+  commandId: string
+  /** The raw drone command, for example "cw 90". Shown in the developer drawer. */
+  raw: string
+}
+
+export interface CommandResultEvent extends Base {
+  type: 'command.result'
+  runId: RunId
+  commandId: string
+  outcome: 'ok' | 'error' | 'timeout'
+  response?: string
+  latencyMs?: number
+}
+
+export interface FaultInjectedEvent extends Base {
+  type: 'fault.injected'
+  runId: RunId
+  taskId?: TaskId
+  faultId: string
+  description: string
+}
+
+/** What the agent sees. May be delayed or noisy on purpose in a fault scenario. */
+export interface TelemetrySampleEvent extends Base {
+  type: 'telemetry.sample'
+  runId: RunId
+  altitudeCm: number
+  yawDeg: number
+  batteryPct: number
+  flightState: FlightState
+}
+
+/** Simulator ground truth. Never sent in REAL mode. */
+export interface TruthSampleEvent extends Base {
+  type: 'truth.sample'
+  runId: RunId
+  altitudeCm: number
+  yawDeg: number
+}
+
+export interface VerifyStartedEvent extends Base {
+  type: 'verify.started'
+  runId: RunId
+  taskId: TaskId
+  settleTimeoutMs: number
+}
+
+export interface VerifyResultEvent extends Base {
+  type: 'verify.result'
+  runId: RunId
+  taskId: TaskId
+  verdict: VerifyVerdict
+  expected: Expectation | null
+  observed: number | null
+  /** target - observed, signed. Null when there is nothing to compare. */
+  residual: number | null
+  settledMs?: number
+}
+
+export interface DiagnosisCreatedEvent extends Base {
+  type: 'diagnosis.created'
+  runId: RunId
+  taskId: TaskId
+  failure: FailureType
+  summary: string
+}
+
+/** The decision record. Any resulting task changes arrive as a following plan.revised. */
+export interface CorrectionChosenEvent extends Base {
+  type: 'correction.chosen'
+  runId: RunId
+  taskId: TaskId
+  /** 1-based count of corrections used so far in this run. */
+  attempt: number
+  source: CorrectionSource
+  kind: CorrectionKind
+  rationale?: string
+  /** Identifies the rule when source is "rule". */
+  ruleId?: string
+}
+
+export interface RunFinishedEvent extends Base {
+  type: 'run.finished'
+  runId: RunId
+  outcome: RunOutcome
+  /** What the system tells the user. */
+  report: string
+  /** Simulator ground-truth judgment of the goal. Null in REAL mode. */
+  truth: 'success' | 'failed' | null
+  truthDetail?: string
+  stats: RunStats
+}
+
+export type UiEvent =
+  | SessionStartedEvent
+  | LinkStatusEvent
+  | PreflightCheckEvent
+  | SafetyStateEvent
+  | SystemNoticeEvent
+  | RunStartedEvent
+  | LlmCallStartedEvent
+  | LlmCallFinishedEvent
+  | PlanCreatedEvent
+  | PlanRevisedEvent
+  | PlanApprovedEvent
+  | UserMessageEvent
+  | AgentMessageEvent
+  | TaskStartedEvent
+  | SafetyVerdictEvent
+  | CommandSentEvent
+  | CommandResultEvent
+  | FaultInjectedEvent
+  | TelemetrySampleEvent
+  | TruthSampleEvent
+  | VerifyStartedEvent
+  | VerifyResultEvent
+  | DiagnosisCreatedEvent
+  | CorrectionChosenEvent
+  | RunFinishedEvent
+
+export type UiEventType = UiEvent['type']
+
+// ---------------------------------------------------------------------------
+// Requests (UI -> server). The UI asks; the backend decides.
+// ---------------------------------------------------------------------------
+
+export type ClientMessage =
+  | {
+      type: 'run.start'
+      instruction: string
+      strategy: Strategy
+      scenarioId?: string
+      faultId?: string
+      model?: { id: string; effort?: string }
+    }
+  | { type: 'plan.approve'; runId: RunId; planId: string }
+  | { type: 'user.message'; runId?: RunId; text: string }
+  | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }
+  | { type: 'safety.release' }
+  | { type: 'preflight.confirm'; check: 'area_clear' }
+  | { type: 'stream.resume'; afterSeq: number }

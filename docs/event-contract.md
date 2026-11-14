@@ -1,0 +1,72 @@
+# Event contract (UI and backend)
+
+Status: draft, schema version 1. The exact field shapes live in [app/src/events/types.ts](../web/app/src/events/types.ts), which is the source of truth. This page explains the model and lists the events. Sample streams are in [fixtures/](../web/fixtures/README.md).
+
+## Model
+
+- The UI is a **pure function of an ordered event stream**. The backend (on the Pi) owns all mission state and all safety decisions. The UI renders events and sends requests.
+- Every event is one JSON object with `type`, `seq` (strictly increasing, 1-based), and `t` (milliseconds since the session started). `seq` supports resume and de-duplication. `t` supports replay pacing.
+- **Session-scoped** events have no `runId`. **Run-scoped** events carry `runId`. Telemetry is run-scoped because each run has its own drone (three in the sim Compare view).
+- A `session.started` event resets the UI's state. It is always the first event.
+- Fixtures and live streams use the same format, so a recorded run replays identically.
+
+## Server to UI events
+
+| Scope | Event | Purpose |
+|---|---|---|
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version |
+| Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
+| Session | `preflight.check` | One pre-flight check passing, failing, or pending |
+| Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor) |
+| Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap |
+| Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
+| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |
+| Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
+| Run | `message.user`, `message.agent` | Steering messages and short agent notes |
+| Run | `task.started` | A task began, with the **expectation** the verifier derived in code (target, tolerance, baseline), or null if unverifiable |
+| Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
+| Run | `command.sent`, `command.result` | The raw drone command and its outcome |
+| Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
+| Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state |
+| Run | `truth.sample` | Simulator ground truth. Never sent in REAL mode |
+| Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
+| Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent) and a summary |
+| Run | `correction.chosen` | The decision record: source (`rule` or `llm`), kind (resend, residual, replan, skip step, land and report, abort), rationale |
+| Run | `run.finished` | System-reported outcome, the report text, ground-truth judgment (sim only), and run statistics |
+
+## UI to server requests
+
+The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts`.
+
+| Request | Purpose |
+|---|---|
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, and model |
+| `plan.approve` | Approve a plan that requires approval |
+| `user.message` | A steering message, optionally tied to a run |
+| `safety.stop` | `hold`, `land`, or `kill`. Must reach the drone without passing through the LLM or agent |
+| `safety.release` | Release a hold (assumed; semantics to confirm) |
+| `preflight.confirm` | Human confirmation of "area clear" |
+| `stream.resume` | Ask for events after a given `seq` |
+
+## Derived in the UI (not sent)
+
+- **Phase** (`planning`, `awaiting_approval`, `executing`, `verifying`, `diagnosing`, `correcting`, `finished`). It drives the Observe, Verify, Diagnose, Correct strip. See `reducer.ts`.
+- **Task status** (`pending`, `running`, `verifying`, `verified`, `unverified`, `deviated`, `blocked`, `replaced`, `skipped`), from the task and verification events.
+- **Replaced tasks:** a task missing from a revised plan keeps its place and becomes `replaced`, so the UI can show it struck through.
+- **LLM time vs. flight time:** accumulated from `llm.call_finished`.
+- **Live observation:** the current reading against the expectation, computed from the latest telemetry. Yaw is the signed change since the task's baseline.
+
+## Rules for changes
+
+- Prefer **additive** changes (new optional fields, new event types). Bump `SCHEMA_VERSION` for breaking ones.
+- Adding an event type means updating `UiEvent`, the exhaustive list in `parse.ts`, and the reducer. The compiler enforces the second and third.
+- Keep `types.ts` import-free: scripts run it directly in Node.
+
+## Open items
+
+- `safety.release` semantics (what resumes after a hold) are assumed.
+- `move` actions (forward and back) are in the vocabulary but their verification is always `unverified`.
+- `limits` carries only altitude and battery for now. Add fields as the safety layer grows.
+- The backend's real telemetry rate is unknown. The fixtures use 5 Hz.
+- Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

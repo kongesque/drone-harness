@@ -1,0 +1,110 @@
+import { liveObservation, type TaskState } from '@/events'
+import { cn } from '@/lib/utils'
+import { TASK_STATUS_LABEL, formatValue } from '@/lib/labels'
+import { useRun } from '@/store/hooks'
+import { useMissionStore } from '@/store/mission'
+import { CorrectionCallout, DiagnosisCallout, RunNotes, SafetyCallout } from './Callouts'
+import { StatusIcon } from './StatusIcon'
+
+interface TaskRowProps {
+  runId: string
+  taskId: string
+}
+
+/**
+ * The live reading for the task that is running or being verified. It lives inside the task's own
+ * row (the number at the right, a thin bar along the bottom edge), never as an extra row, so the
+ * list does not grow when a task starts or shrink when it finishes.
+ */
+function useLiveReading(runId: string, taskId: string, active: boolean) {
+  const expected = useRun(runId, (run) => run.tasks[taskId]?.expected)
+  // Rounded so the component re-renders only when the visible number changes.
+  const reading = useMissionStore((state) => {
+    const run = state.mission.runs[runId]
+    const task = run?.tasks[taskId]
+    if (!run || !task) return null
+    const live = liveObservation(run, task)
+    return live ? Math.round(live.observed) : null
+  })
+  if (!active || !expected || reading === null) return null
+  // Landing aims at zero, where "47 cm of 0 cm" says nothing: just show where it is.
+  if (expected.target <= 0) return { text: formatValue(expected.metric, reading), progress: null }
+  return {
+    text: `${formatValue(expected.metric, reading)} of ${formatValue(expected.metric, expected.target)}`,
+    progress: Math.min(1, Math.max(0, reading / expected.target)),
+  }
+}
+
+/**
+ * What to show on the right of a row. A verified task shows just the reading; a task that needs
+ * attention shows what was seen against what was wanted.
+ */
+function evidenceFor(task: TaskState): { text: string; warn: boolean } | null {
+  const { expected, observed } = task
+  if (!expected || observed === null) return null
+  if (task.status === 'verified') return { text: formatValue(expected.metric, observed), warn: false }
+  return {
+    text: `saw ${formatValue(expected.metric, observed)} · wanted ${formatValue(expected.metric, expected.target)}`,
+    warn: task.status === 'deviated',
+  }
+}
+
+export function TaskRow({ runId, taskId }: TaskRowProps) {
+  const task = useRun(runId, (run) => run.tasks[taskId])
+  const active = task?.status === 'running' || task?.status === 'verifying'
+  const live = useLiveReading(runId, taskId, active)
+  if (!task) return null
+
+  const struck = task.status === 'replaced' || task.status === 'skipped'
+  // Done steps fade to grey; the step that needs a look is the one that is bolder.
+  const done = task.status === 'verified' || task.status === 'unverified'
+  const emphasized = task.status === 'deviated' || task.status === 'blocked'
+  // The icon already says "done", "waiting", "working" or "off target"; spell out only what it cannot.
+  const quietStatus =
+    task.status === 'verified' || task.status === 'pending' || task.status === 'running' || task.status === 'deviated'
+  const evidence = live ? { text: live.text, warn: false } : evidenceFor(task)
+
+  return (
+    <li className="space-y-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
+      <div className="relative flex min-h-7 items-center gap-3 py-0.5">
+        <StatusIcon status={task.status} />
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate',
+            emphasized && 'font-medium',
+            (done || struck) && 'text-muted-foreground',
+            struck && 'line-through',
+          )}
+        >
+          {task.label}
+        </span>
+        {evidence && (
+          <span
+            className={cn(
+              'hidden shrink-0 text-xs tabular-nums @xl:inline',
+              evidence.warn ? 'text-warn' : 'text-muted-foreground',
+            )}
+          >
+            {evidence.text}
+          </span>
+        )}
+        <span className={cn('shrink-0 text-xs text-muted-foreground', quietStatus && 'sr-only')}>
+          {TASK_STATUS_LABEL[task.status]}
+        </span>
+        {live && live.progress !== null && (
+          <span className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <span
+              className="block h-full rounded-full bg-foreground/70 transition-[width] duration-200 ease-soft"
+              style={{ width: `${live.progress * 100}%` }}
+            />
+          </span>
+        )}
+      </div>
+
+      <SafetyCallout runId={runId} taskId={taskId} />
+      <DiagnosisCallout runId={runId} taskId={taskId} />
+      <RunNotes runId={runId} taskId={taskId} />
+      <CorrectionCallout runId={runId} taskId={taskId} />
+    </li>
+  )
+}
