@@ -93,6 +93,7 @@ const drone = new THREE.Group();
 drone.visible = false;
 scene.add(drone);
 const propellers = [];
+let rotorAngularSpeed = 0;
 $('renderer-status').textContent = 'Loading Tello drone model…';
 new GLTFLoader().load('/models/tello.glb', (gltf) => {
   const visual = gltf.scene;
@@ -109,19 +110,24 @@ new GLTFLoader().load('/models/tello.glb', (gltf) => {
     object.castShadow = true;
     object.receiveShadow = true;
   });
-  // Hub locations from the source simulator, in the asset's Y-up coordinates.
-  for (const [x, z] of [[-24.3, 22], [24.3, 22], [-24.2, -22], [24.2, -22]]) {
-    const propeller = new THREE.Group();
-    propeller.position.set(x, 25.3, z);
-    const blur = new THREE.Mesh(new THREE.CircleGeometry(15, 32), new THREE.MeshBasicMaterial({
-      color: '#c5d3d8', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false,
-    }));
-    blur.rotation.x = -Math.PI / 2;
-    propeller.add(blur);
-    propeller.visible = false;
-    visual.add(propeller);
-    propellers.push(propeller);
+  // The four original blade meshes use baked Z-up vertices. Place a pivot at
+  // each hub and preserve the mesh's world pose while reparenting it.
+  visual.updateMatrixWorld(true);
+  for (const name of ['_gltfNode_12', '_gltfNode_13', '_gltfNode_14', '_gltfNode_15']) {
+    const blades = visual.getObjectByName(name);
+    if (!blades?.isMesh) throw new Error(`Missing Tello propeller mesh: ${name}`);
+    blades.geometry.computeBoundingBox();
+    const hub = blades.geometry.boundingBox.getCenter(new THREE.Vector3());
+    blades.localToWorld(hub);
+    blades.parent.worldToLocal(hub);
+    const pivot = new THREE.Group();
+    pivot.name = `rotor_${propellers.length + 1}`;
+    pivot.position.copy(hub);
+    blades.parent.add(pivot);
+    pivot.attach(blades);
+    propellers.push(pivot);
   }
+  renderer.domElement.dataset.rotorCount = String(propellers.length);
   drone.add(visual);
   document.documentElement.dataset.droneModel = 'tello';
   $('renderer-status').textContent = 'Tello 3D model ready · live simulator telemetry';
@@ -268,6 +274,9 @@ async function poll() {
     $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
     updateBenchmark(data.benchmark);
     updateActivity(data.activity, data.benchmark);
+    // Expose the actual mesh phases for browser diagnostics, sampled with telemetry.
+    renderer.domElement.dataset.rotorAngles = JSON.stringify(propellers.map((pivot) => pivot.rotation.z));
+    renderer.domElement.dataset.rotorState = rotorAngularSpeed > 0.1 ? 'spinning' : 'stopped';
     if (data.position && fresh) {
       targetPosition.set(data.position[0], Math.max(0, data.position[1]) + 0.27, data.position[2]);
       const [roll, pitch, yaw] = data.attitude;
@@ -297,13 +306,17 @@ async function poll() {
 poll();
 renderer.setAnimationLoop((time) => {
   const dt = Math.min((time - lastTime) / 1000, 0.1); lastTime = time;
+  // Visual speed only: this telemetry stream carries arming state, not motor RPM.
+  const targetRotorSpeed = data?.fresh && data?.connected && data?.armed ? 110 : 0;
+  rotorAngularSpeed += (targetRotorSpeed - rotorAngularSpeed) * (1 - Math.exp(-7 * dt));
+  if (rotorAngularSpeed < 0.01) rotorAngularSpeed = 0;
+  propellers.forEach((pivot, index) => {
+    const direction = index % 2 ? -1 : 1;
+    pivot.rotation.z = (pivot.rotation.z + direction * rotorAngularSpeed * dt) % (Math.PI * 2);
+  });
   if (data?.fresh) {
     drone.position.lerp(targetPosition, 1 - Math.exp(-12 * dt));
     drone.quaternion.slerp(targetRotation, 1 - Math.exp(-12 * dt));
-    propellers.forEach((propeller, index) => {
-      propeller.visible = Boolean(data.armed);
-      if (data.armed) propeller.rotation.y += dt * 60 * (index % 2 ? 1 : -1);
-    });
   }
   if (following && initialized) {
     const shift = drone.position.clone().sub(controls.target);

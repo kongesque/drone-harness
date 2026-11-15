@@ -15,7 +15,13 @@ change to the simulated vehicle's physical dimensions or parameters. The
 asset's glTF scene transform already converts its Blender Z-up geometry into
 Y-up, with the front camera facing viewer-local -Z (north at zero heading).
 
-The four rotor hub locations follow `tello_sim/ursina_adapter.py` in the same
-source revision. Translucent rotor discs appear while armed. The original
-mesh and its embedded textures remain unchanged; no environments or other
-entity models from the source repository are included.
+The four original propeller meshes (`_gltfNode_12` through `_gltfNode_15`)
+rotate around pivots centered on their own motor hubs. The asset's original
+Z-up axes are retained under its glTF scene transform. Reparenting preserves
+each mesh's initial world pose; body, motors, and guards remain stationary
+relative to the drone. Adjacent rotors counter-rotate, accelerating while armed
+and coasting to a stop after disarming. Angular speed is a visual animation,
+not measured motor RPM. No translucent replacement discs are used.
+
+The source GLB and its embedded textures remain unchanged; no environments or
+other entity models from the source repository are included.
