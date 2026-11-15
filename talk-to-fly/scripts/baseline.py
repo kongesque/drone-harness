@@ -4,6 +4,7 @@ import csv
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -119,30 +120,109 @@ def recover_landed():
         drone.close()
 
 
-def run_baseline(viewer, origin):
-    folder = ROOT / "runtime/baseline-runs" / datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d_%H%M%S")
-    folder.mkdir(parents=True)
-    (folder / "episodes").mkdir()
-    suite = build_suite()
-    save_json(folder / "suite.json", suite)
-    with (folder / "results.csv").open("w", newline="") as stream:
-        csv.writer(stream).writerow(CSV_COLUMNS)
-    history = {"visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
-    report = {"status": "running", "mode": "one_shot", "model": os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash"),
-              "total": 375, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
-              "current": None, "last_result": None, "cancel_requested": False,
-              "results_path": str(folder), "elapsed_s": 0}
-    save_json(folder / "config.json", {"repetitions": 5, "scenario_count": 75,
+def csv_row(result):
+    metrics = result.get("metrics") or {}
+    objective = result.get("objective") or {}
+    values = {**result, **metrics, **objective,
+              "history_len": len(result.get("visible_history_after_execution", [])),
+              "setup_applied": (result.get("setup") or {}).get("applied", False),
+              "unknown_skills": ";".join(result.get("unknown_skills", []))}
+    return [values.get(key, "") for key in CSV_COLUMNS]
+
+
+def load_checkpoint(folder, model, origin=None):
+    """Use committed result records as the source of truth after interruption."""
+    folder = Path(folder)
+    config = json.loads((folder / "config.json").read_text())
+    if config.get("ablation") != "one_shot" or config.get("model") != model:
+        raise ValueError("Resume requires the original one-shot architecture and model")
+    suite = json.loads((folder / "suite.json").read_text())
+    if len(suite["episodes"]) != 75 or config.get("repetitions") != 5:
+        raise ValueError("Resume requires the saved 75-scenario, five-repetition workload")
+    records = []
+    results = folder / "results.jsonl"
+    lines = results.read_text().splitlines() if results.exists() else []
+    for index, line in enumerate(lines):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            if index != len(lines) - 1:
+                raise ValueError("Corrupt result record before the end of the checkpoint")
+            backup = folder / f"incomplete-result-{time.time_ns()}.txt"
+            backup.write_text(line)
+            temporary = results.with_suffix(".jsonl.tmp")
+            temporary.write_text("".join(json.dumps(record) + "\n" for record in records))
+            temporary.replace(results)
+            break
+        expected = suite["episodes"][index % 75]["id"]
+        if row.get("overall_idx") != index + 1 or row.get("episode_id") != expected:
+            raise ValueError("Checkpoint contains duplicate or out-of-order completed trials")
+        records.append(row)
+    if len(records) > 375:
+        raise ValueError("Checkpoint has more than 375 completed trials")
+    history = json.loads((folder / "history.json").read_text()) if (folder / "history.json").exists() else {
+        "visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
+    if records:
+        last = records[-1]
+        for key, field in (("visible_history", "visible_history_after_execution"),
+                           ("conversation_history", "conversation_history_after_execution")):
+            if field in last:
+                history[key] = last[field]
+    previous = json.loads((folder / "progress.json").read_text())
+    previous.update(completed=len(records), passed=sum(bool(r["success"]) for r in records),
+                    failed=sum(not r["success"] for r in records), cancel_requested=False,
+                    status="running" if len(records) < 375 else "completed", current=None,
+                    resumed_at=time.time(), resume_count=previous.get("resume_count", 0) + 1)
+    previous.pop("error", None)
+    previous.pop("landing_error", None)
+    if records:
+        previous["last_result"] = {"id": records[-1]["episode_id"], "success": records[-1]["success"],
+                                   "stage": records[-1].get("failure_stage")}
+    temporary = folder / "results.csv.tmp"
+    with temporary.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(CSV_COLUMNS)
+        writer.writerows(csv_row(row) for row in records)
+    temporary.replace(folder / "results.csv")
+    return suite, history, previous
+
+
+def run_baseline(viewer, origin, *, resume=False):
+    model = os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash")
+    if resume:
+        latest = json.loads((ROOT / "runtime/latest-baseline.json").read_text())
+        folder = Path(latest["folder"]).resolve()
+        if not folder.is_relative_to(ROOT / "runtime/baseline-runs"):
+            raise ValueError("Invalid baseline checkpoint path")
+        suite, history, report = load_checkpoint(folder, model, origin)
+        print(f"Resuming baseline at {report['completed'] + 1}/375: {folder}", flush=True)
+    else:
+        folder = ROOT / "runtime/baseline-runs" / datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d_%H%M%S")
+        folder.mkdir(parents=True)
+        (folder / "episodes").mkdir()
+        suite = build_suite()
+        save_json(folder / "suite.json", suite)
+        with (folder / "results.csv").open("w", newline="") as stream:
+            csv.writer(stream).writerow(CSV_COLUMNS)
+        history = {"visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
+        report = {"status": "running", "mode": "one_shot", "model": model,
+                  "total": 375, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
+                  "current": None, "last_result": None, "cancel_requested": False,
+                  "results_path": str(folder), "elapsed_s": 0}
+        save_json(folder / "config.json", {"repetitions": 5, "scenario_count": 75,
               "ablation": "one_shot", "simulation": True, "sim_speedup": 1,
               "planner_review": False, "max_replans": 0, "episode_process_isolation": True,
               "battery_reset_per_episode": True, "model": report["model"],
               "upstream_commit": "302e72864f6037e89036f8551ba5049ed78d0118"})
     save_json(ROOT / "runtime/latest-baseline.json", {"folder": str(folder)})
+    completed_at_start = report["completed"]
+    prior_elapsed = report["elapsed_s"]
+    segment_started = time.monotonic()
     keep_awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())]) if sys.platform == "darwin" else None
     current_process = None
 
     def publish():
-        report["elapsed_s"] = round(time.time() - report["started_at"], 1)
+        report["elapsed_s"] = round(prior_elapsed + time.monotonic() - segment_started, 1)
         with viewer.telemetry.lock:
             if viewer.telemetry.state.get("benchmark", {}).get("cancel_requested"):
                 report["cancel_requested"] = True
@@ -156,6 +236,14 @@ def run_baseline(viewer, origin):
         consecutive_api_errors = 0
         for repetition in range(1, 6):
             for index, episode in enumerate(suite["episodes"]):
+                overall_index = (repetition - 1) * 75 + index + 1
+                if overall_index <= completed_at_start:
+                    continue
+                existing = folder / "episodes" / f"run_{repetition:03d}_ep_{index + 1:04d}_{episode['id']}"
+                if existing.exists():
+                    interrupted = folder / "interrupted" / f"{time.time_ns()}_{existing.name}"
+                    interrupted.parent.mkdir(exist_ok=True)
+                    shutil.move(existing, interrupted)
                 report["current"] = {"id": episode["id"], "category": episode["category"],
                                      "command": episode["command"], "repetition": repetition,
                                      "index": report["completed"] + 1}

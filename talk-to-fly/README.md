@@ -62,7 +62,7 @@ Only one simulator session can run at a time.
 ## Full baseline with a live web preview
 
 With the DeepSeek key in `.env`, open **Run Baseline.command**. This starts
-the simulator, opens **http://127.0.0.1:8766**, and runs the 25 simple, 25 compound,
+the simulator in a detached process, opens **http://127.0.0.1:8766**, and runs the 25 simple, 25 compound,
 and 25 complex upstream scenarios five times: **375 episodes**. The selected
 baseline is `one_shot`: one initial plan, no plan review, no runtime context in
 the planner prompt, no replanning, and no local postcondition recovery. Each
@@ -79,6 +79,21 @@ cannot survive into the next episode. The simulated battery counter is reset
 between episodes. On macOS, `caffeinate` keeps the computer awake only while the
 batch is running. Keep the computer on and connected to the Internet for API
 requests; the simulation and web server are local.
+
+Closing the launcher window does not stop the batch. The service writes its
+output to `runtime/baseline-service.log` and errors to
+`runtime/baseline-service-error.log`. Check it or resume after an interruption:
+
+```sh
+./'Run Baseline.command' --status
+./'Run Baseline.command' --resume
+```
+
+Resume keeps the original workload, model, completed results, and history. It
+continues with the first unfinished episode, retaining its interrupted attempt
+under the run folder's `interrupted/` directory. Elapsed time excludes the gap
+while the service was stopped. Starting without `--resume` creates a new run.
+Use `--foreground` to run directly in Terminal for debugging.
 
 Results are written continuously to `runtime/baseline-runs/<timestamp>/`:
 
@@ -99,7 +114,7 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 13 Python integration
+and the compact layout were checked in the browser. All 21 Python integration
 tests pass. Test records and screenshots are local under `runtime/`.
 
 ## Start

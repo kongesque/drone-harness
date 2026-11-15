@@ -173,7 +173,7 @@ function updateBenchmark(benchmark) {
   $('benchmark-context').textContent = current ? `Run ${current.repetition}/5 · ${current.category} · test ${current.index}/${benchmark.total}` : benchmark.status;
   const minutes = Math.floor(benchmark.elapsed_s / 60);
   const eta = benchmark.completed > 0 ? Math.ceil((benchmark.elapsed_s / benchmark.completed) * (benchmark.total - benchmark.completed) / 60) : null;
-  $('benchmark-time').textContent = `${benchmark.model} · ${minutes} min elapsed${benchmark.status === 'running' && eta !== null ? ` · ~${eta} min remaining` : ''}`;
+  $('benchmark-time').textContent = `${benchmark.model} · ${minutes} min elapsed${benchmark.status === 'running' && eta !== null ? ` · ~${eta} min remaining` : ''}${benchmark.resume_count ? ' · resumed' : ''}`;
   $('mission').textContent = benchmark.status === 'running' ? (benchmark.cancel_requested ? 'Stopping baseline…' : `Flight ${current?.index ?? 1} / ${benchmark.total}`) : `Baseline ${benchmark.status}`;
   $('mission-detail').textContent = benchmark.error || current?.command || `${benchmark.passed} passed; ${benchmark.failed} failed. Results are ready to download.`;
 }
