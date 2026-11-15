@@ -1,4 +1,4 @@
-"""Run the pinned one-shot evaluation, isolating each episode in a child process."""
+"""Run pinned full or one-shot evaluations with isolated episode processes."""
 from datetime import datetime
 import csv
 import json
@@ -22,7 +22,7 @@ def save_json(path, value):
     temporary.replace(path)
 
 
-def build_suite():
+def build_suite(mode="one_shot"):
     import yaml
     episodes = []
     for category in ("simple", "compound", "complex"):
@@ -31,7 +31,17 @@ def build_suite():
             episodes.append({**source.get("defaults", {}), **episode})
     if len(episodes) != 75 or len({e["id"] for e in episodes}) != 75:
         raise ValueError("Expected 75 unique episodes from the pinned upstream suites")
-    return {"name": "deepseek_one_shot_full", "episodes": episodes}
+    return {"name": "deepseek_full_agentic" if mode == "full" else "deepseek_one_shot_full", "episodes": episodes}
+
+
+def evaluation_args(folder, mode):
+    from talk_to_fly.eval.cli import build_parser
+    if mode not in ("one_shot", "full"):
+        raise ValueError("Choose full or one_shot evaluation")
+    return build_parser().parse_args([
+        "run", "--suite", str(folder / "suite.json"), "--connect", "udp:127.0.0.1:14551",
+        "--simulation", "--runs", "5", "--ablation", mode, "--max-replans", "2" if mode == "full" else "0",
+        "--llm", "record", "--out-dir", str(folder)])
 
 
 def reset_simulated_battery(drone):
@@ -53,7 +63,6 @@ def reset_simulated_battery(drone):
 
 def worker(job_path):
     from talk_to_fly.eval import runner
-    from talk_to_fly.eval.cli import build_parser
     from talk_to_fly.eval.llm_cache import LLMCache
     from talk_to_fly.eval.suite import load_suite
     from talk_to_fly.uav.mavlink_wrapper import MavlinkWrapper
@@ -61,10 +70,11 @@ def worker(job_path):
 
     job = json.loads(Path(job_path).read_text())
     folder = Path(job["folder"])
-    args = build_parser().parse_args([
-        "run", "--suite", str(folder / "suite.json"), "--connect", "udp:127.0.0.1:14551",
-        "--simulation", "--runs", "5", "--ablation", "one_shot", "--max-replans", "0",
-        "--llm", "record", "--out-dir", str(folder)])
+    mode = json.loads((folder / "config.json").read_text())["ablation"]
+    args = evaluation_args(folder, mode)
+    from agent_trace import AgentTrace, install_trace
+    trace = AgentTrace(folder, job["overall_index"])
+    install_trace(runner, trace)
     suite = load_suite(args.suite)
     episode = suite.episodes[job["episode_index"]]
     history = job["history"]
@@ -80,6 +90,7 @@ def worker(job_path):
                      "api": isinstance(exc, OpenAIError),
                      "fatal": isinstance(exc, APIStatusError) and exc.status_code in (401, 402, 403)}
             save_json(folder / "worker-error.json", error)
+            trace.emit("error", phase="error", summary=message)
             return {"dsl": "", "failure_stage": "api" if error["api"] else "execution",
                     "error": message, "plan_valid": False}
 
@@ -96,6 +107,11 @@ def worker(job_path):
             results_csv=folder / "results.csv", results_jsonl=folder / "results.jsonl",
             history_state=history)
         save_json(folder / "history.json", history)
+        result = json.loads((folder / "results.jsonl").read_text().splitlines()[-1])
+        trace.emit("result", phase="completed" if result["success"] else "failed",
+                   summary="Episode passed its independent telemetry checks." if result["success"] else
+                   f"Episode failed at {result.get('failure_stage')}: {result.get('error') or 'Independent objective or execution check did not pass.'}",
+                   success=result["success"], objective=result.get("objective"))
     finally:
         drone.close()
 
@@ -130,12 +146,13 @@ def csv_row(result):
     return [values.get(key, "") for key in CSV_COLUMNS]
 
 
-def load_checkpoint(folder, model, origin=None):
+def load_checkpoint(folder, model, origin=None, *, mode=None):
     """Use committed result records as the source of truth after interruption."""
     folder = Path(folder)
     config = json.loads((folder / "config.json").read_text())
-    if config.get("ablation") != "one_shot" or config.get("model") != model:
-        raise ValueError("Resume requires the original one-shot architecture and model")
+    if config.get("ablation") not in ("one_shot", "full") or config.get("model") != model or (
+            mode is not None and mode != config["ablation"]):
+        raise ValueError("Resume requires the original architecture and model")
     suite = json.loads((folder / "suite.json").read_text())
     if len(suite["episodes"]) != 75 or config.get("repetitions") != 5:
         raise ValueError("Resume requires the saved 75-scenario, five-repetition workload")
@@ -169,7 +186,7 @@ def load_checkpoint(folder, model, origin=None):
             if field in last:
                 history[key] = last[field]
     previous = json.loads((folder / "progress.json").read_text())
-    previous.update(completed=len(records), passed=sum(bool(r["success"]) for r in records),
+    previous.update(mode=config["ablation"], completed=len(records), passed=sum(bool(r["success"]) for r in records),
                     failed=sum(not r["success"] for r in records), cancel_requested=False,
                     status="running" if len(records) < 375 else "completed", current=None,
                     resumed_at=time.time(), resume_count=previous.get("resume_count", 0) + 1)
@@ -187,31 +204,34 @@ def load_checkpoint(folder, model, origin=None):
     return suite, history, previous
 
 
-def run_baseline(viewer, origin, *, resume=False):
+def run_baseline(viewer, origin, *, resume=False, mode=None):
     model = os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash")
     if resume:
         latest = json.loads((ROOT / "runtime/latest-baseline.json").read_text())
         folder = Path(latest["folder"]).resolve()
         if not folder.is_relative_to(ROOT / "runtime/baseline-runs"):
             raise ValueError("Invalid baseline checkpoint path")
-        suite, history, report = load_checkpoint(folder, model, origin)
+        suite, history, report = load_checkpoint(folder, model, origin, mode=mode)
+        mode = report["mode"]
         print(f"Resuming baseline at {report['completed'] + 1}/375: {folder}", flush=True)
     else:
+        mode = mode or "one_shot"
         folder = ROOT / "runtime/baseline-runs" / datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d_%H%M%S")
         folder.mkdir(parents=True)
         (folder / "episodes").mkdir()
-        suite = build_suite()
+        suite = build_suite(mode)
         save_json(folder / "suite.json", suite)
         with (folder / "results.csv").open("w", newline="") as stream:
             csv.writer(stream).writerow(CSV_COLUMNS)
         history = {"visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
-        report = {"status": "running", "mode": "one_shot", "model": model,
+        report = {"status": "running", "mode": mode, "model": model,
                   "total": 375, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
                   "current": None, "last_result": None, "cancel_requested": False,
                   "results_path": str(folder), "elapsed_s": 0}
         save_json(folder / "config.json", {"repetitions": 5, "scenario_count": 75,
-              "ablation": "one_shot", "simulation": True, "sim_speedup": 1,
-              "planner_review": False, "max_replans": 0, "episode_process_isolation": True,
+              "ablation": mode, "simulation": True, "sim_speedup": 1,
+              "planner_review": False, "max_replans": 2 if mode == "full" else 0,
+              "runtime_context": mode == "full", "local_recovery": mode == "full", "episode_process_isolation": True,
               "battery_reset_per_episode": True, "model": report["model"],
               "upstream_commit": "302e72864f6037e89036f8551ba5049ed78d0118"})
     save_json(ROOT / "runtime/latest-baseline.json", {"folder": str(folder)})
@@ -223,10 +243,20 @@ def run_baseline(viewer, origin, *, resume=False):
 
     def publish():
         report["elapsed_s"] = round(prior_elapsed + time.monotonic() - segment_started, 1)
+        trace_path = folder / "agent-live.json"
+        activity = None
+        if trace_path.exists():
+            try:
+                candidate = json.loads(trace_path.read_text())
+                if report["current"] and candidate.get("episode_index") == report["current"]["index"]:
+                    activity = candidate
+            except (OSError, ValueError):
+                pass
         with viewer.telemetry.lock:
             if viewer.telemetry.state.get("benchmark", {}).get("cancel_requested"):
                 report["cancel_requested"] = True
             viewer.telemetry.state["benchmark"] = dict(report)
+            viewer.telemetry.state["activity"] = activity
             viewer.telemetry.state.update(busy=report["status"] == "running",
                                           mission=f"Baseline {report['completed']}/{report['total']}")
         save_json(folder / "progress.json", report)

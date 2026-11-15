@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from baseline import build_suite, load_checkpoint, terminate
+from baseline import build_suite, evaluation_args, load_checkpoint, terminate
 from baseline_service import service_command
 from talk_to_fly.eval import runner
 
@@ -96,6 +96,8 @@ class CheckpointTests(unittest.TestCase):
     def test_resume_rejects_model_changes_and_duplicate_records(self):
         with self.assertRaisesRegex(ValueError,'original'):
             load_checkpoint(self.folder,'different-model')
+        with self.assertRaisesRegex(ValueError,'original'):
+            load_checkpoint(self.folder,'deepseek-flash',mode='full')
         with (self.folder/'results.jsonl').open('a') as stream:
             stream.write(json.dumps(self.result)+'\n')
         with self.assertRaisesRegex(ValueError,'out-of-order'):
@@ -106,3 +108,14 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(command,[
             '/bin/zsh','/tmp/project with spaces/Run Simulation.command','--baseline','--resume','--no-browser'])
         self.assertNotIn('--foreground',command)
+
+    def test_full_checkpoint_retains_its_architecture(self):
+        config = json.loads((self.folder/'config.json').read_text())
+        config['ablation'] = 'full'
+        (self.folder/'config.json').write_text(json.dumps(config))
+        _, _, report = load_checkpoint(self.folder,'deepseek-flash',mode='full')
+        self.assertEqual(report['mode'],'full')
+        args = evaluation_args(self.folder,report['mode'])
+        self.assertEqual(args.max_replans,2)
+        self.assertTrue(runner._planner_context_enabled(args))
+        self.assertTrue(runner._replanning_enabled(args))

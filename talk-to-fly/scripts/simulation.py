@@ -88,7 +88,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Run one verified DSL demo, then exit")
     parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
-    parser.add_argument("--baseline", action="store_true", help="Run all 375 one-shot baseline episodes with a web preview")
+    parser.add_argument("--baseline", action="store_true", help="Run all 375 evaluation episodes with a web preview")
+    parser.add_argument("--mode", choices=("one_shot", "full"), help="Evaluation architecture; full enables state, history, and recovery replans")
     parser.add_argument("--resume", action="store_true", help="Resume the most recent baseline from completed result records")
     parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")
     parser.add_argument("--no-browser", action="store_true", help="Start the viewer without opening a browser")
@@ -99,6 +100,8 @@ def main():
         args.view = True
     if args.resume and not args.baseline:
         parser.error("--resume requires --baseline (or Run Baseline.command)")
+    if args.mode and not args.baseline:
+        parser.error("--mode requires --baseline")
 
     if args.agent or args.baseline:
         from dotenv import load_dotenv
@@ -173,7 +176,7 @@ def main():
                 drone.close()
                 drone = None
                 try:
-                    run_baseline(viewer, origin, resume=args.resume)
+                    run_baseline(viewer, origin, resume=args.resume, mode=args.mode)
                 except Exception as exc:
                     print(f"Baseline stopped: {exc}. Results remain available in the web preview.", flush=True)
             if args.demo:

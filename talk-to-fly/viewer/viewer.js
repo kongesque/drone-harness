@@ -163,8 +163,13 @@ function updateBenchmark(benchmark) {
   document.querySelector('.presets').hidden = Boolean(benchmark);
   if (!benchmark) return;
   if (!benchmarkSeen) { follow(true); benchmarkSeen = true; }
-  document.querySelector('.panel-title h2').textContent = 'Baseline evaluation';
-  document.querySelector('.aside-intro').textContent = 'One plan per task. No review or replanning. All flights stay in the local simulator.';
+  const full = benchmark.mode === 'full';
+  document.querySelector('aside .panel-title h2').textContent = full ? 'Full agentic evaluation' : 'Baseline evaluation';
+  $('benchmark-label').textContent = `${full ? 'FULL AGENTIC' : 'ONE-SHOT BASELINE'} · 75 SCENARIOS × 5`;
+  document.querySelector('.aside-intro').textContent = full ?
+    'Flight state, history, verified steps, and up to two recovery replans. All flights stay in the local simulator.' :
+    'One plan per task. No review or replanning. All flights stay in the local simulator.';
+  $('cancel-baseline').textContent = full ? 'Stop evaluation and land' : 'Stop baseline and land';
   $('benchmark-count').textContent = `${benchmark.completed} / ${benchmark.total} complete`;
   $('benchmark-progress').value = benchmark.completed;
   $('benchmark-passed').textContent = benchmark.passed;
@@ -176,6 +181,49 @@ function updateBenchmark(benchmark) {
   $('benchmark-time').textContent = `${benchmark.model} · ${minutes} min elapsed${benchmark.status === 'running' && eta !== null ? ` · ~${eta} min remaining` : ''}${benchmark.resume_count ? ' · resumed' : ''}`;
   $('mission').textContent = benchmark.status === 'running' ? (benchmark.cancel_requested ? 'Stopping baseline…' : `Flight ${current?.index ?? 1} / ${benchmark.total}`) : `Baseline ${benchmark.status}`;
   $('mission-detail').textContent = benchmark.error || current?.command || `${benchmark.passed} passed; ${benchmark.failed} failed. Results are ready to download.`;
+}
+let activityKey = '';
+function updateActivity(activity, benchmark) {
+  $('agent-panel').hidden = !benchmark;
+  document.body.classList.toggle('has-activity', Boolean(benchmark));
+  if (!benchmark) return;
+  const key = `${benchmark.current?.index}/${activity?.revision}/${benchmark.status}`;
+  if (key === activityKey) return;
+  activityKey = key;
+  $('agent-task-prompt').textContent = benchmark.current?.command || 'No active test. Evaluation results are saved.';
+  const terminal = benchmark.status !== 'running';
+  const phase = terminal ? benchmark.status : activity?.phase || 'setup';
+  const labels = { setup: 'Preparing', planning: 'Planning', planned: 'Plan ready', executing: 'Executing',
+    checking: 'Checking', recovery: 'Recovery', completed: 'Completed', cancelled: 'Stopped', failed: 'Failed', error: 'API error' };
+  $('agent-phase').textContent = labels[phase] || phase;
+  $('agent-phase').className = `badge ${['executing', 'completed', 'planned'].includes(phase) ? 'live' : ['failed', 'error', 'recovery'].includes(phase) ? 'warning' : ''}`;
+  $('agent-summary').textContent = terminal ? benchmark.error || `Evaluation ${benchmark.status}. Results are saved.` :
+    activity?.summary || 'Preparing the simulated vehicle for the current task.';
+  const context = activity?.context;
+  $('agent-context').textContent = context ?
+    `${context.enabled ? `${context.conversation_messages} context message${context.conversation_messages === 1 ? '' : 's'} · ${context.completed_steps} prior steps` : 'Runtime context disabled'} · ${context.replans}/${context.max_replans} replans used` : '';
+  $('agent-plan').textContent = activity?.plan || 'Waiting for a plan…';
+  const steps = activity?.steps || [];
+  const running = steps.findIndex((step) => step.status === 'running');
+  $('agent-step-heading').textContent = running >= 0 ? `Flight steps · ${running + 1}/${steps.length}` : 'Flight steps';
+  $('agent-steps').replaceChildren(...steps.map((step, index) => {
+    const item = document.createElement('li');
+    item.dataset.status = step.status;
+    const number = document.createElement('span'); number.className = 'step-number'; number.textContent = index + 1;
+    const command = document.createElement('code'); command.textContent = step.command;
+    const status = document.createElement('span'); status.className = 'step-status';
+    status.textContent = step.recovered ? 'recovered' : step.status === 'passed' && step.verified ? 'verified' : step.status;
+    item.append(number, command, status);
+    if (step.reason) item.title = step.reason;
+    return item;
+  }));
+  $('agent-events').replaceChildren(...(activity?.events || []).slice().reverse().map((event) => {
+    const item = document.createElement('li'); item.dataset.kind = event.kind;
+    const time = document.createElement('time'); time.textContent = new Date(event.time * 1000).toLocaleTimeString([], {hour12:false});
+    const text = document.createElement('span'); text.textContent = event.summary;
+    item.append(time, text);
+    return item;
+  }));
 }
 async function poll() {
   if (stopped) return;
@@ -200,6 +248,7 @@ async function poll() {
       data.result === false ? 'A flight check failed. Inspect the simulation log before trying again.' : 'Simulator ready. Choose a flight to see it in motion.';
     $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
     updateBenchmark(data.benchmark);
+    updateActivity(data.activity, data.benchmark);
     if (data.position && fresh) {
       targetPosition.set(data.position[0], Math.max(0, data.position[1]) + 0.27, data.position[2]);
       const [roll, pitch, yaw] = data.attitude;

@@ -9,6 +9,7 @@ ArduCopter 4.6.3 software-in-the-loop (SITL) simulator.
 talk-to-fly/
   View Flight.command       Open the live 3D flight viewer
   Run Baseline.command      Run the full 375-flight baseline with web progress
+  Run Full Evaluation.command  Run the full agentic 375-test benchmark
   Run Simulation.command    Start the simulator
   Setup Simulation.command  Install dependencies and build SITL
   .env.example              DeepSeek configuration template
@@ -58,6 +59,40 @@ its preset controls are disabled while the terminal agent owns the vehicle.
 Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
 The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
 Only one simulator session can run at a time.
+
+## Full agentic evaluation and agent activity
+
+Open **Run Full Evaluation.command** to start a fresh 375-episode evaluation in
+the pinned upstream runner's `full` mode, with the same 75 scenarios repeated
+five times. It uses current flight state and conversation history, verifies
+individual flight steps, applies bounded local corrections, and allows up to
+two recovery replans per episode. Scores still come from the independent
+upstream telemetry oracle. Stop the current evaluation and simulator before
+starting a different mode.
+
+The web preview at **http://127.0.0.1:8766** shows the live 3D flight together
+with an **Agent activity** panel: the exact test prompt, generated DSL plan, expanded flight steps,
+the current action, verification outcomes, local recovery, and replanning
+events. The decision log contains concise descriptions of observable events;
+it does not expose private model reasoning or add LLM calls for narration.
+Events are saved under the run folder's `agent-traces/`, and the current
+snapshot is `agent-live.json`. The observer delegates to the original planner,
+executor, and monitor without changing their decisions or scoring.
+
+The upstream full evaluator differs from its interactive application: it does
+not invoke the application's separate `review_dsl` pass, and an unresolved
+clarification request is recorded as a failed episode rather than answered
+automatically. This is the repository's full evaluation mode using DeepSeek
+and the local stock quad, not an exact reproduction of every paper setting.
+
+The full evaluation also runs as a detached process. To resume its checkpoint:
+
+```sh
+./'Run Full Evaluation.command' --resume
+```
+
+Resume rejects an architecture or model change. The earlier one-shot run and
+its results remain in their original timestamped directory.
 
 ## Full baseline with a live web preview
 
@@ -114,7 +149,7 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 21 Python integration
+and the compact layout were checked in the browser. All 25 Python integration
 tests pass. Test records and screenshots are local under `runtime/`.
 
 ## Start

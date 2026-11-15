@@ -20,11 +20,23 @@
       </div>
       <div class="telemetry"><div><span>ALTITUDE</span><strong id="altitude">—</strong><small>m above ground</small></div><div><span>GROUND SPEED</span><strong id="speed">—</strong><small>meters / second</small></div><div><span>HEADING</span><strong id="heading">—</strong><small>degrees from north</small></div><div><span>BATTERY</span><strong id="battery">—</strong><small>percent remaining</small></div></div>
     </section>
+    <section id="agent-panel" class="agent-panel" hidden aria-label="Agent activity">
+      <div class="panel-title"><h2>Agent activity</h2><span id="agent-phase" class="badge">Preparing</span></div>
+      <section class="agent-task" aria-label="Current test prompt"><span class="eyebrow">TEST PROMPT</span><p id="agent-task-prompt">Waiting for a test…</p></section>
+      <p id="agent-summary" class="agent-summary" role="status" aria-live="polite">Preparing the current task.</p>
+      <p id="agent-context" class="agent-context"></p>
+      <details class="agent-plan" open><summary>Generated plan</summary><pre id="agent-plan">Waiting for a plan…</pre></details>
+      <h3 id="agent-step-heading">Flight steps</h3>
+      <ol id="agent-steps" class="agent-steps" aria-label="Flight steps"></ol>
+      <h3>Decision log</h3>
+      <p class="agent-caption">Plans, actions, and observed checks.</p>
+      <ol id="agent-events" class="agent-events" aria-label="Agent decision log"></ol>
+    </section>
     <aside>
       <div class="panel-title"><h2>Flight control</h2><span id="armed" class="badge">DISARMED</span></div>
       <p class="aside-intro">Choose a short flight. The simulated drone will land when it finishes.</p>
       <section id="benchmark-panel" class="benchmark-panel" hidden>
-        <span class="eyebrow">ONE-SHOT BASELINE · 75 SCENARIOS × 5</span>
+        <span id="benchmark-label" class="eyebrow">ONE-SHOT BASELINE · 75 SCENARIOS × 5</span>
         <h3 id="benchmark-count" aria-live="polite">0 / 375 complete</h3>
         <progress id="benchmark-progress" max="375" value="0" aria-label="Baseline progress"></progress>
         <div class="benchmark-totals"><span><strong id="benchmark-passed">0</strong> passed</span><span><strong id="benchmark-failed">0</strong> failed</span></div>
