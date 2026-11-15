@@ -123,7 +123,7 @@ const tetherGeometry = new THREE.BufferGeometry();
 const tether = new THREE.Line(tetherGeometry, new THREE.LineDashedMaterial({ color: '#9cafc0', dashSize: 0.12, gapSize: 0.12, transparent: true, opacity: 0.35 }));
 scene.add(tether);
 const targetPosition = new THREE.Vector3(), targetRotation = new THREE.Quaternion();
-let data = null, following = false, initialized = false, stopped = false, pending = false, lastTrailKey = '', lastTime = performance.now();
+let data = null, following = false, initialized = false, stopped = false, pending = false, benchmarkSeen = false, lastTrailKey = '', lastTime = performance.now();
 function follow(value) {
   following = value;
   $('follow-camera').setAttribute('aria-pressed', String(value));
@@ -138,7 +138,9 @@ function connection(text, tone = '') { $('connection').textContent = text; $('co
 function updateControls() {
   const canFly = data?.ready && data?.fresh && data?.connected && !data?.busy && !data?.armed && !data?.agent && !pending && !stopped;
   document.querySelectorAll('[data-command]').forEach((button) => { button.disabled = !canFly; });
-  $('stop').disabled = !data?.ready || data?.busy || data?.agent || pending || stopped;
+  const benchmark = data?.benchmark;
+  $('stop').disabled = !data?.ready || data?.busy || (data?.agent && !benchmark) || pending || stopped;
+  $('cancel-baseline').disabled = !benchmark || benchmark.status !== 'running' || benchmark.cancel_requested || pending;
 }
 async function submit(command) {
   pending = true; updateControls();
@@ -155,6 +157,26 @@ async function submit(command) {
 }
 document.querySelectorAll('[data-command]').forEach((button) => { button.onclick = () => submit(button.dataset.command); });
 $('stop').onclick = () => submit('stop');
+$('cancel-baseline').onclick = () => submit('cancel_baseline');
+function updateBenchmark(benchmark) {
+  $('benchmark-panel').hidden = !benchmark;
+  document.querySelector('.presets').hidden = Boolean(benchmark);
+  if (!benchmark) return;
+  if (!benchmarkSeen) { follow(true); benchmarkSeen = true; }
+  document.querySelector('.panel-title h2').textContent = 'Baseline evaluation';
+  document.querySelector('.aside-intro').textContent = 'One plan per task. No review or replanning. All flights stay in the local simulator.';
+  $('benchmark-count').textContent = `${benchmark.completed} / ${benchmark.total} complete`;
+  $('benchmark-progress').value = benchmark.completed;
+  $('benchmark-passed').textContent = benchmark.passed;
+  $('benchmark-failed').textContent = benchmark.failed;
+  const current = benchmark.current;
+  $('benchmark-context').textContent = current ? `Run ${current.repetition}/5 · ${current.category} · test ${current.index}/${benchmark.total}` : benchmark.status;
+  const minutes = Math.floor(benchmark.elapsed_s / 60);
+  const eta = benchmark.completed > 0 ? Math.ceil((benchmark.elapsed_s / benchmark.completed) * (benchmark.total - benchmark.completed) / 60) : null;
+  $('benchmark-time').textContent = `${benchmark.model} · ${minutes} min elapsed${benchmark.status === 'running' && eta !== null ? ` · ~${eta} min remaining` : ''}`;
+  $('mission').textContent = benchmark.status === 'running' ? (benchmark.cancel_requested ? 'Stopping baseline…' : `Flight ${current?.index ?? 1} / ${benchmark.total}`) : `Baseline ${benchmark.status}`;
+  $('mission-detail').textContent = benchmark.error || current?.command || `${benchmark.passed} passed; ${benchmark.failed} failed. Results are ready to download.`;
+}
 async function poll() {
   if (stopped) return;
   try {
@@ -177,6 +199,7 @@ async function poll() {
       data.result === true ? 'All flight steps verified. The drone has landed. Choose another flight whenever you’re ready.' :
       data.result === false ? 'A flight check failed. Inspect the simulation log before trying again.' : 'Simulator ready. Choose a flight to see it in motion.';
     $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
+    updateBenchmark(data.benchmark);
     if (data.position && fresh) {
       targetPosition.set(data.position[0], Math.max(0, data.position[1]) + 0.27, data.position[2]);
       const [roll, pitch, yaw] = data.attitude;

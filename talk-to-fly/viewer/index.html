@@ -23,6 +23,15 @@
     <aside>
       <div class="panel-title"><h2>Flight control</h2><span id="armed" class="badge">DISARMED</span></div>
       <p class="aside-intro">Choose a short flight. The simulated drone will land when it finishes.</p>
+      <section id="benchmark-panel" class="benchmark-panel" hidden>
+        <span class="eyebrow">ONE-SHOT BASELINE · 75 SCENARIOS × 5</span>
+        <h3 id="benchmark-count" aria-live="polite">0 / 375 complete</h3>
+        <progress id="benchmark-progress" max="375" value="0" aria-label="Baseline progress"></progress>
+        <div class="benchmark-totals"><span><strong id="benchmark-passed">0</strong> passed</span><span><strong id="benchmark-failed">0</strong> failed</span></div>
+        <p id="benchmark-context"></p><p id="benchmark-time"></p>
+        <div class="benchmark-downloads"><a href="/api/baseline/results.csv" download="baseline-results.csv">Results CSV ↗</a><a href="/api/baseline/progress.json" download="baseline-progress.json">Run status ↗</a></div>
+        <button id="cancel-baseline" class="stop">Stop baseline and land</button>
+      </section>
       <div class="presets">
         <button data-command="tiny" disabled><span class="preset-icon">↕</span><span><strong>Take off & land</strong><small>2 m altitude · smallest test</small></span><span class="arrow">↗</span></button>
         <button data-command="demo" disabled><span class="preset-icon">⇄</span><span><strong>Forward & back</strong><small>5 m altitude · 5 m each way</small></span><span class="arrow">↗</span></button>

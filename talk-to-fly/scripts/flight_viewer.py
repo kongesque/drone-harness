@@ -93,6 +93,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/state":
             return self.reply(200, self.viewer.telemetry.snapshot())
+        downloads = {"/api/baseline/results.csv": ("results.csv", "text/csv"),
+                     "/api/baseline/progress.json": ("progress.json", "application/json")}
+        if path in downloads:
+            benchmark = self.viewer.telemetry.snapshot().get("benchmark")
+            if benchmark is None:
+                return self.reply(404, {"error": "No baseline run"})
+            folder = Path(benchmark["results_path"]).resolve()
+            if not folder.is_relative_to(ASSETS.parent / "runtime/baseline-runs"):
+                return self.reply(403, {"error": "Invalid result path"})
+            filename, mime = downloads[path]
+            return self.send_bytes(200, (folder / filename).read_bytes(), mime)
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/viewer.js": ("viewer.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css"),
@@ -118,13 +129,20 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object")
             command = payload.get("command")
-            if command not in {*PRESETS, "stop"}:
+            if command not in {*PRESETS, "stop", "cancel_baseline"}:
                 raise ValueError("Unknown simulation preset")
         except (ValueError, TypeError):
             return self.reply(400, {"error": "Invalid simulation command"})
         with self.viewer.telemetry.lock:
             state = self.viewer.telemetry.state
-            if state["agent"] or not state["ready"] or state["busy"]:
+            benchmark = state.get("benchmark")
+            if command == "cancel_baseline":
+                if not benchmark or benchmark["status"] != "running":
+                    return self.reply(409, {"error": "No running baseline"})
+                state["benchmark"] = {**benchmark, "cancel_requested": True}
+                return self.reply(202, {"accepted": command})
+            completed_baseline_stop = command == "stop" and benchmark and benchmark["status"] != "running"
+            if (state["agent"] and not completed_baseline_stop) or not state["ready"] or state["busy"]:
                 return self.reply(409, {"error": "Wait until the simulator is ready and idle"})
             if command != "stop" and (state["armed"] or not self.viewer.telemetry.snapshot()["fresh"]):
                 return self.reply(409, {"error": "Wait for fresh telemetry and a landed vehicle"})

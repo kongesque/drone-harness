@@ -92,6 +92,14 @@ class HTTPContracts(unittest.TestCase):
             self.assertEqual(status, 200, path)
             self.assertGreater(len(body), 100, path)
 
+    def test_baseline_cancel_is_available_during_execution(self):
+        self.viewer.telemetry.state.update(agent=True, busy=True, ready=True,
+            benchmark={"status": "running", "cancel_requested": False})
+        self.assertEqual(self.request("/api/command", {"command": "tiny"})[0], 409)
+        self.assertEqual(self.request("/api/command", {"command": "cancel_baseline"})[0], 202)
+        self.assertTrue(self.viewer.telemetry.state["benchmark"]["cancel_requested"])
+        self.assertTrue(self.viewer.commands.empty())
+
 
 if __name__ == "__main__":
     unittest.main()

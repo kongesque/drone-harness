@@ -88,13 +88,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Run one verified DSL demo, then exit")
     parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
+    parser.add_argument("--baseline", action="store_true", help="Run all 375 one-shot baseline episodes with a web preview")
     parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")
     parser.add_argument("--no-browser", action="store_true", help="Start the viewer without opening a browser")
     args = parser.parse_args()
-    if args.demo and args.agent:
-        parser.error("Choose either --demo or --agent.")
+    if sum((args.demo, args.agent, args.baseline)) > 1:
+        parser.error("Choose only one of --demo, --agent, or --baseline.")
+    if args.baseline:
+        args.view = True
 
-    if args.agent:
+    if args.agent or args.baseline:
         from dotenv import load_dotenv
         load_dotenv(ROOT / ".env")
         from talk_to_fly.llm.provider import create_client
@@ -141,7 +144,7 @@ def main():
             (RUNTIME / "sitl.pid").write_text(str(simulator.pid))
             if args.view:
                 from flight_viewer import FlightViewer, PRESETS
-                viewer = FlightViewer(agent=args.agent)
+                viewer = FlightViewer(agent=args.agent or args.baseline)
                 print(f"3D viewer: {viewer.url}", flush=True)
                 if not args.no_browser:
                     webbrowser.open(viewer.url)
@@ -160,6 +163,16 @@ def main():
             wait_ready(drone, simulator)
             if viewer:
                 viewer.ready()
+            if args.baseline:
+                from baseline import run_baseline
+                location = drone.vehicle.location.global_relative_frame
+                origin = [location.lat, location.lon]
+                drone.close()
+                drone = None
+                try:
+                    run_baseline(viewer, origin)
+                except Exception as exc:
+                    print(f"Baseline stopped: {exc}. Results remain available in the web preview.", flush=True)
             if args.demo:
                 if viewer:
                     with viewer.telemetry.lock:
@@ -177,6 +190,8 @@ def main():
                         continue
                     if task == "stop":
                         return 0
+                    if args.baseline:
+                        continue
                     try:
                         viewer.finish(execute_plan(drone, PRESETS[task]))
                     except Exception as exc:

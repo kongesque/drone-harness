@@ -8,6 +8,7 @@ ArduCopter 4.6.3 software-in-the-loop (SITL) simulator.
 ```text
 talk-to-fly/
   View Flight.command       Open the live 3D flight viewer
+  Run Baseline.command      Run the full 375-flight baseline with web progress
   Run Simulation.command    Start the simulator
   Setup Simulation.command  Install dependencies and build SITL
   .env.example              DeepSeek configuration template
@@ -57,6 +58,41 @@ its preset controls are disabled while the terminal agent owns the vehicle.
 Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
 The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
 Only one simulator session can run at a time.
+
+## Full baseline with a live web preview
+
+With the DeepSeek key in `.env`, open **Run Baseline.command**. This starts
+the simulator, opens **http://127.0.0.1:8766**, and runs the 25 simple, 25 compound,
+and 25 complex upstream scenarios five times: **375 episodes**. The selected
+baseline is `one_shot`: one initial plan, no plan review, no runtime context in
+the planner prompt, no replanning, and no local postcondition recovery. Each
+episode still uses the upstream evaluator's independent telemetry oracle.
+
+The web panel shows the current task, repetition, completed/pass/fail counts,
+elapsed time, and an estimate of the time remaining. The 3D trail clears between
+episodes and the camera follows the current vehicle. Ordinary preset controls
+are disabled during the batch. Use **Stop baseline and land** to cancel the
+current worker, land the simulated vehicle, and retain partial results.
+
+Each episode runs in a separate Python process, so timed-out command threads
+cannot survive into the next episode. The simulated battery counter is reset
+between episodes. On macOS, `caffeinate` keeps the computer awake only while the
+batch is running. Keep the computer on and connected to the Internet for API
+requests; the simulation and web server are local.
+
+Results are written continuously to `runtime/baseline-runs/<timestamp>/`:
+
+- `config.json`, `suite.json`: the exact settings and flattened workload.
+- `progress.json`, `summary.json`: live progress and the final or partial summary.
+- `results.csv`, `results.jsonl`: per-episode scores and timing.
+- `episodes/`: generated plans, detailed outcomes, and 10 Hz telemetry CSVs.
+- `cache/llm_cache.jsonl`: recorded live planner responses for inspection.
+
+The browser also provides downloads for results CSV and current run status.
+`runtime/latest-baseline.json` identifies the latest run folder. The preview
+stays available after completion until **Stop simulator** is selected.
+This setup uses DeepSeek Flash and ArduPilot's stock quad; those differ from
+the paper's model and custom vehicle configuration.
 
 The 3D viewer was tested on November 16, 2026 with two flights started from the
 browser: a 5 m forward/back mission and a 5 m square mission. Both completed
