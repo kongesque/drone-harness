@@ -58,6 +58,11 @@ Enter tasks and confirm plans in Terminal. The browser follows the flight;
 its preset controls are disabled while the terminal agent owns the vehicle.
 Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
 The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
+Its drone visual uses the Tello GLB from
+[RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim/tree/main/tello_sim/entities),
+enlarged to the previous display size for visibility. Asset provenance and the
+source license are in `viewer/models/`. This replaces only the displayed model;
+ArduPilot's simulated vehicle, planning, telemetry, and scoring use the same settings.
 Only one simulator session can run at a time.
 
 ## Full agentic evaluation and agent activity
@@ -149,7 +154,7 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 25 Python integration
+and the compact layout were checked in the browser. All 26 Python integration
 tests pass. Test records and screenshots are local under `runtime/`.
 
 ## Start

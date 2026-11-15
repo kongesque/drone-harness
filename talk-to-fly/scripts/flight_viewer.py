@@ -109,7 +109,11 @@ class ViewerHandler(BaseHTTPRequestHandler):
                  "/style.css": ("style.css", "text/css"),
                  "/lib/three.module.js": ("lib/three.module.js", "text/javascript"),
                  "/lib/three.core.js": ("lib/three.core.js", "text/javascript"),
-                 "/lib/OrbitControls.js": ("lib/OrbitControls.js", "text/javascript")}
+                 "/lib/OrbitControls.js": ("lib/OrbitControls.js", "text/javascript"),
+                 "/lib/GLTFLoader.js": ("lib/GLTFLoader.js", "text/javascript"),
+                 "/lib/BufferGeometryUtils.js": ("lib/BufferGeometryUtils.js", "text/javascript"),
+                 "/lib/SkeletonUtils.js": ("lib/SkeletonUtils.js", "text/javascript"),
+                 "/models/tello.glb": ("models/tello.glb", "model/gltf-binary")}
         if path not in files:
             return self.reply(404, {"error": "Not found"})
         filename, mime = files[path]

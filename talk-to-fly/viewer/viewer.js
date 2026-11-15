@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '/lib/OrbitControls.js';
+import { GLTFLoader } from '/lib/GLTFLoader.js';
 
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
@@ -91,28 +92,46 @@ label('N', 0, -7, '#b8d7cb'); label('E', 7, 0); label('S', 0, 7); label('W', -7,
 const drone = new THREE.Group();
 drone.visible = false;
 scene.add(drone);
-const shell = material('#d7dedf', 0.32), dark = material('#1a252d', 0.5), accent = material('#86d4b4', 0.25);
-mesh(new THREE.BoxGeometry(0.43, 0.15, 0.57), shell, drone);
-mesh(new THREE.BoxGeometry(0.27, 0.10, 0.35), dark, drone, [0, -0.09, 0]);
-mesh(new THREE.BoxGeometry(0.26, 0.035, 0.31), accent, drone, [0, 0.09, -0.03]);
-for (const sign of [-1, 1]) {
-  const arm = mesh(new THREE.BoxGeometry(1.25, 0.055, 0.075), dark, drone);
-  arm.rotation.y = sign * Math.PI / 4;
-  mesh(new THREE.BoxGeometry(0.035, 0.04, 0.70), dark, drone, [sign * 0.26, -0.22, 0]);
-  for (const z of [-0.21, 0.21]) mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), dark, drone, [sign * 0.20, -0.13, z]);
-}
 const propellers = [];
-for (const x of [-0.43, 0.43]) for (const z of [-0.43, 0.43]) {
-  mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.11, 20), dark, drone, [x, 0.04, z]);
-  const guard = mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 32), dark, drone, [x, 0.08, z]);
-  guard.rotation.x = Math.PI / 2;
-  const propeller = new THREE.Group();
-  propeller.position.set(x, 0.11, z);
-  mesh(new THREE.BoxGeometry(0.45, 0.012, 0.038), z < 0 ? '#91dbbf' : '#c7d0d6', propeller);
-  mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 12), '#eff3ee', propeller);
-  drone.add(propeller); propellers.push(propeller);
-}
-mesh(new THREE.SphereGeometry(0.043, 16, 10), '#eab17e', drone, [0, 0, -0.30]);
+$('renderer-status').textContent = 'Loading Tello drone model…';
+new GLTFLoader().load('/models/tello.glb', (gltf) => {
+  const visual = gltf.scene;
+  visual.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(visual);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  // Match the previous display footprint. Telemetry and simulated physics stay in meters.
+  const scale = 1.34 / Math.max(size.x, size.z);
+  visual.scale.setScalar(scale);
+  visual.position.set(-center.x * scale, -bounds.min.y * scale - 0.25, -center.z * scale);
+  visual.traverse((object) => {
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+  });
+  // Hub locations from the source simulator, in the asset's Y-up coordinates.
+  for (const [x, z] of [[-24.3, 22], [24.3, 22], [-24.2, -22], [24.2, -22]]) {
+    const propeller = new THREE.Group();
+    propeller.position.set(x, 25.3, z);
+    const blur = new THREE.Mesh(new THREE.CircleGeometry(15, 32), new THREE.MeshBasicMaterial({
+      color: '#c5d3d8', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false,
+    }));
+    blur.rotation.x = -Math.PI / 2;
+    propeller.add(blur);
+    propeller.visible = false;
+    visual.add(propeller);
+    propellers.push(propeller);
+  }
+  drone.add(visual);
+  document.documentElement.dataset.droneModel = 'tello';
+  $('renderer-status').textContent = 'Tello 3D model ready · live simulator telemetry';
+}, undefined, (error) => {
+  console.error('Tello model could not load.', error);
+  document.documentElement.dataset.droneModel = 'error';
+  $('render-error').hidden = false;
+  $('render-error').textContent = 'The Tello drone model could not load. Reload this page to try again.';
+  $('renderer-status').textContent = 'Tello model unavailable';
+});
 
 const trailGeometry = new THREE.BufferGeometry();
 trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2400 * 3), 3));
@@ -281,7 +300,10 @@ renderer.setAnimationLoop((time) => {
   if (data?.fresh) {
     drone.position.lerp(targetPosition, 1 - Math.exp(-12 * dt));
     drone.quaternion.slerp(targetRotation, 1 - Math.exp(-12 * dt));
-    if (data.armed) propellers.forEach((propeller, index) => { propeller.rotation.y += dt * 60 * (index % 2 ? 1 : -1); });
+    propellers.forEach((propeller, index) => {
+      propeller.visible = Boolean(data.armed);
+      if (data.armed) propeller.rotation.y += dt * 60 * (index % 2 ? 1 : -1);
+    });
   }
   if (following && initialized) {
     const shift = drone.position.clone().sub(controls.target);

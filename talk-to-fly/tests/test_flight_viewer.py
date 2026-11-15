@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import queue
+import struct
 import sys
 import threading
 import time
@@ -87,10 +88,25 @@ class HTTPContracts(unittest.TestCase):
         self.assertEqual(self.request("/api/state")[0], 200)
 
     def test_all_renderer_assets_are_served_locally(self):
-        for path in ("/", "/viewer.js", "/style.css", "/lib/three.module.js", "/lib/three.core.js", "/lib/OrbitControls.js"):
+        for path in ("/", "/viewer.js", "/style.css", "/lib/three.module.js", "/lib/three.core.js", "/lib/OrbitControls.js",
+                     "/lib/GLTFLoader.js", "/lib/BufferGeometryUtils.js", "/lib/SkeletonUtils.js"):
             status, body = self.request(path)
             self.assertEqual(status, 200, path)
             self.assertGreater(len(body), 100, path)
+
+    def test_tello_model_is_served_as_a_complete_offline_glb(self):
+        status, body = self.request("/models/tello.glb")
+        self.assertEqual(status, 200)
+        self.assertEqual(body[:4], b"glTF")
+        magic, version, size = struct.unpack_from("<III", body)
+        self.assertEqual(version, 2)
+        self.assertEqual(size, len(body))
+        length, kind = struct.unpack_from("<II", body, 12)
+        self.assertEqual(kind, 0x4E4F534A)
+        model = json.loads(body[20:20 + length])
+        self.assertTrue(model["meshes"])
+        self.assertTrue(all("uri" not in buffer for buffer in model["buffers"]))
+        self.assertTrue(all("bufferView" in image for image in model["images"]))
 
     def test_baseline_cancel_is_available_during_execution(self):
         self.viewer.telemetry.state.update(agent=True, busy=True, ready=True,
