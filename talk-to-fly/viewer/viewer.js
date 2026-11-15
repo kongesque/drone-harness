@@ -13,7 +13,7 @@ try {
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.35;
   renderer.domElement.setAttribute('aria-label', 'Live 3D flight simulation. Drag to orbit and scroll to zoom.');
@@ -115,6 +115,8 @@ for (const x of [-0.43, 0.43]) for (const z of [-0.43, 0.43]) {
 mesh(new THREE.SphereGeometry(0.043, 16, 10), '#eab17e', drone, [0, 0, -0.30]);
 
 const trailGeometry = new THREE.BufferGeometry();
+trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2400 * 3), 3));
+trailGeometry.setDrawRange(0, 0);
 const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({ color: '#9be6c6' }));
 scene.add(trail);
 const tetherGeometry = new THREE.BufferGeometry();
@@ -183,7 +185,11 @@ async function poll() {
       drone.visible = true;
       const trailKey = data.trail.length + '/' + JSON.stringify(data.trail.at(-1));
       if (trailKey !== lastTrailKey) {
-        trailGeometry.setFromPoints(data.trail.map(([east, up, south]) => new THREE.Vector3(east, Math.max(0, up) + 0.06, south)));
+        const positions = trailGeometry.getAttribute('position');
+        data.trail.forEach(([east, up, south], index) => positions.setXYZ(index, east, Math.max(0, up) + 0.06, south));
+        positions.needsUpdate = true;
+        trailGeometry.setDrawRange(0, data.trail.length);
+        trailGeometry.computeBoundingSphere();
         lastTrailKey = trailKey;
       }
       tetherGeometry.setFromPoints([new THREE.Vector3(data.position[0], 0.02, data.position[2]), targetPosition]);

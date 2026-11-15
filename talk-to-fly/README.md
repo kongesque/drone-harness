@@ -58,6 +58,14 @@ Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
 The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
 Only one simulator session can run at a time.
 
+The 3D viewer was tested on November 16, 2026 with two flights started from the
+browser: a 5 m forward/back mission and a 5 m square mission. Both completed
+their postcondition checks and landed disarmed. Recorded telemetry reached
+4.985 m in the first flight; the square flight covered both horizontal axes
+and produced a continuous 3D trail. Camera reset, overhead view, drone following,
+and the compact layout were checked in the browser. All 13 Python integration
+tests pass. Test records and screenshots are local under `runtime/`.
+
 ## Start
 
 Double-click **Run Simulation.command** in Finder, or run:
