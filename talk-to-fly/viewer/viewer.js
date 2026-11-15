@@ -1,0 +1,215 @@
+import * as THREE from 'three';
+import { OrbitControls } from '/lib/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+const viewport = $('viewport');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1b2634');
+scene.fog = new THREE.Fog('#1b2634', 28, 85);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 160);
+camera.position.set(12, 10, 14);
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.35;
+  renderer.domElement.setAttribute('aria-label', 'Live 3D flight simulation. Drag to orbit and scroll to zoom.');
+  viewport.append(renderer.domElement);
+  $('renderer-status').textContent = '3D renderer ready · live simulator telemetry';
+  document.documentElement.dataset.renderer = 'webgl';
+} catch (error) {
+  $('render-error').hidden = false;
+  $('render-error').textContent = '3D rendering could not start. Open this page in Chrome with hardware acceleration enabled.';
+  $('renderer-status').textContent = '3D renderer unavailable';
+  throw error;
+}
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.8, 0);
+controls.enableDamping = true;
+controls.minDistance = 3;
+controls.maxDistance = 65;
+controls.maxPolarAngle = Math.PI / 2 - 0.02;
+controls.update();
+controls.saveState();
+const resize = new ResizeObserver(() => {
+  const width = viewport.clientWidth, height = viewport.clientHeight;
+  renderer.setSize(width, height);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+});
+resize.observe(viewport);
+
+scene.add(new THREE.HemisphereLight('#d0e1ff', '#596458', 2.4));
+const sun = new THREE.DirectionalLight('#fff3da', 3.8);
+sun.position.set(-12, 22, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 0.5, far: 65 });
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#2a3847', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.02;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(100, 100, '#597078', '#3b4c5d');
+grid.position.y = 0.002;
+grid.material.transparent = true;
+grid.material.opacity = 0.6;
+scene.add(grid);
+
+const material = (color, metalness = 0.1) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.48 });
+function mesh(geometry, color, parent, position = [0, 0, 0]) {
+  const object = new THREE.Mesh(geometry, typeof color === 'string' ? material(color) : color);
+  object.position.set(...position);
+  object.castShadow = true;
+  object.receiveShadow = true;
+  parent.add(object);
+  return object;
+}
+const pad = mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.04, 64), '#293e43', scene, [0, 0.01, 0]);
+const ring = mesh(new THREE.TorusGeometry(0.96, 0.012, 8, 80), '#c6b28a', scene, [0, 0.04, 0]);
+ring.rotation.x = Math.PI / 2;
+for (const x of [-0.22, 0.22]) mesh(new THREE.BoxGeometry(0.09, 0.008, 0.65), '#b9bdaf', pad, [x, 0.027, 0]);
+mesh(new THREE.BoxGeometry(0.45, 0.008, 0.09), '#b9bdaf', pad, [0, 0.027, 0]);
+
+function label(text, x, z, color = '#91a6b9') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.font = '500 30px sans-serif';
+  ctx.textAlign = 'center'; ctx.fillText(text, 64, 43);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
+  sprite.position.set(x, 0.12, z); sprite.scale.set(1.3, 0.65, 1);
+  scene.add(sprite);
+}
+label('N', 0, -7, '#b8d7cb'); label('E', 7, 0); label('S', 0, 7); label('W', -7, 0);
+const drone = new THREE.Group();
+drone.visible = false;
+scene.add(drone);
+const shell = material('#d7dedf', 0.32), dark = material('#1a252d', 0.5), accent = material('#86d4b4', 0.25);
+mesh(new THREE.BoxGeometry(0.43, 0.15, 0.57), shell, drone);
+mesh(new THREE.BoxGeometry(0.27, 0.10, 0.35), dark, drone, [0, -0.09, 0]);
+mesh(new THREE.BoxGeometry(0.26, 0.035, 0.31), accent, drone, [0, 0.09, -0.03]);
+for (const sign of [-1, 1]) {
+  const arm = mesh(new THREE.BoxGeometry(1.25, 0.055, 0.075), dark, drone);
+  arm.rotation.y = sign * Math.PI / 4;
+  mesh(new THREE.BoxGeometry(0.035, 0.04, 0.70), dark, drone, [sign * 0.26, -0.22, 0]);
+  for (const z of [-0.21, 0.21]) mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), dark, drone, [sign * 0.20, -0.13, z]);
+}
+const propellers = [];
+for (const x of [-0.43, 0.43]) for (const z of [-0.43, 0.43]) {
+  mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.11, 20), dark, drone, [x, 0.04, z]);
+  const guard = mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 32), dark, drone, [x, 0.08, z]);
+  guard.rotation.x = Math.PI / 2;
+  const propeller = new THREE.Group();
+  propeller.position.set(x, 0.11, z);
+  mesh(new THREE.BoxGeometry(0.45, 0.012, 0.038), z < 0 ? '#91dbbf' : '#c7d0d6', propeller);
+  mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 12), '#eff3ee', propeller);
+  drone.add(propeller); propellers.push(propeller);
+}
+mesh(new THREE.SphereGeometry(0.043, 16, 10), '#eab17e', drone, [0, 0, -0.30]);
+
+const trailGeometry = new THREE.BufferGeometry();
+const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({ color: '#9be6c6' }));
+scene.add(trail);
+const tetherGeometry = new THREE.BufferGeometry();
+const tether = new THREE.Line(tetherGeometry, new THREE.LineDashedMaterial({ color: '#9cafc0', dashSize: 0.12, gapSize: 0.12, transparent: true, opacity: 0.35 }));
+scene.add(tether);
+const targetPosition = new THREE.Vector3(), targetRotation = new THREE.Quaternion();
+let data = null, following = false, initialized = false, stopped = false, pending = false, lastTrailKey = '', lastTime = performance.now();
+function follow(value) {
+  following = value;
+  $('follow-camera').setAttribute('aria-pressed', String(value));
+}
+$('reset-camera').onclick = () => { follow(false); controls.reset(); };
+$('top-camera').onclick = () => { follow(false); camera.position.set(0, 22, 0.001); controls.target.set(0, 0, 0); controls.update(); };
+$('follow-camera').onclick = () => follow(!following);
+controls.addEventListener('start', () => follow(false));
+$('show-trail').onchange = (event) => { trail.visible = event.target.checked; };
+
+function connection(text, tone = '') { $('connection').textContent = text; $('connection').className = `badge ${tone}`; }
+function updateControls() {
+  const canFly = data?.ready && data?.fresh && data?.connected && !data?.busy && !data?.armed && !data?.agent && !pending && !stopped;
+  document.querySelectorAll('[data-command]').forEach((button) => { button.disabled = !canFly; });
+  $('stop').disabled = !data?.ready || data?.busy || data?.agent || pending || stopped;
+}
+async function submit(command) {
+  pending = true; updateControls();
+  try {
+    const response = await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'The flight could not start.');
+    if (command === 'stop') {
+      stopped = true; connection('Stopped'); $('mission').textContent = 'Simulator stopped';
+      $('mission-detail').textContent = 'Open View Flight.command to start a new session.';
+    }
+  } catch (error) { $('mission-detail').textContent = error.message; }
+  finally { pending = false; updateControls(); }
+}
+document.querySelectorAll('[data-command]').forEach((button) => { button.onclick = () => submit(button.dataset.command); });
+$('stop').onclick = () => submit('stop');
+async function poll() {
+  if (stopped) return;
+  try {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Telemetry unavailable');
+    data = await response.json();
+    const fresh = data.connected && data.fresh;
+    connection(fresh ? (data.armed ? 'In flight' : 'Live telemetry') : (data.connected ? 'Acquiring GPS' : 'Connecting'), fresh ? 'live' : 'warning');
+    $('altitude').textContent = fresh ? Math.max(0, data.position[1]).toFixed(2) : '—';
+    $('speed').textContent = fresh ? data.speed.toFixed(2) : '—';
+    $('heading').textContent = fresh ? `${((data.attitude[2] * 180 / Math.PI + 360) % 360).toFixed(0)}°` : '—';
+    $('battery').textContent = data.connected && data.battery !== null ? `${data.battery}%` : '—';
+    $('mode').textContent = data.mode;
+    $('armed').textContent = data.armed ? 'ARMED' : 'DISARMED';
+    $('armed').className = `badge ${data.armed ? 'flying' : ''}`;
+    $('mission').textContent = data.agent ? 'Terminal mission control' : data.mission;
+    $('mission-detail').textContent = data.agent ? 'Enter natural-language tasks in Terminal. This view follows the flight live.' :
+      !data.ready ? 'Waiting for GPS and autopilot initialization. This usually takes about 40 seconds.' :
+      data.busy ? 'Executing in ArduPilot. Position and attitude are streamed live below.' :
+      data.result === true ? 'All flight steps verified. The drone has landed. Choose another flight whenever you’re ready.' :
+      data.result === false ? 'A flight check failed. Inspect the simulation log before trying again.' : 'Simulator ready. Choose a flight to see it in motion.';
+    $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
+    if (data.position && fresh) {
+      targetPosition.set(data.position[0], Math.max(0, data.position[1]) + 0.27, data.position[2]);
+      const [roll, pitch, yaw] = data.attitude;
+      targetRotation.setFromEuler(new THREE.Euler(pitch, -yaw, -roll, 'YXZ'));
+      if (!initialized) { drone.position.copy(targetPosition); drone.quaternion.copy(targetRotation); initialized = true; }
+      drone.visible = true;
+      const trailKey = data.trail.length + '/' + JSON.stringify(data.trail.at(-1));
+      if (trailKey !== lastTrailKey) {
+        trailGeometry.setFromPoints(data.trail.map(([east, up, south]) => new THREE.Vector3(east, Math.max(0, up) + 0.06, south)));
+        lastTrailKey = trailKey;
+      }
+      tetherGeometry.setFromPoints([new THREE.Vector3(data.position[0], 0.02, data.position[2]), targetPosition]);
+      tether.computeLineDistances();
+    }
+  } catch {
+    if (data) { data.connected = false; data.fresh = false; }
+    connection('Disconnected', 'warning');
+    $('telemetry-health').textContent = 'Connection lost';
+    $('mission-detail').textContent = 'The local simulator is unavailable. Start View Flight.command to reconnect.';
+    for (const id of ['altitude', 'speed', 'heading', 'battery']) $(id).textContent = '—';
+  } finally { updateControls(); if (!stopped) setTimeout(poll, 200); }
+}
+poll();
+renderer.setAnimationLoop((time) => {
+  const dt = Math.min((time - lastTime) / 1000, 0.1); lastTime = time;
+  if (data?.fresh) {
+    drone.position.lerp(targetPosition, 1 - Math.exp(-12 * dt));
+    drone.quaternion.slerp(targetRotation, 1 - Math.exp(-12 * dt));
+    if (data.armed) propellers.forEach((propeller, index) => { propeller.rotation.y += dt * 60 * (index % 2 ? 1 : -1); });
+  }
+  if (following && initialized) {
+    const shift = drone.position.clone().sub(controls.target);
+    controls.target.addScaledVector(shift, 1 - Math.exp(-4 * dt));
+    camera.position.addScaledVector(shift, 1 - Math.exp(-4 * dt));
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});

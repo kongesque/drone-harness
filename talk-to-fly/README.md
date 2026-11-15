@@ -7,6 +7,7 @@ ArduCopter 4.6.3 software-in-the-loop (SITL) simulator.
 
 ```text
 talk-to-fly/
+  View Flight.command       Open the live 3D flight viewer
   Run Simulation.command    Start the simulator
   Setup Simulation.command  Install dependencies and build SITL
   .env.example              DeepSeek configuration template
@@ -14,6 +15,7 @@ talk-to-fly/
   scripts/                  Simulation runner and Python compatibility shim
   patches/                  Changes applied to the pinned upstream projects
   tests/                    DeepSeek integration tests
+  viewer/                   Local 3D scene, controls, and vendored renderer
   vendor/                   Downloaded upstream source (local, ignored)
   runtime/                  Logs, flight data, and session output (local, ignored)
   .venv/                    Python environment (local, ignored)
@@ -33,6 +35,28 @@ This downloads pinned upstream source, applies the local compatibility and
 DeepSeek patches, installs the locked Python dependencies, and builds SITL.
 The source checkouts, environment, and runtime logs are local and ignored by Git.
 This computer has already completed setup.
+
+## Live 3D flight view
+
+Open **View Flight.command** to start SITL and its browser viewer at
+**http://127.0.0.1:8766**. Once GPS and the autopilot are ready, choose
+**Take off & land**, **Forward & back**, or **Fly a square** in the browser.
+These presets need no API key. Drag to orbit, scroll to zoom, or use the camera
+buttons. The drone's position, attitude, and flight trail come from live MAVLink
+telemetry on a dedicated local simulator link; the grid is a visual reference,
+not an obstacle or collision environment.
+
+To see DeepSeek-controlled flights in 3D, run:
+
+```sh
+./'View Flight.command' --agent
+```
+
+Enter tasks and confirm plans in Terminal. The browser follows the flight;
+its preset controls are disabled while the terminal agent owns the vehicle.
+Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
+The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
+Only one simulator session can run at a time.
 
 ## Start
 

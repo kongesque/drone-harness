@@ -5,11 +5,13 @@ import argparse
 import fcntl
 import json
 import os
+import queue
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
+import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "runtime"
@@ -86,6 +88,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Run one verified DSL demo, then exit")
     parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
+    parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")
+    parser.add_argument("--no-browser", action="store_true", help="Start the viewer without opening a browser")
     args = parser.parse_args()
     if args.demo and args.agent:
         parser.error("Choose either --demo or --agent.")
@@ -123,20 +127,30 @@ def main():
         str(binary), "--model", "+", "--speedup", "1",
         "--home=-35.363261,149.165230,584,353",
         "--defaults", str(defaults / "copter.parm"),
-        "--serial0=udpclient:127.0.0.1:14551", "--serial1=none", "--serial2=none",
+        "--serial0=udpclient:127.0.0.1:14551", "--serial1=none",
+        "--serial2=" + ("udpclient:127.0.0.1:14552" if args.view else "none"),
         "--serial5=none", "--serial6=none", "--serial7=none", "--serial8=none",
     ]
     drone = None
     agent = None
+    viewer = None
     with (RUNTIME / "sitl.log").open("w") as log:
         simulator = subprocess.Popen(command, cwd=RUNTIME, stdout=log, stderr=subprocess.STDOUT)
         try:
             print("Starting ArduCopter 4.6.3 SITL on localhost...", flush=True)
             (RUNTIME / "sitl.pid").write_text(str(simulator.pid))
+            if args.view:
+                from flight_viewer import FlightViewer, PRESETS
+                viewer = FlightViewer(agent=args.agent)
+                print(f"3D viewer: {viewer.url}", flush=True)
+                if not args.no_browser:
+                    webbrowser.open(viewer.url)
             time.sleep(2)
             if simulator.poll() is not None:
                 raise RuntimeError("Simulator exited; inspect runtime/sitl.log.")
             if args.agent:
+                if viewer:
+                    viewer.ready()
                 agent = subprocess.Popen([sys.executable, "-m", "talk_to_fly", "-s", "-k"], cwd=RUNTIME)
                 return agent.wait()
 
@@ -144,14 +158,39 @@ def main():
             from talk_to_fly.uav.mavlink_wrapper import MavlinkWrapper
             drone = MavlinkWrapper(CONNECTION, simulation=True)
             wait_ready(drone, simulator)
+            if viewer:
+                viewer.ready()
             if args.demo:
-                return 0 if execute_plan(drone, DEMO) else 1
+                if viewer:
+                    with viewer.telemetry.lock:
+                        viewer.telemetry.state.update(busy=True, mission="Running demo")
+                success = execute_plan(drone, DEMO)
+                if not viewer:
+                    return 0 if success else 1
+                viewer.finish(success)
+            if viewer:
+                print("Choose a test flight in the browser. Ctrl+C stops the simulator.", flush=True)
+                while simulator.poll() is None:
+                    try:
+                        task = viewer.commands.get(timeout=0.5)
+                    except queue.Empty:
+                        continue
+                    if task == "stop":
+                        return 0
+                    try:
+                        viewer.finish(execute_plan(drone, PRESETS[task]))
+                    except Exception as exc:
+                        print(f"Flight failed: {exc}", flush=True)
+                        viewer.finish(False)
+                raise RuntimeError("Simulator exited; inspect runtime/sitl.log.")
             console(drone)
             return 0
         except KeyboardInterrupt:
             print("\nStopping local simulation...", flush=True)
             return 130
         finally:
+            if viewer is not None:
+                viewer.close()
             if agent is not None and agent.poll() is None:
                 agent.terminate()
                 try:

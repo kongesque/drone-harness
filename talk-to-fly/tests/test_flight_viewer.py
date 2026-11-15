@@ -1,0 +1,97 @@
+"""Telemetry coordinate contracts and real loopback HTTP control requests."""
+from functools import partial
+from contextlib import closing
+import http.client
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import queue
+import sys
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from flight_viewer import Telemetry, ViewerHandler
+
+
+def position(lat, lon, altitude=2500):
+    return SimpleNamespace(get_type=lambda: "GLOBAL_POSITION_INT", lat=lat, lon=lon,
+                           relative_alt=altitude, vx=300, vy=400)
+
+
+class Coordinates(unittest.TestCase):
+    def test_gps_north_east_up_is_converted_to_scene_axes_in_meters(self):
+        telemetry = Telemetry()
+        telemetry.update(position(-350000000, 1490000000, 0))
+        telemetry.update(position(-349999000, 1490001000))
+        state = telemetry.snapshot()
+        east, up, south = state["position"]
+        self.assertAlmostEqual(east, 9.119, places=2)
+        self.assertAlmostEqual(up, 2.5)
+        self.assertAlmostEqual(south, -11.132, places=2)
+        self.assertAlmostEqual(state["speed"], 5)
+        self.assertEqual(len(state["trail"]), 2)
+        self.assertTrue(state["fresh"])
+
+    def test_stale_data_and_invalid_gps_are_not_shown_as_live(self):
+        telemetry = Telemetry()
+        telemetry.update(position(0, 0))
+        self.assertIsNone(telemetry.snapshot()["position"])
+        telemetry.update(position(-350000000, 1490000000))
+        telemetry.last_position = time.monotonic() - 5
+        telemetry.last_heartbeat = time.monotonic() - 5
+        self.assertFalse(telemetry.snapshot()["fresh"])
+        self.assertFalse(telemetry.snapshot()["connected"])
+
+
+class HTTPContracts(unittest.TestCase):
+    def setUp(self):
+        self.viewer = SimpleNamespace(telemetry=Telemetry(), commands=queue.Queue(maxsize=1))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ViewerHandler, viewer=self.viewer))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.stop)
+        self.port = self.server.server_port
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def request(self, path, payload=None, origin=True):
+        with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)) as connection:
+            headers = {"Content-Type": "application/json"}
+            if origin:
+                headers["Origin"] = f"http://127.0.0.1:{self.port}"
+            connection.request("GET" if payload is None else "POST", path,
+                               None if payload is None else json.dumps(payload), headers)
+            response = connection.getresponse()
+            return response.status, response.read()
+
+    def test_controls_require_readiness_and_reject_duplicate_flights(self):
+        self.assertEqual(self.request("/api/command", {"command": "tiny"})[0], 409)
+        self.viewer.telemetry.state["ready"] = True
+        self.viewer.telemetry.update(position(-350000000, 1490000000))
+        self.assertEqual(self.request("/api/command", {"command": "tiny"})[0], 202)
+        self.assertEqual(self.viewer.commands.get_nowait(), "tiny")
+        self.assertEqual(self.request("/api/command", {"command": "square"})[0], 409)
+
+    def test_only_local_fixed_presets_are_accepted(self):
+        self.assertEqual(self.request("/api/command", {"command": "tiny"}, origin=False)[0], 403)
+        self.assertEqual(self.request("/api/command", {"command": "tcp:192.168.1.1"})[0], 400)
+        self.viewer.telemetry.state.update(ready=True, agent=True)
+        self.assertEqual(self.request("/api/command", {"command": "tiny"})[0], 409)
+        self.assertEqual(self.request("/../.env")[0], 404)
+        self.assertEqual(self.request("/api/state")[0], 200)
+
+    def test_all_renderer_assets_are_served_locally(self):
+        for path in ("/", "/viewer.js", "/style.css", "/lib/three.module.js", "/lib/three.core.js", "/lib/OrbitControls.js"):
+            status, body = self.request(path)
+            self.assertEqual(status, 200, path)
+            self.assertGreater(len(body), 100, path)
+
+
+if __name__ == "__main__":
+    unittest.main()
