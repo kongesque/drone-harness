@@ -3,6 +3,22 @@
 This folder runs the original Talk-to-Fly Python code with a native Apple Silicon
 ArduCopter 4.6.3 software-in-the-loop (SITL) simulator.
 
+## Folder layout
+
+```text
+talk-to-fly/
+  Run Simulation.command    Start the simulator
+  Setup Simulation.command  Install dependencies and build SITL
+  .env.example              DeepSeek configuration template
+  docs/                     Reference paper
+  scripts/                  Simulation runner and Python compatibility shim
+  patches/                  Changes applied to the pinned upstream projects
+  tests/                    DeepSeek integration tests
+  vendor/                   Downloaded upstream source (local, ignored)
+  runtime/                  Logs, flight data, and session output (local, ignored)
+  .venv/                    Python environment (local, ignored)
+```
+
 ## Install from a fresh clone
 
 On an Apple Silicon Mac with Xcode Command Line Tools and
@@ -78,22 +94,22 @@ endpoint and current model names.
 
 ## Local setup
 
-- `source/`: upstream [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly),
+- `vendor/talk-to-fly/`: upstream [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly),
   commit `302e72864f6037e89036f8551ba5049ed78d0118`.
 - `patches/talk-to-fly-deepseek.patch`: changes the upstream provider, startup
   connectivity check, and plan review to DeepSeek. Removes provider-specific
   cache request fields and API token counting; local token estimates are
   approximate, while response usage comes directly from DeepSeek.
-- `ardupilot/`: upstream ArduPilot tag `Copter-4.6.3`.
+- `vendor/ardupilot/`: upstream ArduPilot tag `Copter-4.6.3`.
 - `patches/ardupilot-macos-linker.patch`: local build compatibility change for
   current Xcode. It replaces the removed classic linker with
   `-no_fixup_chains`, allowing ArduPilot's packed version metadata to link.
 - `.venv/`: isolated Python 3.11 environment.
-- `compat/sitecustomize.py`: compatibility aliases for DroneKit 2.9.2's use of
+- `scripts/compat/sitecustomize.py`: compatibility aliases for DroneKit 2.9.2's use of
   `collections.MutableMapping`, removed in modern Python.
 - `requirements-simulation.lock`: installed Python package versions. The build
   uses `empy==3.3.4` and `setuptools<81` for compatibility with its code generators.
-- `simulation.py`: local process supervisor and API-free preset console.
+- `scripts/simulation.py`: local process supervisor and API-free preset console.
 - `runtime/sitl.log`: simulator startup and diagnostic output.
 - `runtime/logs/`: Talk-to-Fly execution logs and ArduPilot flight logs.
 - `runtime/last-flight.json`: result and final telemetry of the latest preset.
@@ -106,16 +122,16 @@ The simulated vehicle uses ArduPilot's standard quadcopter defaults and a virtua
 GPS location near Canberra. The paper's custom Holybro configuration and wind
 profile are not included in the Talk-to-Fly repository.
 
-The original `talk-to-fly.pdf` is preserved.
+The original paper is preserved in `docs/talk-to-fly.pdf`.
 
 ## Rebuild the native simulator
 
 After changing ArduPilot source, run from this folder:
 
 ```sh
-cd ardupilot
-../.venv/bin/python waf configure --board sitl --no-submodule-update --disable-tests
-../.venv/bin/python waf copter -j 6
+cd vendor/ardupilot
+../../.venv/bin/python waf configure --board sitl --no-submodule-update --disable-tests
+../../.venv/bin/python waf copter -j 6
 ```
 
 Only the SITL target is built. The firmware toolchain for physical flight
@@ -133,7 +149,9 @@ The DeepSeek integration is checked without real network calls, using HTTP mock
 responses for streaming, non-streaming, plan review, and the startup check:
 
 ```sh
-PYTHONPATH=compat:source/src .venv/bin/python -m unittest discover -s tests -v
+mkdir -p runtime
+cd runtime
+PYTHONPATH=../scripts/compat:../vendor/talk-to-fly/src ../.venv/bin/python -m unittest discover -s ../tests -v
 ```
 
 The live DeepSeek integration was also verified on November 16, 2026: the API

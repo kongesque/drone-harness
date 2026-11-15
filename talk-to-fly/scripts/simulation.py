@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "runtime"
 CONNECTION = "udp:127.0.0.1:14551"
 DEMO = "tk(5);mf(5);mb(5);ld;"
@@ -102,9 +102,9 @@ def main():
 
     RUNTIME.mkdir(exist_ok=True)
     os.chdir(RUNTIME)
-    binary = ROOT / "ardupilot/build/sitl/bin/arducopter"
+    binary = ROOT / "vendor/ardupilot/build/sitl/bin/arducopter"
     if not binary.is_file():
-        raise SystemExit("Build ArduPilot first; see SIMULATION.md.")
+        raise SystemExit("Build ArduPilot first; see README.md.")
 
     lock = (RUNTIME / "session.lock").open("w")
     try:
@@ -118,7 +118,7 @@ def main():
         except OSError:
             raise SystemExit("Local UDP port 14551 is already in use. Stop its owner first.")
 
-    defaults = ROOT / "ardupilot/Tools/autotest/default_params"
+    defaults = ROOT / "vendor/ardupilot/Tools/autotest/default_params"
     command = [
         str(binary), "--model", "+", "--speedup", "1",
         "--home=-35.363261,149.165230,584,353",
