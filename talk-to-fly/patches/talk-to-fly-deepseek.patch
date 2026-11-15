@@ -1,0 +1,291 @@
+diff --git a/src/talk_to_fly/core/bootstrap.py b/src/talk_to_fly/core/bootstrap.py
+index 2bcf260..0066d6a 100644
+--- a/src/talk_to_fly/core/bootstrap.py
++++ b/src/talk_to_fly/core/bootstrap.py
+@@ -12,30 +12,21 @@ from talk_to_fly.logging.logger import (
+     log_trace
+ )
+ from talk_to_fly.telemetry.gps_logger import GPSLogger
+-from openai import OpenAI
+-from dotenv import load_dotenv
+-import os
++from talk_to_fly.llm.provider import create_client
+ 
+-def ping_openai(timeout: float = 5.0) -> bool:
++def ping_deepseek(timeout: float = 5.0) -> bool:
+     """
+-    Simple check to see if the OpenAI API is reachable and the key is valid.
++    Check whether the DeepSeek API is reachable and the key is valid.
+     Returns True if successful, False otherwise.
+     """
+-    load_dotenv()
+-    apikey = os.getenv("OPENAI_API_KEY")
+-    if not apikey:
+-        log_verbose("[INIT] OPENAI_API_KEY not found in environment.")
+-        return False
+-
+-    client = OpenAI(api_key=apikey)
+-
+     try:
+-        log_verbose("[INIT] Checking OpenAI API connectivity...")
+-        client.models.list()
+-        log_status("[INIT] OpenAI API reachable!")
++        log_verbose("[INIT] Checking DeepSeek API connectivity...")
++        with create_client(timeout=timeout) as client:
++            client.models.list()
++        log_status("[INIT] DeepSeek API reachable!")
+         return True
+     except Exception as e:
+-        log_status(f"[INIT] OpenAI API connection failed: {e}")
++        log_status(f"[INIT] DeepSeek API connection failed: {e}")
+         return False
+ 
+ 
+@@ -116,7 +107,7 @@ def setup_environment(argv=None):
+     print(f"\n{msg}\n")
+     log_trace(f"[INIT] {msg}")
+ 
+-    if not ping_openai():
++    if not ping_deepseek():
+         exit(1)
+ 
+     if args.simulation:
+diff --git a/src/talk_to_fly/llm/controller.py b/src/talk_to_fly/llm/controller.py
+index ee9f49a..ca00a7c 100644
+--- a/src/talk_to_fly/llm/controller.py
++++ b/src/talk_to_fly/llm/controller.py
+@@ -16,14 +16,13 @@ from openai import OpenAI
+ 
+ from talk_to_fly.logging.logger import log_trace, log_verbose, log_status
+ from talk_to_fly.skillset import skillset_to_prompt_json
++from talk_to_fly.llm.provider import DEFAULT_MODEL, create_client
+ 
+ 
+ load_dotenv()
+ 
+-PLANNER_MODEL = os.getenv("TALK_TO_FLY_MODEL", "gpt-5.4")
++PLANNER_MODEL = os.getenv("TALK_TO_FLY_MODEL", DEFAULT_MODEL)
+ PLANNER_STREAM_MODEL = os.getenv("TALK_TO_FLY_STREAM_MODEL", PLANNER_MODEL)
+-PROMPT_CACHE_KEY = os.getenv("TALK_TO_FLY_PROMPT_CACHE_KEY", "talk-to-fly:dsl:v1")
+-PROMPT_CACHE_RETENTION = os.getenv("TALK_TO_FLY_PROMPT_CACHE_RETENTION", "24h")
+ 
+ # Unique markers used to preserve the existing prompt structure while splitting
+ # the prompt into a cacheable static prefix and a dynamic suffix.
+@@ -283,6 +282,8 @@ def _extract_usage_fields(usage: Any) -> Dict[str, Optional[int]]:
+             cached_tokens = getattr(prompt_details, "cached_tokens", None)
+             if cached_tokens is None and isinstance(prompt_details, dict):
+                 cached_tokens = prompt_details.get("cached_tokens")
++        if cached_tokens is None:
++            cached_tokens = getattr(usage, "prompt_cache_hit_tokens", None)
+ 
+     return {
+         "prompt_tokens": prompt_tokens,
+@@ -293,44 +294,19 @@ def _extract_usage_fields(usage: Any) -> Dict[str, Optional[int]]:
+ 
+ 
+ def _chat_completion_create(client: OpenAI, **kwargs):
+-    """Create a chat completion with graceful fallback if newer cache args are unsupported."""
+-    try:
+-        return client.chat.completions.create(**kwargs)
+-    except TypeError as exc:
+-        msg = str(exc)
+-        stripped = dict(kwargs)
+-        changed = False
+-        for key in ("prompt_cache_retention", "prompt_cache_key", "stream_options"):
+-            if key in stripped and key in msg:
+-                stripped.pop(key, None)
+-                changed = True
+-        if not changed:
+-            raise
+-        log_verbose(f"[LLM] Retrying without unsupported SDK args: {msg}")
+-        return client.chat.completions.create(**stripped)
+-
+-
+-def _count_messages_tokens_via_api(
+-    client: OpenAI,
+-    *,
+-    model: str,
+-    messages: list[dict[str, str]],
+-) -> int:
+-    """Return exact input-token count when the SDK supports the token counting API."""
+-    result = client.responses.input_tokens.count(model=model, input=messages)
+-    return int(getattr(result, "input_tokens"))
++    """Use DeepSeek's non-thinking chat API for compact DSL and JSON output."""
++    return client.chat.completions.create(
++        extra_body={"thinking": {"type": "disabled"}}, **kwargs
++    )
+ 
+ 
+ def _count_messages_tokens_locally(*, model: str, messages: list[dict[str, str]]) -> int:
+-    """Fallback local count for plain text messages.
+-
+-    This is only an estimate. Use the API count method when available.
+-    """
++    """Approximate plain-text tokens; billed usage comes from DeepSeek responses."""
+     try:
+         import tiktoken
+     except ImportError as exc:
+         raise RuntimeError(
+-            "Token counting requires either the OpenAI token-counting API or the tiktoken package."
++            "Local token estimation requires the tiktoken package."
+         ) from exc
+ 
+     try:
+@@ -360,20 +336,13 @@ def count_prompt_tokens(
+     planning_mode: Optional[str] = None,
+     conversation_history=None,
+ ) -> int:
+-    """Count tokens for the planner prompt.
++    """Estimate tokens for the planner prompt locally.
+ 
+     - include_static_only=False: counts the exact messages sent to the planner.
+     - include_static_only=True: counts only the cacheable static prefix message.
+ 
+-    Uses the OpenAI token-counting API when available; otherwise falls back to a
+-    local tiktoken estimate for plain text messages.
++    The tiktoken estimate is not DeepSeek's exact tokenizer or billed usage.
+     """
+-    load_dotenv()
+-    apikey = os.getenv("OPENAI_API_KEY")
+-    if not apikey:
+-        raise ValueError("OPENAI_API_KEY not set in environment.")
+-
+-    client = OpenAI(api_key=apikey)
+     messages, parts = _build_messages(
+         task_description,
+         drone,
+@@ -389,11 +358,7 @@ def count_prompt_tokens(
+     if not messages:
+         return 0
+ 
+-    try:
+-        return _count_messages_tokens_via_api(client, model=model, messages=messages)
+-    except Exception as exc:
+-        log_verbose(f"[LLM] Falling back to local token estimate: {exc}")
+-        return _count_messages_tokens_locally(model=model, messages=messages)
++    return _count_messages_tokens_locally(model=model, messages=messages)
+ 
+ 
+ def count_static_prompt_tokens(drone, *, model: str = PLANNER_MODEL) -> int:
+@@ -420,16 +385,10 @@ def plan_dsl(
+ 
+     - If stream=True, attempts streaming responses and measures TTFT (time-to-first-token).
+     - If streaming is unavailable/fails, falls back to non-stream (TTFT=None).
+-    - Prompt caching is enabled by sending a stable prompt_cache_key and by keeping
+-      the static prompt prefix in a separate system message.
++    - Keep the static prompt prefix separate for DeepSeek's automatic context cache.
+     """
+ 
+-    load_dotenv()
+-    apikey = os.getenv("OPENAI_API_KEY")
+-    if not apikey:
+-        raise ValueError("OPENAI_API_KEY not set in environment.")
+-
+-    client = OpenAI(api_key=apikey)
++    client = create_client()
+     messages, parts = _build_messages(
+         task_description,
+         drone,
+@@ -441,24 +400,17 @@ def plan_dsl(
+     )
+ 
+     try:
+-        static_prompt_tokens = _count_messages_tokens_via_api(
+-            client,
++        static_prompt_tokens = _count_messages_tokens_locally(
+             model=PLANNER_MODEL,
+             messages=[{"role": "system", "content": parts.static_prefix}] if parts.static_prefix else [],
+         ) if parts.static_prefix else 0
+     except Exception:
+-        try:
+-            static_prompt_tokens = _count_messages_tokens_locally(
+-                model=PLANNER_MODEL,
+-                messages=[{"role": "system", "content": parts.static_prefix}] if parts.static_prefix else [],
+-            ) if parts.static_prefix else 0
+-        except Exception:
+-            static_prompt_tokens = None
++        static_prompt_tokens = None
+ 
+     log_trace(f"[LLM API] Static Prompt Prefix:\n{parts.static_prefix}")
+     log_trace(f"[LLM API] Dynamic Prompt Suffix:\n{parts.dynamic_suffix}")
+     if static_prompt_tokens is not None:
+-        log_verbose(f"[LLM] Static prompt tokens: {static_prompt_tokens}")
++        log_verbose(f"[LLM] Estimated static prompt tokens: {static_prompt_tokens}")
+     log_verbose("[DSL] Generating flight plan...")
+ 
+     stop_event = threading.Event()
+@@ -492,8 +444,6 @@ def plan_dsl(
+     request_kwargs = {
+         "messages": messages,
+         "temperature": 0,
+-        "prompt_cache_key": PROMPT_CACHE_KEY,
+-        "prompt_cache_retention": PROMPT_CACHE_RETENTION,
+     }
+ 
+     try:
+@@ -539,6 +489,7 @@ def plan_dsl(
+             stop_event.set()
+             if spinner_thread is not None:
+                 spinner_thread.join()
++        client.close()
+ 
+     dsl = "".join(chunks).strip()
+     t_total = time.time() - t_start
+@@ -618,12 +569,12 @@ def review_dsl(
+     if not dsl:
+         return PlanReview(summary="No DSL plan to review.")
+ 
+-    apikey = os.getenv("OPENAI_API_KEY")
++    apikey = os.getenv("DEEPSEEK_API_KEY")
+     if not apikey:
+         return PlanReview(summary="Plan review unavailable.")
+ 
+     try:
+-        client = OpenAI(api_key=apikey)
++        client = create_client()
+         assets = _load_prompt_assets(drone)
+         critic_prompt = f"""You are reviewing a DSL-based UAV flight plan before execution.
+ Return ONLY valid JSON. Do not include markdown fences or commentary.
+@@ -682,8 +633,7 @@ Conversation history:
+             model=PLANNER_MODEL,
+             stream=False,
+             temperature=0,
+-            prompt_cache_key="talk-to-fly:critic:v1",
+-            prompt_cache_retention=PROMPT_CACHE_RETENTION,
++            response_format={"type": "json_object"},
+             messages=[
+                 {"role": "system", "content": critic_prompt},
+                 {"role": "user", "content": critic_user},
+@@ -718,3 +668,6 @@ Conversation history:
+     except Exception as exc:
+         log_verbose(f"[LLM] Plan review failed; proceeding without critique: {exc}")
+         return PlanReview(summary=f"Plan review unavailable: {exc}")
++    finally:
++        if "client" in locals():
++            client.close()
+diff --git a/src/talk_to_fly/llm/provider.py b/src/talk_to_fly/llm/provider.py
+new file mode 100644
+--- /dev/null
++++ b/src/talk_to_fly/llm/provider.py
+@@ -0,0 +1,21 @@
++"""DeepSeek configuration shared by planning, review, and startup checks."""
++
++import os
++
++from dotenv import load_dotenv
++from openai import OpenAI
++
++DEFAULT_MODEL = "deepseek-flash"
++
++
++def create_client(*, timeout: float = 60.0) -> OpenAI:
++    load_dotenv()
++    api_key = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
++    if not api_key or api_key == "your_deepseek_api_key_here":
++        raise ValueError("Set DEEPSEEK_API_KEY in talk-to-fly/.env before using --agent.")
++    return OpenAI(
++        api_key=api_key,
++        base_url=os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com",
++        timeout=timeout,
++        max_retries=1,
++    )

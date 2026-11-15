@@ -1,0 +1,144 @@
+# Talk-to-Fly on this Mac
+
+This folder runs the original Talk-to-Fly Python code with a native Apple Silicon
+ArduCopter 4.6.3 software-in-the-loop (SITL) simulator.
+
+## Install from a fresh clone
+
+On an Apple Silicon Mac with Xcode Command Line Tools and
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installed, open
+**Setup Simulation.command** or run it from this folder:
+
+```sh
+./'Setup Simulation.command'
+```
+
+This downloads pinned upstream source, applies the local compatibility and
+DeepSeek patches, installs the locked Python dependencies, and builds SITL.
+The source checkouts, environment, and runtime logs are local and ignored by Git.
+This computer has already completed setup.
+
+## Start
+
+Double-click **Run Simulation.command** in Finder, or run:
+
+```sh
+cd /Users/kong/Desktop/drone-harness/talk-to-fly
+./'Run Simulation.command'
+```
+
+Wait for `Simulator ready` (roughly 40 seconds for GPS/EKF initialization), then enter:
+
+- `demo`: take off to 5 m, move forward 5 m, move back 5 m, land.
+- `square`: take off to 5 m, fly a square with 5 m sides, land.
+- `status`: show live telemetry.
+- `land`: land the simulated vehicle.
+- `quit`: stop the simulator and close its connection.
+
+The console executes these preset DSL plans using upstream Talk-to-Fly's skills,
+DroneKit wrapper, executor, and postcondition monitor. It needs no API key and
+makes no LLM requests. These presets are not natural-language planning.
+
+For a single automated flight test:
+
+```sh
+./'Run Simulation.command' --demo
+```
+
+## Natural-language agent (optional)
+
+Copy the provided example into `talk-to-fly/.env`:
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` and replace `your_deepseek_api_key_here` with your DeepSeek API key.
+The example sets `DEEPSEEK_BASE_URL=https://api.deepseek.com` and
+`TALK_TO_FLY_MODEL=deepseek-flash`. Then start:
+
+```sh
+./'Run Simulation.command' --agent
+```
+
+This starts the Talk-to-Fly application with the DeepSeek provider, simulation,
+and plan confirmation enabled (`-s -k`). For example, type:
+
+```text
+Take off to 5 meters, move forward 5 meters, move back 5 meters, then land.
+```
+
+Planning and plan review use DeepSeek's non-thinking chat completions. Override
+`TALK_TO_FLY_MODEL` in `.env` to select another supported DeepSeek model. This
+mode sends prompts and simulated telemetry to the DeepSeek API and uses the
+key's API account. It can also use `DEEPSEEK_API_KEY` exported in that Terminal.
+The OpenAI-compatible Python SDK handles the transport; no OpenAI key is used.
+See the [DeepSeek API documentation](https://api-docs.deepseek.com/) for the
+endpoint and current model names.
+
+## Local setup
+
+- `source/`: upstream [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly),
+  commit `302e72864f6037e89036f8551ba5049ed78d0118`.
+- `patches/talk-to-fly-deepseek.patch`: changes the upstream provider, startup
+  connectivity check, and plan review to DeepSeek. Removes provider-specific
+  cache request fields and API token counting; local token estimates are
+  approximate, while response usage comes directly from DeepSeek.
+- `ardupilot/`: upstream ArduPilot tag `Copter-4.6.3`.
+- `patches/ardupilot-macos-linker.patch`: local build compatibility change for
+  current Xcode. It replaces the removed classic linker with
+  `-no_fixup_chains`, allowing ArduPilot's packed version metadata to link.
+- `.venv/`: isolated Python 3.11 environment.
+- `compat/sitecustomize.py`: compatibility aliases for DroneKit 2.9.2's use of
+  `collections.MutableMapping`, removed in modern Python.
+- `requirements-simulation.lock`: installed Python package versions. The build
+  uses `empy==3.3.4` and `setuptools<81` for compatibility with its code generators.
+- `simulation.py`: local process supervisor and API-free preset console.
+- `runtime/sitl.log`: simulator startup and diagnostic output.
+- `runtime/logs/`: Talk-to-Fly execution logs and ArduPilot flight logs.
+- `runtime/last-flight.json`: result and final telemetry of the latest preset.
+
+The launcher creates its own simulator, uses UDP `127.0.0.1:14551`, and exposes
+no remote or serial-device connection option. One session can run at a time.
+Quitting or pressing Ctrl+C stops the simulator process it started.
+
+The simulated vehicle uses ArduPilot's standard quadcopter defaults and a virtual
+GPS location near Canberra. The paper's custom Holybro configuration and wind
+profile are not included in the Talk-to-Fly repository.
+
+The original `talk-to-fly.pdf` is preserved.
+
+## Rebuild the native simulator
+
+After changing ArduPilot source, run from this folder:
+
+```sh
+cd ardupilot
+../.venv/bin/python waf configure --board sitl --no-submodule-update --disable-tests
+../.venv/bin/python waf copter -j 6
+```
+
+Only the SITL target is built. The firmware toolchain for physical flight
+controllers is not needed.
+
+## Verified on this computer
+
+On November 16, 2026, the native arm64 build completed and the `--demo` run
+passed all four upstream postcondition checks: takeoff reached 4.97 m; forward
+and backward movement had horizontal residuals of 0.25 m and 0.62 m; landing
+finished with the simulated vehicle disarmed. No LLM requests were made.
+The machine-readable result is in `runtime/last-flight.json`.
+
+The DeepSeek integration is checked without real network calls, using HTTP mock
+responses for streaming, non-streaming, plan review, and the startup check:
+
+```sh
+PYTHONPATH=compat:source/src .venv/bin/python -m unittest discover -s tests -v
+```
+
+The live DeepSeek integration was also verified on November 16, 2026: the API
+connectivity check succeeded, DeepSeek generated and reviewed `tk(2);ld;` for
+"Take off to 2 meters, then land. No horizontal movement.", and both simulated
+steps completed successfully. The vehicle landed and disarmed with no replans
+or local corrections. The test simulator was then stopped. A live planning run
+requires your own key in `.env`.

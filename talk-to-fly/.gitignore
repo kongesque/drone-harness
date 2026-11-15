@@ -1,0 +1,7 @@
+.venv/
+ardupilot/
+source/
+runtime/
+__pycache__/
+.env
+*.log

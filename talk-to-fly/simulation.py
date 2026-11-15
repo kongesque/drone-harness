@@ -1,0 +1,176 @@
+"""Launch a private native ArduPilot SITL and Talk-to-Fly on loopback only."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+RUNTIME = ROOT / "runtime"
+CONNECTION = "udp:127.0.0.1:14551"
+DEMO = "tk(5);mf(5);mb(5);ld;"
+SQUARE = "tk(5);sq(5);ld;"
+
+
+def execute_plan(drone, plan):
+    from talk_to_fly.dsl.dsl import execute_dsl_stepwise
+
+    print(f"\nSIMULATION plan: {plan}", flush=True)
+    report = execute_dsl_stepwise(plan, drone)
+    result = {
+        "success": report.success,
+        "plan": plan,
+        "steps": [
+            {"step": item["step"].rendered,
+             "success": item["outcome"].success,
+             "reason": item["outcome"].reason}
+            for item in report.outcomes
+        ],
+        "final_state": drone.get_status_dict(),
+    }
+    (RUNTIME / "last-flight.json").write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2), flush=True)
+    return report.success
+
+
+def wait_ready(drone, simulator):
+    print("Waiting for simulated GPS and autopilot initialization...", flush=True)
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if simulator.poll() is not None:
+            raise RuntimeError("Simulator exited; inspect runtime/sitl.log.")
+        if drone.vehicle.is_armable:
+            # A SIM_* parameter proves this is the SITL firmware we started.
+            if drone.vehicle.parameters.get("SIM_SPEEDUP") is None:
+                raise RuntimeError("Expected a SITL simulation parameter.")
+            print("Simulator ready. All flight commands stay on this computer.", flush=True)
+            return
+        time.sleep(1)
+    raise TimeoutError("SITL did not become armable; inspect runtime/sitl.log.")
+
+
+def console(drone):
+    print("\nTalk-to-Fly: local simulation console (no API key needed)")
+    print("  demo    Take off to 5 m, forward 5 m, back 5 m, land")
+    print("  square  Take off to 5 m, fly a 5 m square, land")
+    print("  status  Show live simulator telemetry")
+    print("  land    Land the simulated vehicle")
+    print("  quit    Stop this simulator")
+    print("\nFor the original natural-language agent, restart with --agent.")
+    while True:
+        try:
+            command = input("\nsimulation> ").strip().lower()
+        except EOFError:
+            return
+        if command in ("quit", "exit"):
+            return
+        if command == "demo":
+            execute_plan(drone, DEMO)
+        elif command == "square":
+            execute_plan(drone, SQUARE)
+        elif command == "status":
+            print(json.dumps(drone.get_status_dict(), indent=2))
+        elif command == "land":
+            drone.land()
+        elif command:
+            print("Choose demo, square, status, land, or quit.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", action="store_true", help="Run one verified DSL demo, then exit")
+    parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
+    args = parser.parse_args()
+    if args.demo and args.agent:
+        parser.error("Choose either --demo or --agent.")
+
+    if args.agent:
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env")
+        from talk_to_fly.llm.provider import create_client
+        try:
+            # Validate configuration without making an API request.
+            create_client().close()
+        except ValueError as exc:
+            raise SystemExit(str(exc))
+
+    RUNTIME.mkdir(exist_ok=True)
+    os.chdir(RUNTIME)
+    binary = ROOT / "ardupilot/build/sitl/bin/arducopter"
+    if not binary.is_file():
+        raise SystemExit("Build ArduPilot first; see SIMULATION.md.")
+
+    lock = (RUNTIME / "session.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("A simulation is already running. Use its console or quit it first.")
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", 14551))
+        except OSError:
+            raise SystemExit("Local UDP port 14551 is already in use. Stop its owner first.")
+
+    defaults = ROOT / "ardupilot/Tools/autotest/default_params"
+    command = [
+        str(binary), "--model", "+", "--speedup", "1",
+        "--home=-35.363261,149.165230,584,353",
+        "--defaults", str(defaults / "copter.parm"),
+        "--serial0=udpclient:127.0.0.1:14551", "--serial1=none", "--serial2=none",
+        "--serial5=none", "--serial6=none", "--serial7=none", "--serial8=none",
+    ]
+    drone = None
+    agent = None
+    with (RUNTIME / "sitl.log").open("w") as log:
+        simulator = subprocess.Popen(command, cwd=RUNTIME, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            print("Starting ArduCopter 4.6.3 SITL on localhost...", flush=True)
+            (RUNTIME / "sitl.pid").write_text(str(simulator.pid))
+            time.sleep(2)
+            if simulator.poll() is not None:
+                raise RuntimeError("Simulator exited; inspect runtime/sitl.log.")
+            if args.agent:
+                agent = subprocess.Popen([sys.executable, "-m", "talk_to_fly", "-s", "-k"], cwd=RUNTIME)
+                return agent.wait()
+
+            # This mode imports neither the LLM controller nor its API client.
+            from talk_to_fly.uav.mavlink_wrapper import MavlinkWrapper
+            drone = MavlinkWrapper(CONNECTION, simulation=True)
+            wait_ready(drone, simulator)
+            if args.demo:
+                return 0 if execute_plan(drone, DEMO) else 1
+            console(drone)
+            return 0
+        except KeyboardInterrupt:
+            print("\nStopping local simulation...", flush=True)
+            return 130
+        finally:
+            if agent is not None and agent.poll() is None:
+                agent.terminate()
+                try:
+                    agent.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    agent.kill()
+                    agent.wait()
+            if drone is not None:
+                drone.close()
+            if simulator.poll() is None:
+                simulator.terminate()
+                try:
+                    simulator.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    simulator.kill()
+                    simulator.wait()
+            (RUNTIME / "sitl.pid").unlink(missing_ok=True)
+            print("Local simulator stopped.", flush=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
