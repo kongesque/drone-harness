@@ -156,6 +156,29 @@ def recover_landed():
         drone.close()
 
 
+def record_simulator_exit(folder, report, exit_code):
+    """Keep a crashed flight as a failure, without overwriting a worker record."""
+    results = folder / "results.jsonl"
+    rows = [json.loads(line) for line in results.read_text().splitlines()] if results.exists() else []
+    current = report.get("current")
+    if current and len(rows) == current["index"] - 1:
+        result = {"overall_idx": current["index"], "episode_id": current["id"],
+                  "category": current["category"], "success": False, "execution_success": False,
+                  "failure_stage": "simulator_crash", "infrastructure_failure": True,
+                  "error": f"Native SITL exited with code {exit_code}", "terminal_ok": False}
+        with results.open("a") as stream:
+            stream.write(json.dumps(result) + "\n")
+        with (folder / "results.csv").open("a", newline="") as stream:
+            csv.writer(stream).writerow(csv_row(result))
+        rows.append(result)
+    report.update(completed=len(rows), passed=sum(bool(row["success"]) for row in rows),
+                  failed=sum(not row["success"] for row in rows), simulator_exit_code=exit_code)
+    if rows:
+        last = rows[-1]
+        report["last_result"] = {"id": last["episode_id"], "success": last["success"],
+                                 "stage": last.get("failure_stage")}
+
+
 def csv_row(result):
     metrics = result.get("metrics") or {}
     objective = result.get("objective") or {}
@@ -214,6 +237,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
                     resumed_at=time.time(), resume_count=previous.get("resume_count", 0) + 1)
     previous.pop("error", None)
     previous.pop("landing_error", None)
+    previous.pop("simulator_exit_code", None)
     if records:
         previous["last_result"] = {"id": records[-1]["episode_id"], "success": records[-1]["success"],
                                    "stage": records[-1].get("failure_stage")}
@@ -226,7 +250,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
     return suite, history, previous
 
 
-def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_review=False):
+def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_review=False, simulator=None):
     model = os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash")
     if resume:
         latest = json.loads((ROOT / "runtime/latest-baseline.json").read_text())
@@ -326,6 +350,8 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
                     current_process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--worker", str(folder / "worker-job.json")], stdout=log, stderr=subprocess.STDOUT)
                     timed_out = False
                     while current_process.poll() is None:
+                        if simulator is not None and simulator.poll() is not None:
+                            raise RuntimeError(f"Native SITL exited with code {simulator.returncode}")
                         publish()
                         if report["cancel_requested"] or time.monotonic() - began > float(episode.get("timeout_s", 90)) + 180:
                             timed_out = not report["cancel_requested"]
@@ -373,10 +399,13 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
         if current_process is not None:
             terminate(current_process)
         report.update(status="cancelled" if isinstance(exc, KeyboardInterrupt) else "failed", error=str(exc))
-        try:
-            recover_landed()
-        except Exception as landing_error:
-            report["landing_error"] = str(landing_error)
+        if simulator is not None and simulator.poll() is not None:
+            record_simulator_exit(folder, report, simulator.returncode)
+        else:
+            try:
+                recover_landed()
+            except Exception as landing_error:
+                report["landing_error"] = str(landing_error)
         raise
     finally:
         if keep_awake:

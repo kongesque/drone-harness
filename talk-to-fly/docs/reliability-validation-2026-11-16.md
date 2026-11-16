@@ -84,8 +84,8 @@ benchmark remains documented in `full-agentic-results-2026-11-16.md`.
 The native ArduCopter process crashed at 16:07:43 on November 16 (Taipei time).
 The macOS crash report records `EXC_BAD_INSTRUCTION` / `SIGILL` in
 `AC_AttitudeControl_Multi::update_throttle_rpy_mix()`. The resulting heartbeat
-loss interrupted trial 152 during landing and stopped the batch. The crash's
-underlying cause has not been established.
+loss interrupted trial 152 during landing and stopped the batch. The cause was
+investigated after a second crash; see [the native SITL fix](sitl-crash-fix-2026-11-16.md).
 
 There were 152 complete result records: 148 passes and four failures, including
 the disconnect timeout. The progress snapshot still showed 151 records because

@@ -326,9 +326,15 @@ async function poll() {
     }
   } catch {
     if (data) { data.connected = false; data.fresh = false; }
-    connection('Disconnected', 'warning');
+    connection('Reconnecting', 'warning');
     $('telemetry-health').textContent = 'Connection lost';
-    $('mission-detail').textContent = 'The local simulator is unavailable. Start View Flight.command to reconnect.';
+    $('mission-detail').textContent = 'Waiting for the local simulator to reconnect.';
+    if (data?.benchmark) {
+      $('agent-phase').textContent = 'Reconnecting';
+      $('agent-phase').className = 'badge warning';
+      $('agent-summary').textContent = 'Waiting for the simulator service. Saved benchmark results are retained.';
+      activityKey = '';
+    }
     for (const id of ['altitude', 'speed', 'heading', 'battery']) $(id).textContent = '—';
   } finally { updateControls(); if (!stopped) setTimeout(poll, 200); }
 }

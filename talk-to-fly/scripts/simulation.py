@@ -182,7 +182,8 @@ def main():
                 drone.close()
                 drone = None
                 try:
-                    run_baseline(viewer, origin, resume=args.resume, mode=args.mode, profile=args.profile, plan_review=args.plan_review)
+                    run_baseline(viewer, origin, resume=args.resume, mode=args.mode, profile=args.profile,
+                                 plan_review=args.plan_review, simulator=simulator)
                 except Exception as exc:
                     print(f"Baseline stopped: {exc}. Results remain available in the web preview.", flush=True)
             if args.demo:
@@ -216,6 +217,11 @@ def main():
             print("\nStopping local simulation...", flush=True)
             return 130
         finally:
+            if args.baseline and simulator.poll() not in (None, 0):
+                from baseline import save_json
+                benchmark = viewer.telemetry.snapshot().get("benchmark", {}) if viewer else {}
+                save_json(RUNTIME / "simulator-exit.json", {"time": time.time(),
+                    "exit_code": simulator.returncode, "folder": benchmark.get("results_path")})
             if viewer is not None:
                 viewer.close()
             if agent is not None and agent.poll() is None:

@@ -158,6 +158,14 @@ output to `runtime/baseline-service.log` and errors to
 ./'Run Baseline.command' --resume
 ```
 
+The detached service automatically resumes after an unexpected native simulator
+exit, with a limit of three restarts per launch. It preserves completed failures
+and the original workload settings. Its process state is saved in
+`runtime/service-state.json`; crash evidence is saved under the run's
+`automatic-restarts/`. Task failures and provider errors do not trigger this
+restart policy. The Apple Silicon guarded-division fix and its checks are
+documented in [the SITL crash report](docs/sitl-crash-fix-2026-11-16.md).
+
 Resume keeps the original workload, model, completed results, and history. It
 continues with the first unfinished episode, retaining its interrupted attempt
 under the run folder's `interrupted/` directory. Elapsed time excludes the gap
@@ -183,9 +191,10 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 39 Python integration
+and the compact layout were checked in the browser. All 48 Python integration
 tests pass, including regression grading, altitude settling, plan review,
-clarification, cancellation, and the 30-flight gate. The web clarification form
+clarification, cancellation, the 30-flight gate, native floating-point traps,
+and bounded simulator recovery. The web clarification form
 was also checked with a separate local fixture that executes no flight.
 Test records and screenshots are local under `runtime/`.
 

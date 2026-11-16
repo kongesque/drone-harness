@@ -34,6 +34,7 @@ clone_pinned https://github.com/ArduPilot/ardupilot.git vendor/ardupilot 92b0cd7
 apply_local_patch vendor/talk-to-fly "$PWD/patches/talk-to-fly-deepseek.patch"
 apply_local_patch vendor/talk-to-fly "$PWD/patches/talk-to-fly-reliability.patch"
 apply_local_patch vendor/ardupilot "$PWD/patches/ardupilot-macos-linker.patch"
+apply_local_patch vendor/ardupilot "$PWD/patches/ardupilot-macos-fp.patch"
 
 if [[ ! -x .venv/bin/python ]]; then
     uv venv --python 3.11 .venv
