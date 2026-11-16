@@ -35,6 +35,7 @@ class ReviewTests(unittest.TestCase):
         result,calls,reviewer=self.run_mission([PlanReview(suggested_revision_needed=True,revised_dsl='2{probe;}',summary='Run twice.')])
         self.assertEqual(calls,['probe','probe'])
         self.assertEqual(result['generated_plans'][0]['review']['summary'],'Run twice.')
+        self.assertEqual(result['generated_plans'][0]['draft_dsl'],'probe;')
         self.assertEqual(result['failure_stage'],'')
 
     def test_clarification_answer_returns_to_planning_without_automatic_guess(self):

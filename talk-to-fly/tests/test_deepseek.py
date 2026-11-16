@@ -122,6 +122,17 @@ class DeepSeekTests(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(json.loads(self.requests[0].content)["response_format"], {"type": "json_object"})
 
+    def test_reviewer_receives_prior_facts_separately_from_current_episode_log(self):
+        seed = 'Partial previous execution: tk(2);mf(2);tcw(90);mf(2);'
+        controller.review_dsl('Complete the remaining sides', 'tk(2);mf(2);tcw(90);mf(2);ld;',
+            self.drone, execution_history=[], conversation_history=[{'role':'assistant','kind':'history_seed','content':seed}])
+        payload = json.loads(self.requests[0].content)
+        system, prompt = (message['content'] for message in payload['messages'])
+        self.assertIn('does not\n  erase previous or partial executions', system)
+        self.assertIn('Supplied prior-command context', prompt)
+        self.assertIn(seed, prompt)
+        self.assertIn('CURRENT episode (empty before its first action)', prompt)
+
     def test_missing_deepseek_key_does_not_use_openai_key(self):
         os.environ.pop("DEEPSEEK_API_KEY")
         os.environ["OPENAI_API_KEY"] = "unrelated-openai-key"

@@ -2,7 +2,15 @@
 
 Run: `runtime/baseline-runs/20261116_135643/`. The audit snapshot contains 363
 completed trials, 351 passes, and 12 failures. The benchmark continued running
-during this investigation. This is not a final 375-trial result.
+during this investigation. It subsequently completed with **363 / 375 passes
+(96.8%)** and the same 12 failures. The snapshot analysis below is preserved.
+
+| Completed run category | Passed | Failed |
+| --- | ---: | ---: |
+| Simple | 122 / 125 | 3 |
+| Compound | 123 / 125 | 2 |
+| Complex | 118 / 125 | 7 |
+| Total | 363 / 375 | 12 |
 
 ## Findings
 

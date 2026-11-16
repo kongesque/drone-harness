@@ -109,6 +109,20 @@ profile repeats the previously failing scenarios five times (30 flights):
 ./'Run Full Evaluation.command' --profile focused
 ```
 
+The reviewed regression profile repeats three original scenarios five times:
+the forward/right/back/left sequence, the rectangle from history, and the
+remaining two sides of a partial square. It keeps their frozen grading rules:
+
+```sh
+./'Run Full Evaluation.command' --profile reviewed --plan-review
+```
+
+The revised runtime validates commands outside quoted text, keeps planner drafts
+and reviewed plans separately, gives the reviewer explicit prior-command context,
+and holds heading during translation and hover. Unexpected host sleep/clock gaps
+stop the batch with a preserved interruption record; use `--resume` after restoring
+the awake session. This does not change laptop sleep settings.
+
 `scripts/validation_pipeline.py --focused-folder <absolute-run-folder>` waits for
 all 30 flights to pass, checks the frozen workload and source hashes, stops the
 landed simulator, then starts the reviewed 375-flight run. It records the gate
@@ -191,7 +205,7 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 48 Python integration
+and the compact layout were checked in the browser. All 58 Python integration
 tests pass, including regression grading, altitude settling, plan review,
 clarification, cancellation, the 30-flight gate, native floating-point traps,
 and bounded simulator recovery. The web clarification form

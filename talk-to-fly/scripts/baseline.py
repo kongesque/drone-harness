@@ -18,6 +18,24 @@ FOCUSED_IDS = {
     "complex_09_air_prev_circle_opposite_keep_alt", "complex_11_air_two_ago_hexagon_higher_opposite",
     "complex_19_air_descend_to_previous_square_altitude", "complex_25_air_prev_square_then_reverse_one_meter_higher",
 }
+REVIEWED_IDS = {"compound_forward3_right2_back3_left2_land",
+                "complex_04_ground_two_ago_rectangle_repeat", "complex_06_ground_complete_partial_square"}
+
+
+class HostSuspended(RuntimeError):
+    pass
+
+
+class HostPauseGuard:
+    def __init__(self):
+        self.wall, self.monotonic = time.time(), time.monotonic()
+
+    def check(self):
+        wall, monotonic = time.time(), time.monotonic()
+        pause = (wall - self.wall) - (monotonic - self.monotonic)
+        self.wall, self.monotonic = wall, monotonic
+        if pause > 5:
+            raise HostSuspended(f"Host sleep/clock interruption detected ({pause:.1f} s). Keep the computer awake with its lid open, then resume the checkpoint.")
 
 
 def save_json(path, value):
@@ -36,12 +54,13 @@ def build_suite(mode="one_shot", profile="full"):
             episodes.append({**source.get("defaults", {}), **episode})
     if len(episodes) != 75 or len({e["id"] for e in episodes}) != 75:
         raise ValueError("Expected 75 unique episodes from the pinned upstream suites")
-    if profile == "focused":
-        episodes = [episode for episode in episodes if episode["id"] in FOCUSED_IDS]
-        if len(episodes) != 6:
-            raise ValueError("Expected six frozen regression scenarios")
+    if profile in ("focused", "reviewed"):
+        selected = FOCUSED_IDS if profile == "focused" else REVIEWED_IDS
+        episodes = [episode for episode in episodes if episode["id"] in selected]
+        if len(episodes) != len(selected):
+            raise ValueError("Missing frozen regression scenarios")
     elif profile != "full":
-        raise ValueError("Choose full or focused workload")
+        raise ValueError("Choose full, focused, or reviewed workload")
     return {"name": "deepseek_full_agentic" if mode == "full" else "deepseek_one_shot_full", "episodes": episodes}
 
 
@@ -109,9 +128,14 @@ def worker(job_path):
             error = {"type": type(exc).__name__, "message": message,
                      "api": isinstance(exc, OpenAIError),
                      "fatal": isinstance(exc, APIStatusError) and exc.status_code in (401, 402, 403)}
+            if exc.__cause__ is not None:
+                error["cause_type"] = type(exc.__cause__).__name__
+                error["cause_message"] = str(exc.__cause__).replace(os.getenv("DEEPSEEK_API_KEY", "\0"), "[redacted]")
             save_json(folder / "worker-error.json", error)
-            trace.emit("error", phase="error", summary=message)
-            return {"dsl": "", "failure_stage": "api" if error["api"] else "execution",
+            trace.emit("error", phase="error", summary=message, error_type=error["type"],
+                       cause_type=error.get("cause_type"), cause_message=error.get("cause_message"))
+            return {**getattr(args, "partial_mission_run", {}),
+                    "failure_stage": "api" if error["api"] else "execution",
                     "error": message, "plan_valid": False}
 
     runner._execute_agentic_episode = checked_execute
@@ -156,27 +180,32 @@ def recover_landed():
         drone.close()
 
 
-def record_simulator_exit(folder, report, exit_code):
-    """Keep a crashed flight as a failure, without overwriting a worker record."""
+def record_interruption(folder, report, stage, message):
+    """Keep an interrupted flight as a failure without overwriting a worker record."""
     results = folder / "results.jsonl"
     rows = [json.loads(line) for line in results.read_text().splitlines()] if results.exists() else []
     current = report.get("current")
     if current and len(rows) == current["index"] - 1:
         result = {"overall_idx": current["index"], "episode_id": current["id"],
                   "category": current["category"], "success": False, "execution_success": False,
-                  "failure_stage": "simulator_crash", "infrastructure_failure": True,
-                  "error": f"Native SITL exited with code {exit_code}", "terminal_ok": False}
+                  "failure_stage": stage, "infrastructure_failure": True,
+                  "error": message, "terminal_ok": False}
         with results.open("a") as stream:
             stream.write(json.dumps(result) + "\n")
         with (folder / "results.csv").open("a", newline="") as stream:
             csv.writer(stream).writerow(csv_row(result))
         rows.append(result)
     report.update(completed=len(rows), passed=sum(bool(row["success"]) for row in rows),
-                  failed=sum(not row["success"] for row in rows), simulator_exit_code=exit_code)
+                  failed=sum(not row["success"] for row in rows))
     if rows:
         last = rows[-1]
         report["last_result"] = {"id": last["episode_id"], "success": last["success"],
                                  "stage": last.get("failure_stage")}
+
+
+def record_simulator_exit(folder, report, exit_code):
+    record_interruption(folder, report, "simulator_crash", f"Native SITL exited with code {exit_code}")
+    report["simulator_exit_code"] = exit_code
 
 
 def csv_row(result):
@@ -197,7 +226,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
             mode is not None and mode != config["ablation"]):
         raise ValueError("Resume requires the original architecture and model")
     suite = json.loads((folder / "suite.json").read_text())
-    scenario_count = 6 if config.get("profile") == "focused" else 75
+    scenario_count = {"focused": 6, "reviewed": 3}.get(config.get("profile"), 75)
     if len(suite["episodes"]) != scenario_count or config.get("repetitions") != 5:
         raise ValueError("Resume requires the saved five-repetition workload")
     records = []
@@ -281,7 +310,7 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
                   "current": None, "last_result": None, "cancel_requested": False,
                   "results_path": str(folder), "elapsed_s": 0}
         save_json(folder / "config.json", {"repetitions": 5, "scenario_count": len(suite["episodes"]),
-              "profile": profile, "runtime_revision": "reliability-v1",
+              "profile": profile, "runtime_revision": "reviewed-fixes-v2",
               "ablation": mode, "simulation": True, "sim_speedup": 1,
               "planner_review": plan_review, "clarification": "human_web_45s" if plan_review else "disabled",
               "max_replans": 2 if mode == "full" else 0,
@@ -346,10 +375,12 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
                 (folder / "worker-error.json").unlink(missing_ok=True)
                 before = len((folder / "results.jsonl").read_text().splitlines()) if (folder / "results.jsonl").exists() else 0
                 began = time.monotonic()
+                pause_guard = HostPauseGuard()
                 with (folder / "workers.log").open("a") as log:
                     current_process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--worker", str(folder / "worker-job.json")], stdout=log, stderr=subprocess.STDOUT)
                     timed_out = False
                     while current_process.poll() is None:
+                        pause_guard.check()
                         if simulator is not None and simulator.poll() is not None:
                             raise RuntimeError(f"Native SITL exited with code {simulator.returncode}")
                         publish()
@@ -359,6 +390,7 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
                             break
                         time.sleep(0.5)
                 current_process.wait()
+                pause_guard.check()
                 if report["cancel_requested"]:
                     recover_landed()
                     report["status"] = "cancelled"
@@ -399,6 +431,8 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
         if current_process is not None:
             terminate(current_process)
         report.update(status="cancelled" if isinstance(exc, KeyboardInterrupt) else "failed", error=str(exc))
+        if isinstance(exc, HostSuspended):
+            record_interruption(folder, report, "host_suspension", str(exc))
         if simulator is not None and simulator.poll() is not None:
             record_simulator_exit(folder, report, simulator.returncode)
         else:

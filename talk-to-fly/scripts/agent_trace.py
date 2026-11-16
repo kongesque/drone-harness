@@ -135,7 +135,8 @@ def install_trace(runner, trace):
     original_review = runner.review_dsl
 
     def review(*args, **kwargs):
-        trace.emit("review_start", phase="reviewing", summary="Reviewing the proposed flight plan before execution.")
+        trace.emit("review_start", phase="reviewing", summary="Reviewing the proposed flight plan before execution.",
+                   draft_dsl=args[1] if len(args) > 1 else kwargs.get("dsl"))
         result = original_review(*args, **kwargs)
         trace.emit("review", phase="reviewing", summary=result.summary or "Plan review finished.", review=result.to_dict())
         return result
