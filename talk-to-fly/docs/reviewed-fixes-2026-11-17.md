@@ -79,5 +79,41 @@ as a semantic validation gate; `semantic-audit.json` supersedes its initial
 `gate-passed.json`. The following full run `20261117_002309` was stopped cleanly
 after five passing trials to add the count guard. Those records are retained.
 
-A fresh reviewed regression run will validate the guarded runtime before the
-next full benchmark. No new full-suite success rate is claimed yet.
+A fresh guarded run, `20261117_003414` at commit `c8e7a51`, completed in
+890.0 seconds with **15 / 15 passes** and separate API review for every flight.
+All five partial-square executions contain exactly two horizontal movements.
+The reviewer did not propose an excessive side count in this batch, so there
+were no live revision rejections; the rejection and stop paths are covered by
+the automated tests. No extra plans, operator answers, or local recovery
+attempts were needed.
+
+| Original scenario | Passes | Final horizontal distance from episode start |
+| --- | ---: | ---: |
+| Forward 3 m, right 2 m, backward 3 m, left 2 m | 5 / 5 | 0.0380–0.1022 m |
+| Repeat the 4 m × 2 m rectangle from history | 5 / 5 | 0.0287–0.1727 m |
+| Complete the remaining two sides | 5 / 5 | 2.7207–2.7901 m |
+
+The partial-square episode starts at a supplied pose and grades remaining
+relative movements; its endpoint is not a return-to-start claim. Its original
+path/endpoint oracle remains unchanged. Maximum before/after heading error
+for a translation or hover step was 1° across the 15 flights. This is a net
+step measurement, not a bound on every instantaneous sample.
+
+The local `source_snapshot/manifest.json` records all ten monitored runtime
+sources plus the binary hash. `gate-passed.json` checks original oracles,
+recorded execution and landing, real reviews, heading error, all five explicit
+side counts, stable source hashes, and the untouched completed 375-run files.
+The next full benchmark is a new experiment; no new full-suite success rate
+is claimed yet.
+
+## New full benchmark
+
+`20261117_005101` starts a fresh **375-flight** run with separate plan review,
+75 unchanged original scenarios, five repetitions, at native real-time speed.
+Its runtime source hashes and native binary match the successful 15-flight gate.
+`validation-gate.json` links that evidence, and the first flight passed its
+execution, landing, and objective checks. This run continues independently of
+the chat, with live prompts, plans, steps, and 3D telemetry at
+<http://127.0.0.1:8766/>. The preview was checked in the browser during flight 2.
+An idle-sleep assertion is tied to the supervisor's lifetime; the lid must stay
+open. System sleep settings are unchanged.

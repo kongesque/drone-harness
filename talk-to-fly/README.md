@@ -119,7 +119,12 @@ remaining two sides of a partial square. It keeps their frozen grading rules:
 
 The revised runtime validates commands outside quoted text, keeps planner drafts
 and reviewed plans separately, gives the reviewer explicit prior-command context,
-and holds heading during translation and hover. Unexpected host sleep/clock gaps
+and holds heading during translation and hover. Requests that explicitly name a
+number of remaining sides receive a compiled movement-count check before
+execution; a review cannot silently expand two remaining sides into four.
+Rejected revisions are retained in the decision log and result. This bounded
+check does not establish correctness for every natural-language constraint.
+Unexpected host sleep/clock gaps
 stop the batch with a preserved interruption record; use `--resume` after restoring
 the awake session. This does not change laptop sleep settings.
 
@@ -131,6 +136,8 @@ incomplete regression run keeps the gate closed.
 
 The completed 30-flight check and its recorded metrics are in
 [the reliability validation report](docs/reliability-validation-2026-11-16.md).
+The subsequent review/history, yaw, and plan-count fixes are documented in
+[the reviewed-run report](docs/reviewed-fixes-2026-11-17.md).
 
 The full evaluation also runs as a detached process. To resume its checkpoint:
 
