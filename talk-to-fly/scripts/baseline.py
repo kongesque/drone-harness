@@ -135,7 +135,7 @@ def worker(job_path):
             trace.emit("error", phase="error", summary=message, error_type=error["type"],
                        cause_type=error.get("cause_type"), cause_message=error.get("cause_message"))
             return {**getattr(args, "partial_mission_run", {}),
-                    "failure_stage": "api" if error["api"] else "execution",
+                    "failure_stage": "api" if error["api"] else ("planning" if isinstance(exc, runner.PlanConstraintError) else "execution"),
                     "error": message, "plan_valid": False}
 
     runner._execute_agentic_episode = checked_execute
@@ -310,7 +310,7 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_
                   "current": None, "last_result": None, "cancel_requested": False,
                   "results_path": str(folder), "elapsed_s": 0}
         save_json(folder / "config.json", {"repetitions": 5, "scenario_count": len(suite["episodes"]),
-              "profile": profile, "runtime_revision": "reviewed-fixes-v2",
+              "profile": profile, "runtime_revision": "reviewed-fixes-v3",
               "ablation": mode, "simulation": True, "sim_speedup": 1,
               "planner_review": plan_review, "clarification": "human_web_45s" if plan_review else "disabled",
               "max_replans": 2 if mode == "full" else 0,

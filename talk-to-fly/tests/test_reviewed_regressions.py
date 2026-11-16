@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from baseline import build_suite, evaluation_args, REVIEWED_IDS, HostPauseGuard, HostSuspended
 from talk_to_fly.core.monitor import MissionMonitor
+from talk_to_fly.core.mission import Mission
 from talk_to_fly.dsl.dsl import compile_dsl_steps
 from talk_to_fly.eval import runner
 from talk_to_fly.llm.controller import PlanReview
@@ -33,6 +34,56 @@ def state(heading, north=0, east=0):
 
 
 class ReviewedRegressions(unittest.TestCase):
+    def test_reviewer_cannot_expand_explicit_remaining_sides(self):
+        drone = OfflineDrone()
+        task = "Complete only the remaining two sides of that square, then land."
+        draft = "tk(2);mf(2);tcw(90);mf(2);ld;"
+        candidate = "tk(2);4{mf(2);tcw(90);};ld;"
+        mission = Mission.create(task)
+        args = evaluation_args(Path('/tmp/review-test'), 'full', plan_review=True)
+        args.llm = 'live'
+        review = PlanReview(suggested_revision_needed=True, revised_dsl=candidate)
+        with patch.object(runner, 'plan_dsl', return_value=(draft, NS(ttft_ms=1, total_ms=2))), \
+             patch.object(runner, 'review_dsl', return_value=review) as reviewer:
+            applied, _ = runner._plan_with_cache(args=args, llm_cache=None, suite_name='test',
+                ep=NS(id='test', category='complex'), task_text=task, drone=drone,
+                mission=mission, plan_source='initial')
+        self.assertEqual(applied, draft)
+        self.assertEqual(mission.last_candidate_dsl, candidate)
+        self.assertIn('revision_rejected', mission.last_plan_review)
+        self.assertEqual(mission.last_plan_review['motion_contract']['proposed_structure']['horizontal_segments'], 4)
+        self.assertIn('"horizontal_segments": 2', reviewer.call_args.kwargs['mission_context'])
+
+    def test_remaining_side_guard_accepts_a_valid_review_repair(self):
+        drone = OfflineDrone()
+        task = 'Fly the 2 remaining sides.'
+        draft, candidate = '4{mf(2);tcw(90);};', '2{mf(2);tcw(90);};'
+        review = {}
+        applied = runner._constrain_reviewed_plan(task, draft, candidate, drone, Mission.create(task), review)
+        self.assertEqual(applied, candidate)
+        self.assertNotIn('revision_rejected', review)
+
+    def test_remaining_side_guard_counts_successful_current_episode_steps_on_replan(self):
+        drone = OfflineDrone()
+        task = 'Finish the remaining two sides.'
+        mission = Mission.create(task)
+        mission.execution_history = [
+            {'step_name': 'mf', 'args': [2], 'status': 'success'},
+            {'step_name': 'mf', 'args': [0], 'status': 'success'},
+            {'step_name': 'mf', 'args': [2], 'status': 'failure'},
+            {'step_name': 'go', 'args': ['0,0,2'], 'status': 'success'}]
+        review = {}
+        self.assertEqual(runner._constrain_reviewed_plan(task, 'mf(2);', 'mf(2);', drone, mission, review), 'mf(2);')
+        self.assertEqual(review['motion_contract']['completed_current_episode'], 1)
+
+    def test_remaining_side_guard_stops_when_neither_plan_obeys_request(self):
+        drone = OfflineDrone()
+        task = 'Fly only the remaining two sides.'
+        with self.assertRaises(runner.PlanConstraintError):
+            runner._constrain_reviewed_plan(task, '4{mf(2);}', '3{mf(2);}', drone, Mission.create(task), {})
+        question = 'l("Which remaining two sides?");'
+        self.assertEqual(runner._constrain_reviewed_plan(task, '4{mf(2);}', question, drone, Mission.create(task), {}), question)
+
     def test_host_sleep_is_distinguished_from_normal_processing_delay(self):
         with patch('baseline.time.time', side_effect=[100, 110, 710]), \
              patch('baseline.time.monotonic', side_effect=[1, 11, 11.5]):

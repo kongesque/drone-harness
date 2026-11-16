@@ -145,6 +145,9 @@ def install_trace(runner, trace):
         trace.begin_plan(kwargs["plan_source"], kwargs["mission"], kwargs.get("conversation_history"),
                          runner._planner_context_enabled(kwargs["args"]))
         dsl, timing = original_plan(**kwargs)
+        rejection = kwargs["mission"].last_plan_review.get("revision_rejected")
+        if rejection:
+            trace.emit("review_revision_rejected", phase="planned", summary=rejection)
         trace.plan_ready(dsl)
         return dsl, timing
 

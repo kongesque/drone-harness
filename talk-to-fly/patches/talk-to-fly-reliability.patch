@@ -297,21 +297,29 @@ index d0ebfab..ba78b40 100644
      # Timeouts / thresholds
      r.add_argument("--timeout-s", type=float, default=None, help="Override per-episode timeout seconds.")
 diff --git a/src/talk_to_fly/eval/runner.py b/src/talk_to_fly/eval/runner.py
-index 87b0498..a23d540 100644
+index 87b0498..06a82ea 100644
 --- a/src/talk_to_fly/eval/runner.py
 +++ b/src/talk_to_fly/eval/runner.py
-@@ -16,8 +16,8 @@ from talk_to_fly.eval.telemetry import TelemetryRecorder
+@@ -6,6 +6,7 @@ import hashlib
+ import json
+ import math
+ import random
++import re
+ import threading
+ import time
+ from copy import deepcopy
+@@ -16,8 +17,8 @@ from talk_to_fly.eval.telemetry import TelemetryRecorder
  from talk_to_fly.eval.metrics import MovementDetector
  from talk_to_fly.eval.objective import evaluate_mission_objective
  from talk_to_fly.eval.llm_cache import LLMCache, compute_key
 -from talk_to_fly.llm.controller import plan_dsl
 -from talk_to_fly.dsl.dsl import execute_dsl_stepwise
 +from talk_to_fly.llm.controller import plan_dsl, review_dsl
-+from talk_to_fly.dsl.dsl import execute_dsl_stepwise, dsl_command_names
++from talk_to_fly.dsl.dsl import execute_dsl_stepwise, dsl_command_names, compile_dsl_steps
  from talk_to_fly.uav.mavlink_wrapper import MavlinkWrapper
  from talk_to_fly.logging.logger import log_status, set_verbose
  from talk_to_fly.core.mission import Mission, _terminal_log_question
-@@ -81,8 +81,7 @@ def _safe_armed(vehicle) -> Optional[bool]:
+@@ -81,8 +82,7 @@ def _safe_armed(vehicle) -> Optional[bool]:
  
  
  def _validate_dsl_unknowns(drone: MavlinkWrapper, dsl: str) -> List[str]:
@@ -321,17 +329,86 @@ index 87b0498..a23d540 100644
      unknown = []
      for n in names:
          if n in ("l", "log"):
-@@ -505,6 +504,9 @@ def _plan_with_cache(
+@@ -92,6 +92,63 @@ def _validate_dsl_unknowns(drone: MavlinkWrapper, dsl: str) -> List[str]:
+     return sorted(set(unknown))
+ 
+ 
++class PlanConstraintError(ValueError):
++    pass
++
++
++def _explicit_remaining_sides(task):
++    numbers = {word: value for value, word in enumerate(
++        ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))}
++    count = r"([1-9][0-9]*|one|two|three|four|five|six|seven|eight|nine|ten)"
++    found = re.findall(r"\bremaining\s+" + count + r"\s+sides?\b", task.lower())
++    found += re.findall(r"\b" + count + r"\s+remaining\s+sides?\b", task.lower())
++    values = {int(value) if value.isdigit() else numbers[value] for value in found}
++    return values.pop() if len(values) == 1 else None
++
++
++def _horizontal_segment(name, args):
++    if name in ("mf", "mr", "mb", "ml"):
++        return abs(float(args[0])) > 1e-6
++    if name == "go":
++        offsets = [float(value) for value in str(args[0]).split(",")]
++        return any(abs(value) > 1e-6 for value in offsets[:2])
++    return False
++
++
++def _plan_structure(dsl, drone):
++    try:
++        steps = compile_dsl_steps(dsl, drone)
++        segments = sum(_horizontal_segment(step.name, step.args_list) for step in steps)
++        return {"valid_dsl": True, "horizontal_segments": segments,
++                "commands": [step.name for step in steps]}
++    except (ValueError, TypeError, IndexError) as exc:
++        return {"valid_dsl": False, "error": str(exc)}
++
++
++def _constrain_reviewed_plan(task, draft, candidate, drone, mission, review):
++    """Enforce explicit user limits, independently of the reviewer or test oracle."""
++    limit = _explicit_remaining_sides(task)
++    if limit is None:
++        return candidate
++    completed = sum(step.get("status") == "success" and _horizontal_segment(step.get("step_name"), step.get("args", []))
++                    for step in (getattr(mission, "execution_history", []) or []))
++    proposed = _plan_structure(candidate, drone)
++    review["motion_contract"] = {"requested_remaining_sides": limit,
++        "completed_current_episode": completed, "proposed_structure": proposed}
++    if proposed.get("valid_dsl") and proposed["commands"] and set(proposed["commands"]) <= {"l", "log"}:
++        return candidate  # A question may still be presented to the operator.
++    if proposed.get("valid_dsl") and completed + proposed["horizontal_segments"] == limit:
++        return candidate
++    original = _plan_structure(draft, drone)
++    reason = (f"The request specifies {limit} remaining sides; the proposed plan has "
++              f"{proposed.get('horizontal_segments', 'invalid')} horizontal segments after {completed} completed in this episode.")
++    if original.get("valid_dsl") and completed + original["horizontal_segments"] == limit:
++        review["revision_rejected"] = reason
++        review["applied_dsl"] = draft
++        return draft
++    raise PlanConstraintError(reason)
++
++
+ def _wait_terminal(drone: MavlinkWrapper, timeout_s: float = 20.0) -> bool:
+     """Return True if disarmed OR (low altitude and near-ground) within timeout."""
+     t0 = time.time()
+@@ -505,7 +562,13 @@ def _plan_with_cache(
          cached = llm_cache.get(llm_key) or llm_cache.get(legacy_llm_key)
          if cached is None:
              raise RuntimeError(f"LLM cache miss for episode '{ep.id}' plan_source='{plan_source}' (replay mode)")
+-        return cached.dsl, {
 +        if mission is not None:
 +            mission.last_draft_dsl = cached.meta.get("draft_dsl", cached.dsl)
 +            mission.last_plan_review = cached.meta.get("review") or {}
-         return cached.dsl, {
++        replay_dsl = _constrain_reviewed_plan(getattr(mission, "user_task", task_text),
++            cached.meta.get("draft_dsl", cached.dsl), cached.dsl, drone, mission,
++            mission.last_plan_review if mission is not None else {})
++        return replay_dsl, {
              "ttft_ms": None,
              "cached_ttft_ms": cached.meta.get("ttft_ms"),
-@@ -526,11 +528,30 @@ def _plan_with_cache(
+             "plan_total_ms": 0.0,
+@@ -526,11 +589,39 @@ def _plan_with_cache(
          planning_mode=(plan_source if use_context else None),
          conversation_history=prompt_conversation_history,
      )
@@ -342,9 +419,14 @@ index 87b0498..a23d540 100644
 +        mission.last_plan_review = {}
 +    if getattr(args, "plan_review", False) and _ablation_mode(args) == "full":
 +        review_started = time.monotonic()
++        structure = _plan_structure(dsl, drone)
++        review_context = mission.mission_context() + "\nDeterministic proposed-plan structure:\n" + json.dumps(structure)
++        limit = _explicit_remaining_sides(mission.user_task)
++        if limit is not None:
++            review_context += f"\nExplicit user limit: complete {limit} remaining sides, not a whole new shape."
 +        review = review_dsl(task_text, dsl, drone,
 +            execution_history=mission.planner_history(), current_status=mission.last_state,
-+            mission_context=mission.mission_context(), planning_mode=plan_source,
++            mission_context=review_context, planning_mode=plan_source,
 +            conversation_history=prompt_conversation_history)
 +        review_elapsed_ms = (time.monotonic() - review_started) * 1000
 +        mission.last_plan_review = review.to_dict()
@@ -352,6 +434,10 @@ index 87b0498..a23d540 100644
 +            dsl = "l(" + json.dumps(review.clarification_question or "Please clarify the mission.") + ");"
 +        else:
 +            dsl = review.final_dsl(dsl)
++
++    if mission is not None:
++        mission.last_candidate_dsl = dsl
++        dsl = _constrain_reviewed_plan(mission.user_task, draft_dsl, dsl, drone, mission, mission.last_plan_review)
  
      if args.llm == "record":
          llm_cache.put(llm_key, task_text, dsl, {
@@ -363,7 +449,7 @@ index 87b0498..a23d540 100644
              "suite": suite_name,
              "episode_id": ep.id,
              "category": ep.category,
-@@ -543,7 +564,7 @@ def _plan_with_cache(
+@@ -543,7 +634,7 @@ def _plan_with_cache(
      return dsl, {
          "ttft_ms": timings.ttft_ms,
          "cached_ttft_ms": None,
@@ -372,7 +458,7 @@ index 87b0498..a23d540 100644
          "cached_plan_total_ms": None,
      }
  
-@@ -564,6 +585,7 @@ def _execute_agentic_episode(
+@@ -564,6 +655,7 @@ def _execute_agentic_episode(
      current_request = ep.command
      plan_source = "initial"
      local_conversation_history = _trim_conversation_history(conversation_history)
@@ -380,7 +466,7 @@ index 87b0498..a23d540 100644
  
      generated_plans: List[Dict[str, Any]] = []
      unknown_skills: List[str] = []
-@@ -572,8 +594,17 @@ def _execute_agentic_episode(
+@@ -572,8 +664,17 @@ def _execute_agentic_episode(
      cached_ttft_ms: Optional[float] = None
      plan_total_ms: float = 0.0
      cached_plan_total_ms: float = 0.0
@@ -398,7 +484,7 @@ index 87b0498..a23d540 100644
          prompt_conversation_history = _append_conversation_message(
              local_conversation_history,
              "user",
-@@ -616,10 +647,13 @@ def _execute_agentic_episode(
+@@ -616,10 +717,13 @@ def _execute_agentic_episode(
              "source": plan_source,
              "request": current_request,
              "dsl": dsl,
@@ -412,7 +498,7 @@ index 87b0498..a23d540 100644
  
          if not dsl.strip():
              mission.status = "failed"
-@@ -718,11 +752,27 @@ def _execute_agentic_episode(
+@@ -718,11 +822,27 @@ def _execute_agentic_episode(
              monitor=monitor,
              dry_run=False,
              plan_source=plan_source,
@@ -440,7 +526,7 @@ index 87b0498..a23d540 100644
                  mission.status = "failed"
                  mission.pending_question = question
                  mission.last_failure = {
-@@ -761,7 +811,8 @@ def _execute_agentic_episode(
+@@ -761,7 +881,8 @@ def _execute_agentic_episode(
                  "error": None,
              }
  
@@ -450,7 +536,7 @@ index 87b0498..a23d540 100644
              mission.status = "failed"
              err = mission.last_failure.get("reason") if mission.last_failure else "Execution failed."
              return {
-@@ -895,6 +946,12 @@ def run_suite(args) -> None:
+@@ -895,6 +1016,12 @@ def run_suite(args) -> None:
              pass
  
  
@@ -463,7 +549,7 @@ index 87b0498..a23d540 100644
  def _run_episode(
      *,
      args,
-@@ -1001,10 +1058,15 @@ def _run_episode(
+@@ -1001,10 +1128,15 @@ def _run_episode(
          )
  
      exec_thread = threading.Thread(target=_exec_mission, daemon=True)
@@ -479,7 +565,7 @@ index 87b0498..a23d540 100644
          failure_stage = "timeout"
          err_msg = f"Episode timed out after {timeout_s:.1f}s"
      else:
-@@ -1061,8 +1123,11 @@ def _run_episode(
+@@ -1061,8 +1193,11 @@ def _run_episode(
          if not execution_success:
              failure_stage = "execution" if not terminal_ok else "validation"
  
@@ -492,7 +578,7 @@ index 87b0498..a23d540 100644
          telemetry_csv=ep_folder / "telemetry.csv",
          oracle=ep.oracle,
      )
-@@ -1109,6 +1174,8 @@ def _run_episode(
+@@ -1109,6 +1244,8 @@ def _run_episode(
          "llm_key": llm_key,
          "ablation": _ablation_mode(args),
          "generated_plans": generated_plans,
