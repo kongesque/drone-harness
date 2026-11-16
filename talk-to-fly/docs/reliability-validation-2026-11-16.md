@@ -78,3 +78,23 @@ the focused 30/30 result. Live progress and the new run folder are recorded in
 
 Code changes were committed in `e426967` and `b9a250c`. The original completed
 benchmark remains documented in `full-agentic-results-2026-11-16.md`.
+
+## Full-run interruption and resume
+
+The native ArduCopter process crashed at 16:07:43 on November 16 (Taipei time).
+The macOS crash report records `EXC_BAD_INSTRUCTION` / `SIGILL` in
+`AC_AttitudeControl_Multi::update_throttle_rpy_mix()`. The resulting heartbeat
+loss interrupted trial 152 during landing and stopped the batch. The crash's
+underlying cause has not been established.
+
+There were 152 complete result records: 148 passes and four failures, including
+the disconnect timeout. The progress snapshot still showed 151 records because
+connection recovery failed before the counter update; resume reconstructed the
+counts from the canonical JSONL.
+
+The same reviewed benchmark was resumed at trial 153 with the runtime source
+hashes unchanged. Trial 153 passed. All earlier records, including the timeout,
+were retained. Pre-restart logs, progress snapshots, and the native crash report
+are preserved under the run's `resume-evidence/`; `resume-events.jsonl` records
+the restart. The earlier gate-monitor process had exited, so current progress
+comes from the full run's `progress.json` and the web viewer.
