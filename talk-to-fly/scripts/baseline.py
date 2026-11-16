@@ -13,6 +13,11 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = ROOT / "vendor/talk-to-fly/src/talk_to_fly/eval/suites"
 CSV_COLUMNS = "overall_idx overall_total run_idx run_total episode_idx episode_total episode_id category success execution_success objective_checked objective_met failure_stage ttft_ms cached_ttft_ms ttfm_ms plan_total_ms cached_plan_total_ms episode_time_s plan_valid unknown_skills cleanup_mode history_len setup_applied".split()
+FOCUSED_IDS = {
+    "simple_right_2_land", "complex_08_ground_prev_circle_opposite",
+    "complex_09_air_prev_circle_opposite_keep_alt", "complex_11_air_two_ago_hexagon_higher_opposite",
+    "complex_19_air_descend_to_previous_square_altitude", "complex_25_air_prev_square_then_reverse_one_meter_higher",
+}
 
 
 def save_json(path, value):
@@ -22,7 +27,7 @@ def save_json(path, value):
     temporary.replace(path)
 
 
-def build_suite(mode="one_shot"):
+def build_suite(mode="one_shot", profile="full"):
     import yaml
     episodes = []
     for category in ("simple", "compound", "complex"):
@@ -31,6 +36,12 @@ def build_suite(mode="one_shot"):
             episodes.append({**source.get("defaults", {}), **episode})
     if len(episodes) != 75 or len({e["id"] for e in episodes}) != 75:
         raise ValueError("Expected 75 unique episodes from the pinned upstream suites")
+    if profile == "focused":
+        episodes = [episode for episode in episodes if episode["id"] in FOCUSED_IDS]
+        if len(episodes) != 6:
+            raise ValueError("Expected six frozen regression scenarios")
+    elif profile != "full":
+        raise ValueError("Choose full or focused workload")
     return {"name": "deepseek_full_agentic" if mode == "full" else "deepseek_one_shot_full", "episodes": episodes}
 
 
@@ -70,7 +81,8 @@ def worker(job_path):
 
     job = json.loads(Path(job_path).read_text())
     folder = Path(job["folder"])
-    mode = json.loads((folder / "config.json").read_text())["ablation"]
+    config = json.loads((folder / "config.json").read_text())
+    mode = config["ablation"]
     args = evaluation_args(folder, mode)
     from agent_trace import AgentTrace, install_trace
     trace = AgentTrace(folder, job["overall_index"])
@@ -100,9 +112,9 @@ def worker(job_path):
         reset_simulated_battery(drone)
         runner._run_episode(
             args=args, drone=drone, suite_name=suite.name, ep=episode, run_dir=folder,
-            overall_idx=job["overall_index"], overall_total=375,
+            overall_idx=job["overall_index"], overall_total=len(suite.episodes) * 5,
             run_idx=job["repetition"], run_total=5,
-            episode_idx=job["episode_index"] + 1, episode_total=75,
+            episode_idx=job["episode_index"] + 1, episode_total=len(suite.episodes),
             llm_cache=LLMCache(folder / "cache/llm_cache.jsonl"),
             results_csv=folder / "results.csv", results_jsonl=folder / "results.jsonl",
             history_state=history)
@@ -154,8 +166,9 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
             mode is not None and mode != config["ablation"]):
         raise ValueError("Resume requires the original architecture and model")
     suite = json.loads((folder / "suite.json").read_text())
-    if len(suite["episodes"]) != 75 or config.get("repetitions") != 5:
-        raise ValueError("Resume requires the saved 75-scenario, five-repetition workload")
+    scenario_count = 6 if config.get("profile") == "focused" else 75
+    if len(suite["episodes"]) != scenario_count or config.get("repetitions") != 5:
+        raise ValueError("Resume requires the saved five-repetition workload")
     records = []
     results = folder / "results.jsonl"
     lines = results.read_text().splitlines() if results.exists() else []
@@ -171,12 +184,13 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
             temporary.write_text("".join(json.dumps(record) + "\n" for record in records))
             temporary.replace(results)
             break
-        expected = suite["episodes"][index % 75]["id"]
+        expected = suite["episodes"][index % scenario_count]["id"]
         if row.get("overall_idx") != index + 1 or row.get("episode_id") != expected:
             raise ValueError("Checkpoint contains duplicate or out-of-order completed trials")
         records.append(row)
-    if len(records) > 375:
-        raise ValueError("Checkpoint has more than 375 completed trials")
+    total = scenario_count * 5
+    if len(records) > total:
+        raise ValueError("Checkpoint has too many completed trials")
     history = json.loads((folder / "history.json").read_text()) if (folder / "history.json").exists() else {
         "visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
     if records:
@@ -188,7 +202,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
     previous = json.loads((folder / "progress.json").read_text())
     previous.update(mode=config["ablation"], completed=len(records), passed=sum(bool(r["success"]) for r in records),
                     failed=sum(not r["success"] for r in records), cancel_requested=False,
-                    status="running" if len(records) < 375 else "completed", current=None,
+                    status="running" if len(records) < total else "completed", current=None,
                     resumed_at=time.time(), resume_count=previous.get("resume_count", 0) + 1)
     previous.pop("error", None)
     previous.pop("landing_error", None)
@@ -204,7 +218,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
     return suite, history, previous
 
 
-def run_baseline(viewer, origin, *, resume=False, mode=None):
+def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None):
     model = os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash")
     if resume:
         latest = json.loads((ROOT / "runtime/latest-baseline.json").read_text())
@@ -213,22 +227,27 @@ def run_baseline(viewer, origin, *, resume=False, mode=None):
             raise ValueError("Invalid baseline checkpoint path")
         suite, history, report = load_checkpoint(folder, model, origin, mode=mode)
         mode = report["mode"]
-        print(f"Resuming baseline at {report['completed'] + 1}/375: {folder}", flush=True)
+        if profile and profile != json.loads((folder / "config.json").read_text()).get("profile", "full"):
+            raise ValueError("Resume requires the original workload profile")
+        print(f"Resuming baseline at {report['completed'] + 1}/{report['total']}: {folder}", flush=True)
     else:
         mode = mode or "one_shot"
         folder = ROOT / "runtime/baseline-runs" / datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d_%H%M%S")
         folder.mkdir(parents=True)
         (folder / "episodes").mkdir()
-        suite = build_suite(mode)
+        profile = profile or "full"
+        suite = build_suite(mode, profile)
         save_json(folder / "suite.json", suite)
         with (folder / "results.csv").open("w", newline="") as stream:
             csv.writer(stream).writerow(CSV_COLUMNS)
         history = {"visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
         report = {"status": "running", "mode": mode, "model": model,
-                  "total": 375, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
+                  "total": len(suite["episodes"]) * 5, "scenario_count": len(suite["episodes"]),
+                  "repetitions": 5, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
                   "current": None, "last_result": None, "cancel_requested": False,
                   "results_path": str(folder), "elapsed_s": 0}
-        save_json(folder / "config.json", {"repetitions": 5, "scenario_count": 75,
+        save_json(folder / "config.json", {"repetitions": 5, "scenario_count": len(suite["episodes"]),
+              "profile": profile, "runtime_revision": "reliability-v1",
               "ablation": mode, "simulation": True, "sim_speedup": 1,
               "planner_review": False, "max_replans": 2 if mode == "full" else 0,
               "runtime_context": mode == "full", "local_recovery": mode == "full", "episode_process_isolation": True,
@@ -266,7 +285,7 @@ def run_baseline(viewer, origin, *, resume=False, mode=None):
         consecutive_api_errors = 0
         for repetition in range(1, 6):
             for index, episode in enumerate(suite["episodes"]):
-                overall_index = (repetition - 1) * 75 + index + 1
+                overall_index = (repetition - 1) * len(suite["episodes"]) + index + 1
                 if overall_index <= completed_at_start:
                     continue
                 existing = folder / "episodes" / f"run_{repetition:03d}_ep_{index + 1:04d}_{episode['id']}"
@@ -326,7 +345,7 @@ def run_baseline(viewer, origin, *, resume=False, mode=None):
                 report["completed"] += 1
                 report["passed" if result["success"] else "failed"] += 1
                 report["last_result"] = {"id": episode["id"], "success": result["success"], "stage": result.get("failure_stage")}
-                print(f"[BASELINE] {report['completed']}/375: {episode['id']} -> {'PASS' if result['success'] else 'FAIL'}", flush=True)
+                print(f"[BASELINE] {report['completed']}/{report['total']}: {episode['id']} -> {'PASS' if result['success'] else 'FAIL'}", flush=True)
                 publish()
                 if (folder / "worker-error.json").exists():
                     error = json.loads((folder / "worker-error.json").read_text())

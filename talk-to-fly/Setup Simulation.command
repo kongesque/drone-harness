@@ -32,6 +32,7 @@ mkdir -p vendor
 clone_pinned https://github.com/jackm-morgan/Talk-to-Fly.git vendor/talk-to-fly 302e72864f6037e89036f8551ba5049ed78d0118
 clone_pinned https://github.com/ArduPilot/ardupilot.git vendor/ardupilot 92b0cd788ec29406f26c6f9c31d5ceedbd1cc538
 apply_local_patch vendor/talk-to-fly "$PWD/patches/talk-to-fly-deepseek.patch"
+apply_local_patch vendor/talk-to-fly "$PWD/patches/talk-to-fly-reliability.patch"
 apply_local_patch vendor/ardupilot "$PWD/patches/ardupilot-macos-linker.patch"
 
 if [[ ! -x .venv/bin/python ]]; then

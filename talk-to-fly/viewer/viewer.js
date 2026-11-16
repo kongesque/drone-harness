@@ -190,17 +190,18 @@ function updateBenchmark(benchmark) {
   if (!benchmarkSeen) { follow(true); benchmarkSeen = true; }
   const full = benchmark.mode === 'full';
   document.querySelector('aside .panel-title h2').textContent = full ? 'Full agentic evaluation' : 'Baseline evaluation';
-  $('benchmark-label').textContent = `${full ? 'FULL AGENTIC' : 'ONE-SHOT BASELINE'} · 75 SCENARIOS × 5`;
+  $('benchmark-label').textContent = `${full ? 'FULL AGENTIC' : 'ONE-SHOT BASELINE'} · ${benchmark.scenario_count ?? 75} SCENARIOS × ${benchmark.repetitions ?? 5}`;
   document.querySelector('.aside-intro').textContent = full ?
     'Flight state, history, verified steps, and up to two recovery replans. All flights stay in the local simulator.' :
     'One plan per task. No review or replanning. All flights stay in the local simulator.';
   $('cancel-baseline').textContent = full ? 'Stop evaluation and land' : 'Stop baseline and land';
   $('benchmark-count').textContent = `${benchmark.completed} / ${benchmark.total} complete`;
   $('benchmark-progress').value = benchmark.completed;
+  $('benchmark-progress').max = benchmark.total;
   $('benchmark-passed').textContent = benchmark.passed;
   $('benchmark-failed').textContent = benchmark.failed;
   const current = benchmark.current;
-  $('benchmark-context').textContent = current ? `Run ${current.repetition}/5 · ${current.category} · test ${current.index}/${benchmark.total}` : benchmark.status;
+  $('benchmark-context').textContent = current ? `Run ${current.repetition}/${benchmark.repetitions ?? 5} · ${current.category} · test ${current.index}/${benchmark.total}` : benchmark.status;
   const minutes = Math.floor(benchmark.elapsed_s / 60);
   const eta = benchmark.completed > 0 ? Math.ceil((benchmark.elapsed_s / benchmark.completed) * (benchmark.total - benchmark.completed) / 60) : null;
   $('benchmark-time').textContent = `${benchmark.model} · ${minutes} min elapsed${benchmark.status === 'running' && eta !== null ? ` · ~${eta} min remaining` : ''}${benchmark.resume_count ? ' · resumed' : ''}`;

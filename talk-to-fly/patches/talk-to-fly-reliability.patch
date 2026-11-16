@@ -1,0 +1,246 @@
+diff --git a/src/talk_to_fly/core/monitor.py b/src/talk_to_fly/core/monitor.py
+index cf5c1c0..aca2c53 100644
+--- a/src/talk_to_fly/core/monitor.py
++++ b/src/talk_to_fly/core/monitor.py
+@@ -31,8 +31,8 @@ class MissionMonitor:
+     higher-level mission loop escalates to a full replan.
+     """
+ 
+-    POS_TOLERANCE_M = 1.2
+-    ALT_TOLERANCE_M = 0.6
++    POS_TOLERANCE_M = 0.30
++    ALT_TOLERANCE_M = 0.30
+     HEADING_TOLERANCE_DEG = 8.0
+     MAX_LOCAL_POSITION_CORRECTION_M = 2.5
+     MAX_LOCAL_ALT_CORRECTION_M = 1.8
+@@ -290,7 +290,7 @@ class MissionMonitor:
+         delta = float(step.args_list[0]) if step.args_list else 0.0
+         target_alt = None if before_alt is None else before_alt + delta
+         tol = max(self.ALT_TOLERANCE_M, 0.15 * abs(delta))
+-        success = target_alt is not None and after_alt is not None and after_alt >= target_alt - tol
++        success = target_alt is not None and after_alt is not None and abs(after_alt - target_alt) <= tol
+         reason = (
+             f"Climb verified at {after_alt:.2f} m."
+             if success and after_alt is not None
+@@ -304,7 +304,7 @@ class MissionMonitor:
+         delta = float(step.args_list[0]) if step.args_list else 0.0
+         target_alt = None if before_alt is None else before_alt - delta
+         tol = max(self.ALT_TOLERANCE_M, 0.15 * abs(delta))
+-        success = target_alt is not None and after_alt is not None and after_alt <= target_alt + tol
++        success = target_alt is not None and after_alt is not None and abs(after_alt - target_alt) <= tol
+         reason = (
+             f"Descent verified at {after_alt:.2f} m."
+             if success and after_alt is not None
+@@ -368,7 +368,7 @@ class MissionMonitor:
+         horiz_err = math.hypot(err_n, err_e)
+         alt_err = abs(err_u)
+         commanded_horiz = math.hypot(expected[0], expected[1])
+-        tol_xy = max(self.POS_TOLERANCE_M, 0.2 * commanded_horiz)
++        tol_xy = max(self.POS_TOLERANCE_M, 0.1 * commanded_horiz)
+         tol_z = max(self.ALT_TOLERANCE_M, 0.2 * abs(expected[2]))
+         success = horiz_err <= tol_xy and alt_err <= tol_z
+         reason = (
+@@ -446,8 +446,10 @@ class MissionMonitor:
+         if target_alt is None or observed_alt is None:
+             return None
+         residual = float(target_alt) - float(observed_alt)
+-        if residual <= 0 or residual > self.MAX_LOCAL_ALT_CORRECTION_M:
++        if abs(residual) > self.MAX_LOCAL_ALT_CORRECTION_M:
+             return None
++        if residual < 0:
++            return f"descend({-residual:.2f}m)" if drone.descend(-residual) else None
+         if drone.ascend(float(residual)):
+             return f"ascend({residual:.2f}m)"
+         return None
+@@ -458,8 +460,10 @@ class MissionMonitor:
+         if target_alt is None or observed_alt is None:
+             return None
+         residual = float(observed_alt) - float(target_alt)
+-        if residual <= 0 or residual > self.MAX_LOCAL_ALT_CORRECTION_M:
++        if abs(residual) > self.MAX_LOCAL_ALT_CORRECTION_M:
+             return None
++        if residual < 0:
++            return f"ascend({-residual:.2f}m)" if drone.ascend(-residual) else None
+         if drone.descend(float(residual)):
+             return f"descend({residual:.2f}m)"
+         return None
+diff --git a/src/talk_to_fly/eval/runner.py b/src/talk_to_fly/eval/runner.py
+index 87b0498..96537d2 100644
+--- a/src/talk_to_fly/eval/runner.py
++++ b/src/talk_to_fly/eval/runner.py
+@@ -895,6 +895,12 @@ def run_suite(args) -> None:
+             pass
+ 
+ 
++def _executed_dsl(mission_run):
++    """Count issued actions across every plan, including forbidden attempted skills."""
++    mission = mission_run.get("mission")
++    return "".join(step["command"] for step in getattr(mission, "execution_history", []) or [])
++
++
+ def _run_episode(
+     *,
+     args,
+@@ -1061,8 +1067,11 @@ def _run_episode(
+         if not execution_success:
+             failure_stage = "execution" if not terminal_ok else "validation"
+ 
++    mission = mission_run.get("mission")
++    executed_steps = list(getattr(mission, "execution_history", []) or [])
++    executed_dsl = _executed_dsl(mission_run)
+     objective = evaluate_mission_objective(
+-        dsl=dsl,
++        dsl=executed_dsl,
+         telemetry_csv=ep_folder / "telemetry.csv",
+         oracle=ep.oracle,
+     )
+@@ -1109,6 +1118,8 @@ def _run_episode(
+         "llm_key": llm_key,
+         "ablation": _ablation_mode(args),
+         "generated_plans": generated_plans,
++        "executed_dsl": executed_dsl,
++        "executed_steps": executed_steps,
+         "dsl_present": bool(dsl.strip()),
+         "plan_valid": plan_valid,
+         "unknown_skills": unknown_skills,
+diff --git a/src/talk_to_fly/uav/mavlink_wrapper.py b/src/talk_to_fly/uav/mavlink_wrapper.py
+index 334e648..83dae10 100644
+--- a/src/talk_to_fly/uav/mavlink_wrapper.py
++++ b/src/talk_to_fly/uav/mavlink_wrapper.py
+@@ -28,8 +28,8 @@ ASCEND_TIMEOUT = 30
+ HOVER_REASSERT_INTERVAL = 2.0
+ 
+ GPS_ALT_TOLERANCE = 0.2
+-POSITION_TOLERANCE_M = 0.8
+-MOVE_CLOSE_ENOUGH_M = 1.2
++POSITION_TOLERANCE_M = 0.15
++MOVE_CLOSE_ENOUGH_M = 0.20
+ MOVE_STALL_WINDOW_S = 2.5
+ MOVE_PROGRESS_EPS_M = 0.15
+ MOVE_STALL_SPEED_MPS = 0.12
+@@ -37,7 +37,7 @@ MOVE_REISSUE_AFTER_S = 1.5
+ MOVE_MAX_REISSUES = 2
+ FINAL_NUDGE_START_M = 1.5
+ FINAL_NUDGE_SPEED_MPS = 0.35
+-FINAL_NUDGE_TIMEOUT_S = 4.0
++FINAL_NUDGE_TIMEOUT_S = 8.0
+ 
+ MAX_ALTITUDE_M = 30.0
+ MAX_SPEED_MPS = 2.0
+@@ -319,6 +319,31 @@ class MavlinkWrapper:
+                 break
+             time.sleep(0.05)
+ 
++    def _settle_at_target(self, target, timeout: float = 12.0) -> bool:
++        """Hold the absolute target until position and vertical motion settle."""
++        if not self._issue_simple_goto(target, groundspeed=0.5):
++            return False
++        deadline = time.monotonic() + timeout
++        stable_since = None
++        while time.monotonic() < deadline:
++            _, _, remaining = self._distance_to_target(target)
++            altitude = self._safe_get_alt()
++            velocity = getattr(self.vehicle, "velocity", None)
++            vertical_speed = abs(velocity[2]) if velocity and velocity[2] is not None else None
++            horizontal_speed = self._safe_groundspeed()
++            stable = (remaining is not None and remaining <= MOVE_CLOSE_ENOUGH_M
++                      and altitude is not None and abs(altitude - target.alt) <= 0.15
++                      and (vertical_speed is None or vertical_speed <= 0.15)
++                      and (horizontal_speed is None or horizontal_speed <= 0.20))
++            if stable:
++                stable_since = stable_since or time.monotonic()
++                if time.monotonic() - stable_since >= 0.6:
++                    return True
++            else:
++                stable_since = None
++            time.sleep(0.1)
++        return False
++
+     def _location_offset(self, lat0: float, lon0: float, north_m: float, east_m: float) -> LocationGlobalRelative:
+         earth_radius = 6378137.0
+         target_lat = lat0 + (north_m / earth_radius) * (180.0 / math.pi)
+@@ -428,7 +453,7 @@ class MavlinkWrapper:
+ 
+         if initial_distance <= POSITION_TOLERANCE_M:
+             log_verbose(f"{log_prefix} Already within tolerance ({initial_distance:.2f} m).")
+-            return True
++            return self._settle_at_target(target)
+ 
+         log_status(
+             f"{log_prefix} Moving to lat={target.lat:.6f}, lon={target.lon:.6f}, "
+@@ -456,7 +481,7 @@ class MavlinkWrapper:
+                 log_prefix=log_prefix,
+             ):
+                 log_verbose(f"{log_prefix} Reached target using velocity fallback.")
+-                return True
++                return self._settle_at_target(target)
+ 
+             log_verbose(f"{log_prefix} Velocity fallback timed out.")
+             return False
+@@ -476,7 +501,7 @@ class MavlinkWrapper:
+             if remaining <= POSITION_TOLERANCE_M:
+                 log_verbose(f"{log_prefix} Reached target (remaining {remaining:.2f} m).")
+                 self._stop_motion()
+-                return True
++                return self._settle_at_target(target)
+ 
+             progress_samples.append((now, remaining))
+             progress_samples = [(t, r) for (t, r) in progress_samples if (now - t) <= MOVE_STALL_WINDOW_S]
+@@ -502,7 +527,7 @@ class MavlinkWrapper:
+                     f"(remaining {remaining:.2f} m, speed {horizontal_speed:.2f} m/s)."
+                 )
+                 self._stop_motion()
+-                return True
++                return self._settle_at_target(target)
+ 
+             if stalled and remaining <= FINAL_NUDGE_START_M:
+                 log_verbose(f"{log_prefix} Stalled near target; attempting final nudge.")
+@@ -511,7 +536,7 @@ class MavlinkWrapper:
+                 if nudged and post_nudge_remaining is not None:
+                     log_verbose(f"{log_prefix} Final nudge complete; remaining {post_nudge_remaining:.2f} m.")
+                     self._stop_motion()
+-                    return True
++                    return self._settle_at_target(target)
+                 last_improve_t = time.monotonic()
+                 progress_samples.clear()
+ 
+@@ -526,7 +551,7 @@ class MavlinkWrapper:
+                 if remaining <= MOVE_CLOSE_ENOUGH_M:
+                     log_verbose(f"{log_prefix} Timed out but ended close to target ({remaining:.2f} m). Accepting.")
+                     self._stop_motion()
+-                    return True
++                    return self._settle_at_target(target)
+ 
+                 log_verbose(
+                     f"{log_prefix} Timeout ({max_timeout:.1f}s) while moving; "
+@@ -553,6 +578,10 @@ class MavlinkWrapper:
+                 log_verbose("[TAKEOFF] Did not reach target altitude in time")
+                 return False
+ 
++            lat, lon, _ = self._safe_get_latlonalt()
++            if not self._settle_at_target(LocationGlobalRelative(lat, lon, target_altitude)):
++                return False
++
+             self.home_hov_location = self.vehicle.location.global_relative_frame
+             log_status("[TAKEOFF] Reached target altitude.")
+             self._record("takeoff", {"alt": target_altitude})
+@@ -639,6 +668,9 @@ class MavlinkWrapper:
+             self._stop_motion()
+ 
+             if reached:
++                lat, lon, _ = self._safe_get_latlonalt()
++                if not self._settle_at_target(LocationGlobalRelative(lat, lon, target_alt)):
++                    return False
+                 self._record("ascend", {"target_alt": target_alt})
+                 return True
+             return False
+@@ -682,6 +714,9 @@ class MavlinkWrapper:
+             self._stop_motion()
+ 
+             if reached:
++                lat, lon, _ = self._safe_get_latlonalt()
++                if not self._settle_at_target(LocationGlobalRelative(lat, lon, target_alt)):
++                    return False
+                 self._record("descend", {"target_alt": target_alt})
+                 return True
+             return False
