@@ -43,9 +43,11 @@ and cleanup. Its objective failure is recorded in the result; it is not fed
 back into the episode's replanning loop. Thus a successful step-level result
 can coexist with a failed final objective.
 
-The movement wrapper, monitor, evaluator, and objective modules have no local
-source edits relative to pinned upstream commit
-`302e72864f6037e89036f8551ba5049ed78d0118`.
+At the time of this original run, the movement wrapper, monitor, evaluator, and
+objective modules had no local source edits relative to pinned upstream commit
+`302e72864f6037e89036f8551ba5049ed78d0118`. Subsequent reliability changes are
+maintained separately in `patches/talk-to-fly-reliability.patch`; the original
+run's results are preserved.
 
 ## Verification and evidence
 
@@ -69,10 +71,10 @@ Holybro X500V2 vehicle configuration, and nominal 4 m/s wind with moderate
 gusts. Section II includes a separate LLM plan-review stage and describes
 replanning after command or task-objective failure.
 
-This local experiment uses DeepSeek Flash with thinking disabled and the
+That original local experiment used DeepSeek Flash with thinking disabled and the
 stock ArduPilot quad configuration. The repository's `--ablation full`
-evaluation path enables state/history, monitored steps, bounded local recovery,
-and two recovery replans. It does not call the interactive application's
+evaluation path enabled state/history, monitored steps, bounded local recovery,
+and two recovery replans. It did not call the interactive application's
 separate plan-review pass, and its final test oracle is evaluated after flight.
 This is an adapted upstream full-mode evaluation rather than a verified
 reproduction of every paper setting.

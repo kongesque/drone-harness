@@ -115,6 +115,9 @@ landed simulator, then starts the reviewed 375-flight run. It records the gate
 and resulting progress in `runtime/validation-pipeline.json`. A failing or
 incomplete regression run keeps the gate closed.
 
+The completed 30-flight check and its recorded metrics are in
+[the reliability validation report](docs/reliability-validation-2026-11-16.md).
+
 The full evaluation also runs as a detached process. To resume its checkpoint:
 
 ```sh
