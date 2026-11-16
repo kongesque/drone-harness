@@ -91,6 +91,7 @@ def main():
     parser.add_argument("--baseline", action="store_true", help="Run all 375 evaluation episodes with a web preview")
     parser.add_argument("--mode", choices=("one_shot", "full"), help="Evaluation architecture; full enables state, history, and recovery replans")
     parser.add_argument("--profile", choices=("full", "focused"), help="Full suite or six-scenario regression workload")
+    parser.add_argument("--plan-review", action="store_true", help="Enable full-mode plan review and web clarification")
     parser.add_argument("--resume", action="store_true", help="Resume the most recent baseline from completed result records")
     parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")
     parser.add_argument("--no-browser", action="store_true", help="Start the viewer without opening a browser")
@@ -101,8 +102,12 @@ def main():
         args.view = True
     if args.resume and not args.baseline:
         parser.error("--resume requires --baseline (or Run Baseline.command)")
-    if (args.mode or args.profile) and not args.baseline:
-        parser.error("--mode requires --baseline")
+    if (args.mode or args.profile or args.plan_review) and not args.baseline:
+        parser.error("--mode, --profile, and --plan-review require --baseline")
+    if args.plan_review:
+        if args.mode == "one_shot":
+            parser.error("--plan-review requires --mode full")
+        args.mode = "full"
 
     if args.agent or args.baseline:
         from dotenv import load_dotenv
@@ -177,7 +182,7 @@ def main():
                 drone.close()
                 drone = None
                 try:
-                    run_baseline(viewer, origin, resume=args.resume, mode=args.mode, profile=args.profile)
+                    run_baseline(viewer, origin, resume=args.resume, mode=args.mode, profile=args.profile, plan_review=args.plan_review)
                 except Exception as exc:
                     print(f"Baseline stopped: {exc}. Results remain available in the web preview.", flush=True)
             if args.demo:

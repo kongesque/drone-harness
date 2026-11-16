@@ -581,6 +581,9 @@ footer b {
 .agent-panel .panel-title { gap: 8px; }
 .agent-task { margin: 18px 0; padding: 14px 12px; border: 1px solid #3a5051; border-left: 2px solid #a5e5cc; border-radius: 5px; background: #1a2928; }
 .agent-task p { margin: 8px 0 0; color: #dce9e3; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+#clarification-form label { font-size: 12px; color: #e4c28e; }
+#clarification-answer { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid #52645b; border-radius: 4px; background: #10191e; color: #e5e9f0; font: inherit; font-size: 12px; }
+#clarification-send { margin-top: 8px; padding: 8px 12px; border: 1px solid #628572; border-radius: 4px; background: #263d31; color: #bdebd4; font-size: 11px; }
 .agent-summary { color: #cfddd7; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .agent-context, .agent-caption { font-size: 10px; line-height: 1.7; color: #879b9c; }
 .agent-plan { border: 1px solid #34434a; border-radius: 6px; background: #10191e; }

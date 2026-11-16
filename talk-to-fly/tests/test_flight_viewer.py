@@ -49,7 +49,7 @@ class Coordinates(unittest.TestCase):
 
 class HTTPContracts(unittest.TestCase):
     def setUp(self):
-        self.viewer = SimpleNamespace(telemetry=Telemetry(), commands=queue.Queue(maxsize=1))
+        self.viewer = SimpleNamespace(telemetry=Telemetry(), commands=queue.Queue(maxsize=1), answers=queue.Queue(maxsize=1))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ViewerHandler, viewer=self.viewer))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -115,6 +115,16 @@ class HTTPContracts(unittest.TestCase):
         self.assertEqual(self.request("/api/command", {"command": "cancel_baseline"})[0], 202)
         self.assertTrue(self.viewer.telemetry.state["benchmark"]["cancel_requested"])
         self.assertTrue(self.viewer.commands.empty())
+
+    def test_clarification_requires_pending_id_origin_and_nonempty_answer(self):
+        payload={"id":"question-one","text":"Use 3 meters."}
+        self.assertEqual(self.request('/api/clarification',payload)[0],409)
+        self.viewer.telemetry.state['clarification']={'id':'question-one','pending':True,'deadline':time.time()+30}
+        self.assertEqual(self.request('/api/clarification',payload,origin=False)[0],403)
+        self.assertEqual(self.request('/api/clarification',{'id':'question-one','text':' '})[0],400)
+        self.assertEqual(self.request('/api/clarification',payload)[0],202)
+        self.assertEqual(self.viewer.answers.get_nowait(),payload)
+        self.assertEqual(self.request('/api/clarification',payload)[0],409)
 
 
 if __name__ == "__main__":

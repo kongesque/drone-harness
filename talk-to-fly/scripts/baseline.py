@@ -45,14 +45,19 @@ def build_suite(mode="one_shot", profile="full"):
     return {"name": "deepseek_full_agentic" if mode == "full" else "deepseek_one_shot_full", "episodes": episodes}
 
 
-def evaluation_args(folder, mode):
+def evaluation_args(folder, mode, *, plan_review=False):
     from talk_to_fly.eval.cli import build_parser
     if mode not in ("one_shot", "full"):
         raise ValueError("Choose full or one_shot evaluation")
-    return build_parser().parse_args([
+    if plan_review and mode != "full":
+        raise ValueError("Plan review requires full evaluation")
+    command = [
         "run", "--suite", str(folder / "suite.json"), "--connect", "udp:127.0.0.1:14551",
         "--simulation", "--runs", "5", "--ablation", mode, "--max-replans", "2" if mode == "full" else "0",
-        "--llm", "record", "--out-dir", str(folder)])
+        "--llm", "record", "--out-dir", str(folder)]
+    if plan_review:
+        command.append("--plan-review")
+    return build_parser().parse_args(command)
 
 
 def reset_simulated_battery(drone):
@@ -83,10 +88,13 @@ def worker(job_path):
     folder = Path(job["folder"])
     config = json.loads((folder / "config.json").read_text())
     mode = config["ablation"]
-    args = evaluation_args(folder, mode)
+    args = evaluation_args(folder, mode, plan_review=config.get("planner_review", False))
     from agent_trace import AgentTrace, install_trace
     trace = AgentTrace(folder, job["overall_index"])
     install_trace(runner, trace)
+    if config.get("planner_review"):
+        from clarification import request_clarification
+        args.clarification_handler = lambda question: request_clarification(folder, trace, question, cancel_event=getattr(args, "cancel_event", None))
     suite = load_suite(args.suite)
     episode = suite.episodes[job["episode_index"]]
     history = job["history"]
@@ -218,7 +226,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
     return suite, history, previous
 
 
-def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None):
+def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None, plan_review=False):
     model = os.getenv("TALK_TO_FLY_MODEL", "deepseek-flash")
     if resume:
         latest = json.loads((ROOT / "runtime/latest-baseline.json").read_text())
@@ -227,6 +235,8 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None):
             raise ValueError("Invalid baseline checkpoint path")
         suite, history, report = load_checkpoint(folder, model, origin, mode=mode)
         mode = report["mode"]
+        if plan_review != json.loads((folder / "config.json").read_text()).get("planner_review", False):
+            raise ValueError("Resume requires the original plan-review setting")
         if profile and profile != json.loads((folder / "config.json").read_text()).get("profile", "full"):
             raise ValueError("Resume requires the original workload profile")
         print(f"Resuming baseline at {report['completed'] + 1}/{report['total']}: {folder}", flush=True)
@@ -243,13 +253,14 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None):
         history = {"visible_history": [], "conversation_history": [], "run_origin_latlon": origin}
         report = {"status": "running", "mode": mode, "model": model,
                   "total": len(suite["episodes"]) * 5, "scenario_count": len(suite["episodes"]),
-                  "repetitions": 5, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
+                  "repetitions": 5, "planner_review": plan_review, "completed": 0, "passed": 0, "failed": 0, "started_at": time.time(),
                   "current": None, "last_result": None, "cancel_requested": False,
                   "results_path": str(folder), "elapsed_s": 0}
         save_json(folder / "config.json", {"repetitions": 5, "scenario_count": len(suite["episodes"]),
               "profile": profile, "runtime_revision": "reliability-v1",
               "ablation": mode, "simulation": True, "sim_speedup": 1,
-              "planner_review": False, "max_replans": 2 if mode == "full" else 0,
+              "planner_review": plan_review, "clarification": "human_web_45s" if plan_review else "disabled",
+              "max_replans": 2 if mode == "full" else 0,
               "runtime_context": mode == "full", "local_recovery": mode == "full", "episode_process_isolation": True,
               "battery_reset_per_episode": True, "model": report["model"],
               "upstream_commit": "302e72864f6037e89036f8551ba5049ed78d0118"})
@@ -276,6 +287,8 @@ def run_baseline(viewer, origin, *, resume=False, mode=None, profile=None):
                 report["cancel_requested"] = True
             viewer.telemetry.state["benchmark"] = dict(report)
             viewer.telemetry.state["activity"] = activity
+            from clarification import relay_clarification
+            relay_clarification(folder, viewer, report)
             viewer.telemetry.state.update(busy=report["status"] == "running",
                                           mission=f"Baseline {report['completed']}/{report['total']}")
         save_json(folder / "progress.json", report)

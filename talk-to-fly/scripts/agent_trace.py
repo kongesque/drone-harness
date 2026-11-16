@@ -51,7 +51,8 @@ class AgentTrace:
                                      "altitude_m": position.get("alt_agl") if context_enabled else None,
                                      "armed": mission.last_state.get("armed") if context_enabled else None}
             failure = (mission.last_failure or {}).get("reason")
-            summary = f"Replanning after: {failure}" if source != "initial" else (
+            summary = ("Planning from the operator's clarification." if source.startswith("clarification_") else
+                       f"Replanning after: {failure}") if source != "initial" else (
                 "Planning with the current flight state and conversation history." if context_enabled else
                 "Generating one upfront plan without runtime context.")
             self.emit("replan" if source != "initial" else "planning", phase="planning", summary=summary)
@@ -131,6 +132,13 @@ class TracedMonitor:
 def install_trace(runner, trace):
     original_plan = runner._plan_with_cache
     original_execute = runner.execute_dsl_stepwise
+    original_review = runner.review_dsl
+
+    def review(*args, **kwargs):
+        trace.emit("review_start", phase="reviewing", summary="Reviewing the proposed flight plan before execution.")
+        result = original_review(*args, **kwargs)
+        trace.emit("review", phase="reviewing", summary=result.summary or "Plan review finished.", review=result.to_dict())
+        return result
 
     def plan(**kwargs):
         trace.begin_plan(kwargs["plan_source"], kwargs["mission"], kwargs.get("conversation_history"),
@@ -139,15 +147,16 @@ def install_trace(runner, trace):
         trace.plan_ready(dsl)
         return dsl, timing
 
-    def execute(dsl_code, drone, mission=None, monitor=None, vars=None, *, dry_run=False, plan_source="initial"):
+    def execute(dsl_code, drone, mission=None, monitor=None, vars=None, *, dry_run=False, plan_source="initial", cancel_event=None):
         if mission is not None and monitor is not None and not dry_run:
             mission = TracedMission(mission, trace)
             monitor = TracedMonitor(monitor, trace)
         report = original_execute(dsl_code, drone, mission=mission, monitor=monitor, vars=vars,
-                                  dry_run=dry_run, plan_source=plan_source)
+                                  dry_run=dry_run, plan_source=plan_source, cancel_event=cancel_event)
         if report.success and not dry_run:
             trace.emit("steps_finished", phase="checking", summary="Flight steps finished. Waiting for the episode's independent checks.")
         return report
 
     runner._plan_with_cache = plan
     runner.execute_dsl_stepwise = execute
+    runner.review_dsl = review

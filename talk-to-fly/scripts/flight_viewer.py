@@ -123,6 +123,28 @@ class ViewerHandler(BaseHTTPRequestHandler):
         origins = {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}
         if not self.valid_host() or self.headers.get("Origin") not in origins:
             return self.reply(403, {"error": "Use the local viewer to start a flight"})
+        if self.path == "/api/clarification":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
+                    raise ValueError("Expected JSON")
+                payload = json.loads(self.rfile.read(length))
+                answer, request_id = payload.get("text"), payload.get("id")
+                if not isinstance(answer, str) or not 1 <= len(answer.strip()) <= 1000:
+                    raise ValueError("Invalid answer")
+            except (ValueError, TypeError, AttributeError):
+                return self.reply(400, {"error": "Enter an answer of 1–1000 characters"})
+            with self.viewer.telemetry.lock:
+                question = self.viewer.telemetry.state.get("clarification")
+                if (not question or question.get("id") != request_id or not question.get("pending")
+                        or question.get("submitted") or question["deadline"] <= time.time()):
+                    return self.reply(409, {"error": "This clarification is no longer pending"})
+                try:
+                    self.viewer.answers.put_nowait({"id": request_id, "text": answer.strip()})
+                except queue.Full:
+                    return self.reply(409, {"error": "A reply is already being processed"})
+                self.viewer.telemetry.state["clarification"] = {**question, "submitted": True}
+            return self.reply(202, {"accepted": request_id})
         if self.path != "/api/command":
             return self.reply(404, {"error": "Not found"})
         try:
@@ -162,6 +184,7 @@ class FlightViewer:
         self.telemetry = Telemetry()
         self.telemetry.state["agent"] = agent
         self.commands = queue.Queue(maxsize=1)
+        self.answers = queue.Queue(maxsize=1)
         self.stop_event = threading.Event()
         self.server = ThreadingHTTPServer(("127.0.0.1", 8766), partial(ViewerHandler, viewer=self))
         try:

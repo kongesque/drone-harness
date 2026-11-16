@@ -68,5 +68,9 @@ class ReliabilityTests(unittest.TestCase):
         drone._distance_to_target=Mock(return_value=(0,0,0))
         drone._safe_get_alt=Mock(return_value=4)
         drone._safe_groundspeed=Mock(return_value=0)
+        drone._send_ned_velocity=Mock()
+        drone._stop_motion=Mock()
         with patch('talk_to_fly.uav.mavlink_wrapper.time.monotonic',side_effect=[0,.1,.2,2]),patch('talk_to_fly.uav.mavlink_wrapper.time.sleep'):
             self.assertFalse(drone._settle_at_target(NS(alt=4),timeout=1))
+        drone._issue_simple_goto.assert_not_called()
+        self.assertGreater(drone._send_ned_velocity.call_args.args[2],0)

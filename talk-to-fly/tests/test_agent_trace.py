@@ -31,6 +31,7 @@ class AgentActivityTests(unittest.TestCase):
             args.llm = "live"
             timings = SimpleNamespace(ttft_ms=1,total_ms=10)
             with patch.object(runner, "_plan_with_cache", runner._plan_with_cache), \
+                 patch.object(runner, "review_dsl", runner.review_dsl), \
                  patch.object(runner, "execute_dsl_stepwise", runner.execute_dsl_stepwise), \
                  patch.object(runner, "plan_dsl", return_value=("probe();", timings)) as planner:
                 install_trace(runner, trace)

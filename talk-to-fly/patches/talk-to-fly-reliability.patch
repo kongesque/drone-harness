@@ -64,11 +64,145 @@ index cf5c1c0..aca2c53 100644
          if drone.descend(float(residual)):
              return f"descend({residual:.2f}m)"
          return None
+diff --git a/src/talk_to_fly/dsl/dsl.py b/src/talk_to_fly/dsl/dsl.py
+index 2cff90a..10ecc59 100644
+--- a/src/talk_to_fly/dsl/dsl.py
++++ b/src/talk_to_fly/dsl/dsl.py
+@@ -197,6 +197,7 @@ def execute_dsl_stepwise(
+     *,
+     dry_run: bool = False,
+     plan_source: str = "initial",
++    cancel_event=None,
+ ):
+     if monitor is None:
+         from talk_to_fly.core.monitor import MissionMonitor
+@@ -214,6 +215,10 @@ def execute_dsl_stepwise(
+     total = len(compiled_steps)
+ 
+     for idx, step in enumerate(compiled_steps, start=1):
++        if cancel_event is not None and cancel_event.is_set():
++            from talk_to_fly.core.monitor import StepOutcome
++            return StepwiseExecutionReport(success=False, compiled_steps=compiled_steps, outcomes=outcomes,
++                failed_step=step, failed_outcome=StepOutcome(success=False, reason="Episode execution cancelled before the next action."))
+         log_status(f"[MISSION] Step {idx}/{total}: {step.rendered}")
+         before_state = monitor.capture_state(drone)
+ 
+diff --git a/src/talk_to_fly/eval/cli.py b/src/talk_to_fly/eval/cli.py
+index d0ebfab..ba78b40 100644
+--- a/src/talk_to_fly/eval/cli.py
++++ b/src/talk_to_fly/eval/cli.py
+@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
+     )
+     r.add_argument("--max-replans", type=int, default=2,
+                    help="Maximum recovery replans for full/stateless modes.")
++    r.add_argument("--plan-review", action="store_true", help="Review each full-mode plan before execution")
+ 
+     # Timeouts / thresholds
+     r.add_argument("--timeout-s", type=float, default=None, help="Override per-episode timeout seconds.")
 diff --git a/src/talk_to_fly/eval/runner.py b/src/talk_to_fly/eval/runner.py
-index 87b0498..96537d2 100644
+index 87b0498..bb16ee0 100644
 --- a/src/talk_to_fly/eval/runner.py
 +++ b/src/talk_to_fly/eval/runner.py
-@@ -895,6 +895,12 @@ def run_suite(args) -> None:
+@@ -16,7 +16,7 @@ from talk_to_fly.eval.telemetry import TelemetryRecorder
+ from talk_to_fly.eval.metrics import MovementDetector
+ from talk_to_fly.eval.objective import evaluate_mission_objective
+ from talk_to_fly.eval.llm_cache import LLMCache, compute_key
+-from talk_to_fly.llm.controller import plan_dsl
++from talk_to_fly.llm.controller import plan_dsl, review_dsl
+ from talk_to_fly.dsl.dsl import execute_dsl_stepwise
+ from talk_to_fly.uav.mavlink_wrapper import MavlinkWrapper
+ from talk_to_fly.logging.logger import log_status, set_verbose
+@@ -526,11 +526,25 @@ def _plan_with_cache(
+         planning_mode=(plan_source if use_context else None),
+         conversation_history=prompt_conversation_history,
+     )
++    review_elapsed_ms = 0.0
++    if getattr(args, "plan_review", False) and _ablation_mode(args) == "full":
++        review_started = time.monotonic()
++        review = review_dsl(task_text, dsl, drone,
++            execution_history=mission.planner_history(), current_status=mission.last_state,
++            mission_context=mission.mission_context(), planning_mode=plan_source,
++            conversation_history=prompt_conversation_history)
++        review_elapsed_ms = (time.monotonic() - review_started) * 1000
++        mission.last_plan_review = review.to_dict()
++        if review.requires_clarification:
++            dsl = "l(" + json.dumps(review.clarification_question or "Please clarify the mission.") + ");"
++        else:
++            dsl = review.final_dsl(dsl)
+ 
+     if args.llm == "record":
+         llm_cache.put(llm_key, task_text, dsl, {
+             "ttft_ms": timings.ttft_ms,
+-            "plan_total_ms": timings.total_ms,
++            "plan_total_ms": timings.total_ms + review_elapsed_ms,
++            "review": mission.last_plan_review,
+             "suite": suite_name,
+             "episode_id": ep.id,
+             "category": ep.category,
+@@ -543,7 +557,7 @@ def _plan_with_cache(
+     return dsl, {
+         "ttft_ms": timings.ttft_ms,
+         "cached_ttft_ms": None,
+-        "plan_total_ms": timings.total_ms,
++        "plan_total_ms": timings.total_ms + review_elapsed_ms,
+         "cached_plan_total_ms": None,
+     }
+ 
+@@ -564,6 +578,7 @@ def _execute_agentic_episode(
+     current_request = ep.command
+     plan_source = "initial"
+     local_conversation_history = _trim_conversation_history(conversation_history)
++    clarification_count = 0
+ 
+     generated_plans: List[Dict[str, Any]] = []
+     unknown_skills: List[str] = []
+@@ -616,6 +631,7 @@ def _execute_agentic_episode(
+             "source": plan_source,
+             "request": current_request,
+             "dsl": dsl,
++            "review": dict(mission.last_plan_review),
+             "unknown_skills": current_unknowns,
+             "prompt_conversation_history": prompt_conversation_history,
+             "conversation_history_after_plan": local_conversation_history,
+@@ -718,11 +734,27 @@ def _execute_agentic_episode(
+             monitor=monitor,
+             dry_run=False,
+             plan_source=plan_source,
++            cancel_event=getattr(args, "cancel_event", None),
+         )
+ 
+         if report.success:
+             question = _terminal_log_question(report.compiled_steps)
+             if question is not None:
++                handler = getattr(args, "clarification_handler", None)
++                if callable(handler) and clarification_count < 2:
++                    mission.status = "awaiting_clarification"
++                    mission.pending_question = question
++                    answer = handler(question)
++                    if answer:
++                        clarification_count += 1
++                        local_conversation_history = _append_conversation_message(
++                            local_conversation_history, "user", answer, kind="clarification_answer")
++                        current_request = (f"Original mission: {ep.command}\n"
++                                           f"Clarification question: {question}\nOperator answer: {answer}\n"
++                                           "Continue from the current vehicle state; preserve completed actions.")
++                        plan_source = f"clarification_{clarification_count}"
++                        mission.pending_question = None
++                        continue
+                 mission.status = "failed"
+                 mission.pending_question = question
+                 mission.last_failure = {
+@@ -761,7 +793,8 @@ def _execute_agentic_episode(
+                 "error": None,
+             }
+ 
+-        if not _replanning_enabled(args) or not mission.can_replan():
++        if (not _replanning_enabled(args) or not mission.can_replan()
++                or (getattr(args, "cancel_event", None) is not None and args.cancel_event.is_set())):
+             mission.status = "failed"
+             err = mission.last_failure.get("reason") if mission.last_failure else "Execution failed."
+             return {
+@@ -895,6 +928,12 @@ def run_suite(args) -> None:
              pass
  
  
@@ -81,7 +215,23 @@ index 87b0498..96537d2 100644
  def _run_episode(
      *,
      args,
-@@ -1061,8 +1067,11 @@ def _run_episode(
+@@ -1001,10 +1040,15 @@ def _run_episode(
+         )
+ 
+     exec_thread = threading.Thread(target=_exec_mission, daemon=True)
++    args.cancel_event = threading.Event()
+     exec_thread.start()
+     exec_thread.join(timeout=timeout_s)
+ 
+     if exec_thread.is_alive():
++        args.cancel_event.set()
++        exec_thread.join(timeout=120)
++        if exec_thread.is_alive():
++            raise TimeoutError("Execution did not stop after cancellation; episode worker must exit before landing.")
+         failure_stage = "timeout"
+         err_msg = f"Episode timed out after {timeout_s:.1f}s"
+     else:
+@@ -1061,8 +1105,11 @@ def _run_episode(
          if not execution_success:
              failure_stage = "execution" if not terminal_ok else "validation"
  
@@ -94,7 +244,7 @@ index 87b0498..96537d2 100644
          telemetry_csv=ep_folder / "telemetry.csv",
          oracle=ep.oracle,
      )
-@@ -1109,6 +1118,8 @@ def _run_episode(
+@@ -1109,6 +1156,8 @@ def _run_episode(
          "llm_key": llm_key,
          "ablation": _ablation_mode(args),
          "generated_plans": generated_plans,
@@ -104,7 +254,7 @@ index 87b0498..96537d2 100644
          "plan_valid": plan_valid,
          "unknown_skills": unknown_skills,
 diff --git a/src/talk_to_fly/uav/mavlink_wrapper.py b/src/talk_to_fly/uav/mavlink_wrapper.py
-index 334e648..83dae10 100644
+index 334e648..cefcb10 100644
 --- a/src/talk_to_fly/uav/mavlink_wrapper.py
 +++ b/src/talk_to_fly/uav/mavlink_wrapper.py
 @@ -28,8 +28,8 @@ ASCEND_TIMEOUT = 30
@@ -127,48 +277,59 @@ index 334e648..83dae10 100644
  
  MAX_ALTITUDE_M = 30.0
  MAX_SPEED_MPS = 2.0
-@@ -319,6 +319,31 @@ class MavlinkWrapper:
+@@ -319,6 +319,39 @@ class MavlinkWrapper:
                  break
              time.sleep(0.05)
  
 +    def _settle_at_target(self, target, timeout: float = 12.0) -> bool:
-+        """Hold the absolute target until position and vertical motion settle."""
-+        if not self._issue_simple_goto(target, groundspeed=0.5):
-+            return False
++        """Close the remaining position error without waypoint-induced yaw changes."""
 +        deadline = time.monotonic() + timeout
 +        stable_since = None
 +        while time.monotonic() < deadline:
-+            _, _, remaining = self._distance_to_target(target)
++            north, east, remaining = self._distance_to_target(target)
 +            altitude = self._safe_get_alt()
-+            velocity = getattr(self.vehicle, "velocity", None)
-+            vertical_speed = abs(velocity[2]) if velocity and velocity[2] is not None else None
-+            horizontal_speed = self._safe_groundspeed()
-+            stable = (remaining is not None and remaining <= MOVE_CLOSE_ENOUGH_M
-+                      and altitude is not None and abs(altitude - target.alt) <= 0.15
-+                      and (vertical_speed is None or vertical_speed <= 0.15)
-+                      and (horizontal_speed is None or horizontal_speed <= 0.20))
++            if remaining is None or altitude is None:
++                self._stop_motion()
++                return False
++            velocity = getattr(self.vehicle, "velocity", None) or [0, 0, 0]
++            vn, ve, vd = (float(value or 0) for value in velocity)
++            up = target.alt - altitude
++            stable = (remaining <= MOVE_CLOSE_ENOUGH_M and abs(up) <= 0.15
++                      and abs(vd) <= 0.15 and math.hypot(vn, ve) <= 0.20)
 +            if stable:
-+                stable_since = stable_since or time.monotonic()
++                if stable_since is None:
++                    stable_since = time.monotonic()
 +                if time.monotonic() - stable_since >= 0.6:
++                    self._stop_motion()
 +                    return True
 +            else:
 +                stable_since = None
++            vx, vy = 0.8 * north - 0.6 * vn, 0.8 * east - 0.6 * ve
++            speed = math.hypot(vx, vy)
++            if speed > 0.5:
++                vx, vy = vx * 0.5 / speed, vy * 0.5 / speed
++            vz = max(-0.5, min(0.5, -0.8 * up - 0.6 * vd))
++            self._send_ned_velocity(vx, vy, vz)
 +            time.sleep(0.1)
++        self._stop_motion()
 +        return False
 +
      def _location_offset(self, lat0: float, lon0: float, north_m: float, east_m: float) -> LocationGlobalRelative:
          earth_radius = 6378137.0
          target_lat = lat0 + (north_m / earth_radius) * (180.0 / math.pi)
-@@ -428,7 +453,7 @@ class MavlinkWrapper:
+@@ -426,9 +459,9 @@ class MavlinkWrapper:
+         if max_timeout is None:
+             max_timeout = max(8.0, MOVE_TIMEOUT_PER_M * max(initial_distance, 0.5) + 2.0)
  
-         if initial_distance <= POSITION_TOLERANCE_M:
+-        if initial_distance <= POSITION_TOLERANCE_M:
++        if initial_distance <= FINAL_NUDGE_START_M:
              log_verbose(f"{log_prefix} Already within tolerance ({initial_distance:.2f} m).")
 -            return True
 +            return self._settle_at_target(target)
  
          log_status(
              f"{log_prefix} Moving to lat={target.lat:.6f}, lon={target.lon:.6f}, "
-@@ -456,7 +481,7 @@ class MavlinkWrapper:
+@@ -456,7 +489,7 @@ class MavlinkWrapper:
                  log_prefix=log_prefix,
              ):
                  log_verbose(f"{log_prefix} Reached target using velocity fallback.")
@@ -177,8 +338,12 @@ index 334e648..83dae10 100644
  
              log_verbose(f"{log_prefix} Velocity fallback timed out.")
              return False
-@@ -476,7 +501,7 @@ class MavlinkWrapper:
-             if remaining <= POSITION_TOLERANCE_M:
+@@ -473,10 +506,10 @@ class MavlinkWrapper:
+             speed_text = f"{horizontal_speed:.2f}" if horizontal_speed is not None else "n/a"
+             log_verbose(f"{log_prefix} Remaining: {remaining:.2f} m, groundspeed: {speed_text} m/s")
+ 
+-            if remaining <= POSITION_TOLERANCE_M:
++            if remaining <= FINAL_NUDGE_START_M:
                  log_verbose(f"{log_prefix} Reached target (remaining {remaining:.2f} m).")
                  self._stop_motion()
 -                return True
@@ -186,7 +351,7 @@ index 334e648..83dae10 100644
  
              progress_samples.append((now, remaining))
              progress_samples = [(t, r) for (t, r) in progress_samples if (now - t) <= MOVE_STALL_WINDOW_S]
-@@ -502,7 +527,7 @@ class MavlinkWrapper:
+@@ -502,7 +535,7 @@ class MavlinkWrapper:
                      f"(remaining {remaining:.2f} m, speed {horizontal_speed:.2f} m/s)."
                  )
                  self._stop_motion()
@@ -195,7 +360,7 @@ index 334e648..83dae10 100644
  
              if stalled and remaining <= FINAL_NUDGE_START_M:
                  log_verbose(f"{log_prefix} Stalled near target; attempting final nudge.")
-@@ -511,7 +536,7 @@ class MavlinkWrapper:
+@@ -511,7 +544,7 @@ class MavlinkWrapper:
                  if nudged and post_nudge_remaining is not None:
                      log_verbose(f"{log_prefix} Final nudge complete; remaining {post_nudge_remaining:.2f} m.")
                      self._stop_motion()
@@ -204,7 +369,7 @@ index 334e648..83dae10 100644
                  last_improve_t = time.monotonic()
                  progress_samples.clear()
  
-@@ -526,7 +551,7 @@ class MavlinkWrapper:
+@@ -526,7 +559,7 @@ class MavlinkWrapper:
                  if remaining <= MOVE_CLOSE_ENOUGH_M:
                      log_verbose(f"{log_prefix} Timed out but ended close to target ({remaining:.2f} m). Accepting.")
                      self._stop_motion()
@@ -213,7 +378,7 @@ index 334e648..83dae10 100644
  
                  log_verbose(
                      f"{log_prefix} Timeout ({max_timeout:.1f}s) while moving; "
-@@ -553,6 +578,10 @@ class MavlinkWrapper:
+@@ -553,6 +586,10 @@ class MavlinkWrapper:
                  log_verbose("[TAKEOFF] Did not reach target altitude in time")
                  return False
  
@@ -224,7 +389,7 @@ index 334e648..83dae10 100644
              self.home_hov_location = self.vehicle.location.global_relative_frame
              log_status("[TAKEOFF] Reached target altitude.")
              self._record("takeoff", {"alt": target_altitude})
-@@ -639,6 +668,9 @@ class MavlinkWrapper:
+@@ -639,6 +676,9 @@ class MavlinkWrapper:
              self._stop_motion()
  
              if reached:
@@ -234,7 +399,7 @@ index 334e648..83dae10 100644
                  self._record("ascend", {"target_alt": target_alt})
                  return True
              return False
-@@ -682,6 +714,9 @@ class MavlinkWrapper:
+@@ -682,6 +722,9 @@ class MavlinkWrapper:
              self._stop_motion()
  
              if reached:

@@ -84,11 +84,36 @@ Events are saved under the run folder's `agent-traces/`, and the current
 snapshot is `agent-live.json`. The observer delegates to the original planner,
 executor, and monitor without changing their decisions or scoring.
 
-The upstream full evaluator differs from its interactive application: it does
-not invoke the application's separate `review_dsl` pass, and an unresolved
-clarification request is recorded as a failed episode rather than answered
-automatically. This is the repository's full evaluation mode using DeepSeek
-and the local stock quad, not an exact reproduction of every paper setting.
+By default, the full evaluator retains the upstream behavior without a separate
+plan review. To enable the application's `review_dsl` pass before each plan and
+allow explicit operator answers in the web preview:
+
+```sh
+./'Run Full Evaluation.command' --plan-review
+```
+
+The reviewer uses a separate DeepSeek request and can revise a plan or ask a
+question. A clarification appears beside the test prompt in the web preview.
+The operator has 45 seconds to answer, with at most two answered questions per
+episode. An unanswered question fails the episode; answers are never inferred
+from the test oracle. Both requests and answers are recorded. This extended
+mode uses DeepSeek and the local stock quad and adds review to the evaluator;
+it is not an exact reproduction of every paper setting.
+
+The local reliability patch waits for position and vertical velocity to settle,
+rejects altitude overshoot, and grades issued actions across all replans while
+preserving the independent oracle thresholds. The six-scenario regression
+profile repeats the previously failing scenarios five times (30 flights):
+
+```sh
+./'Run Full Evaluation.command' --profile focused
+```
+
+`scripts/validation_pipeline.py --focused-folder <absolute-run-folder>` waits for
+all 30 flights to pass, checks the frozen workload and source hashes, stops the
+landed simulator, then starts the reviewed 375-flight run. It records the gate
+and resulting progress in `runtime/validation-pipeline.json`. A failing or
+incomplete regression run keeps the gate closed.
 
 The full evaluation also runs as a detached process. To resume its checkpoint:
 
@@ -96,7 +121,8 @@ The full evaluation also runs as a detached process. To resume its checkpoint:
 ./'Run Full Evaluation.command' --resume
 ```
 
-Resume rejects an architecture or model change. The earlier one-shot run and
+For a reviewed run, also pass `--plan-review` when resuming. Resume rejects an
+architecture, review setting, workload profile, or model change. The earlier one-shot run and
 its results remain in their original timestamped directory.
 
 ## Full baseline with a live web preview
@@ -154,8 +180,11 @@ browser: a 5 m forward/back mission and a 5 m square mission. Both completed
 their postcondition checks and landed disarmed. Recorded telemetry reached
 4.985 m in the first flight; the square flight covered both horizontal axes
 and produced a continuous 3D trail. Camera reset, overhead view, drone following,
-and the compact layout were checked in the browser. All 26 Python integration
-tests pass. Test records and screenshots are local under `runtime/`.
+and the compact layout were checked in the browser. All 39 Python integration
+tests pass, including regression grading, altitude settling, plan review,
+clarification, cancellation, and the 30-flight gate. The web clarification form
+was also checked with a separate local fixture that executes no flight.
+Test records and screenshots are local under `runtime/`.
 
 ## Start
 

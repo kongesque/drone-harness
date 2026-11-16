@@ -192,7 +192,7 @@ function updateBenchmark(benchmark) {
   document.querySelector('aside .panel-title h2').textContent = full ? 'Full agentic evaluation' : 'Baseline evaluation';
   $('benchmark-label').textContent = `${full ? 'FULL AGENTIC' : 'ONE-SHOT BASELINE'} · ${benchmark.scenario_count ?? 75} SCENARIOS × ${benchmark.repetitions ?? 5}`;
   document.querySelector('.aside-intro').textContent = full ?
-    'Flight state, history, verified steps, and up to two recovery replans. All flights stay in the local simulator.' :
+    `${benchmark.planner_review ? 'Plan review, clarification, flight state' : 'Flight state'}, history, verified steps, and up to two recovery replans. All flights stay in the local simulator.` :
     'One plan per task. No review or replanning. All flights stay in the local simulator.';
   $('cancel-baseline').textContent = full ? 'Stop evaluation and land' : 'Stop baseline and land';
   $('benchmark-count').textContent = `${benchmark.completed} / ${benchmark.total} complete`;
@@ -219,7 +219,7 @@ function updateActivity(activity, benchmark) {
   $('agent-task-prompt').textContent = benchmark.current?.command || 'No active test. Evaluation results are saved.';
   const terminal = benchmark.status !== 'running';
   const phase = terminal ? benchmark.status : activity?.phase || 'setup';
-  const labels = { setup: 'Preparing', planning: 'Planning', planned: 'Plan ready', executing: 'Executing',
+  const labels = { setup: 'Preparing', planning: 'Planning', reviewing: 'Reviewing', clarification: 'Needs reply', planned: 'Plan ready', executing: 'Executing',
     checking: 'Checking', recovery: 'Recovery', completed: 'Completed', cancelled: 'Stopped', failed: 'Failed', error: 'API error' };
   $('agent-phase').textContent = labels[phase] || phase;
   $('agent-phase').className = `badge ${['executing', 'completed', 'planned'].includes(phase) ? 'live' : ['failed', 'error', 'recovery'].includes(phase) ? 'warning' : ''}`;
@@ -251,6 +251,33 @@ function updateActivity(activity, benchmark) {
     return item;
   }));
 }
+let clarificationId = null;
+function updateClarification(question) {
+  $('clarification-form').hidden = !question?.pending;
+  if (!question?.pending) { clarificationId = null; return; }
+  if (clarificationId !== question.id) {
+    clarificationId = question.id;
+    $('clarification-answer').value = '';
+    $('clarification-feedback').textContent = '';
+  }
+  $('clarification-question').textContent = question.question;
+  $('clarification-send').disabled = Boolean(question.submitted);
+  if (question.submitted) $('clarification-feedback').textContent = 'Answer sent. Waiting for the agent…';
+}
+$('clarification-form').onsubmit = async (event) => {
+  event.preventDefault();
+  $('clarification-send').disabled = true;
+  try {
+    const response = await fetch('/api/clarification', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:clarificationId,text:$('clarification-answer').value})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    $('clarification-feedback').textContent = 'Answer sent. Waiting for the agent…';
+  } catch (error) {
+    $('clarification-feedback').textContent = error.message;
+    $('clarification-send').disabled = false;
+  }
+};
 async function poll() {
   if (stopped) return;
   try {
@@ -275,6 +302,7 @@ async function poll() {
     $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
     updateBenchmark(data.benchmark);
     updateActivity(data.activity, data.benchmark);
+    updateClarification(data.clarification);
     // Expose the actual mesh phases for browser diagnostics, sampled with telemetry.
     renderer.domElement.dataset.rotorAngles = JSON.stringify(propellers.map((pivot) => pivot.rotation.z));
     renderer.domElement.dataset.rotorState = rotorAngularSpeed > 0.1 ? 'spinning' : 'stopped';
