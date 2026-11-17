@@ -330,6 +330,14 @@ export interface TelemetrySampleEvent extends Base {
   yawDeg: number
   batteryPct: number
   flightState: FlightState
+  /**
+   * Horizontal position from the takeoff point, in the takeoff heading's frame. The TT has no
+   * GPS, so this is the backend's dead-reckoned estimate from completed moves.
+   */
+  forwardCm?: number
+  rightCm?: number
+  rollDeg?: number
+  pitchDeg?: number
 }
 
 /** Simulator ground truth. Never sent in REAL mode. */

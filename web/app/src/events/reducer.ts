@@ -118,6 +118,10 @@ export interface TelemetryPoint {
   yawDeg: number
   batteryPct: number
   flightState: FlightState
+  forwardCm?: number
+  rightCm?: number
+  rollDeg?: number
+  pitchDeg?: number
 }
 
 export interface TruthPoint {
@@ -559,6 +563,10 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
             yawDeg: event.yawDeg,
             batteryPct: event.batteryPct,
             flightState: event.flightState,
+            forwardCm: event.forwardCm,
+            rightCm: event.rightCm,
+            rollDeg: event.rollDeg,
+            pitchDeg: event.pitchDeg,
           },
           MAX_SERIES_POINTS,
         ),

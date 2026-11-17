@@ -29,7 +29,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
 | Run | `command.sent`, `command.result` | The raw drone command and its outcome |
 | Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
-| Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state |
+| Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch |
 | Run | `truth.sample` | Simulator ground truth. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
 | Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent) and a summary |

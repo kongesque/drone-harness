@@ -73,6 +73,8 @@ def test_dsl_run_maps_to_contract_events(bridge):
     assert started["t3"] == {"metric": "yaw_delta_deg", "target": 90, "tolerance": 8.0,
                              "baseline": pytest.approx(0, abs=5)}
     assert started["t4"] is None
+    sample = [e for e in events if e["type"] == "telemetry.sample"][-1]
+    assert {"forwardCm", "rightCm", "rollDeg", "pitchDeg"} <= sample.keys()
 
     verdicts = {e["taskId"]: e for e in events if e["type"] == "verify.result"}
     assert [verdicts[t]["verdict"] for t in ("t1", "t2", "t3", "t4", "t5")] == \
