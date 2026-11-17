@@ -5,7 +5,7 @@ import csv
 import json
 from pathlib import Path
 
-from drone_harness.eval.grading import grade
+from drone_harness.eval.grading import compute_metrics, grade
 from drone_harness.eval.scenarios import load_scenarios
 from drone_harness.eval.strict import path_check
 
@@ -22,13 +22,14 @@ def regrade(folder: Path) -> dict:
     for path in sorted((folder / "episodes").glob("*.json")):
         episode = json.loads(path.read_text())
         scenario = scenarios[episode["scenario"]]
-        metrics = episode.get("metrics") or {}
-        passed, _ = grade(scenario.oracle, metrics, episode.get("plan"))
+        metrics = compute_metrics(episode.get("truth") or []) or episode.get("metrics") or {}
+        passed, checks = grade(scenario.oracle, metrics, episode.get("plan"))
         strict = path_check(episode.get("truth") or [], scenario.reference_plans, scenario.initial_state)
         strict_passed = bool(passed and strict["ok"])
         rows.append({"index": episode["index"], "repetition": episode["repetition"], "scenario": scenario.id,
                      "category": scenario.category, "plan": episode.get("plan"), "passed": passed,
                      "strict_passed": strict_passed, "path_distance_m": strict.get("distance"),
+                     "hover_s": metrics.get("hover_s"), "failed_checks": ";".join(k for k, c in checks.items() if not c["ok"]),
                      "closest_reference": strict.get("reference")})
         totals["total"] += 1
         totals["passed"] += int(passed)
@@ -43,5 +44,6 @@ def regrade(folder: Path) -> dict:
             writer.writeheader()
             writer.writerows(rows)
     totals["strict_failures"] = [r for r in rows if r["passed"] and not r["strict_passed"]]
+    totals["oracle_failures"] = [r for r in rows if not r["passed"]]
     (folder / "regrade.json").write_text(json.dumps(totals, indent=2))
     return totals

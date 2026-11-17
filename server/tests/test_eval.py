@@ -113,3 +113,34 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
     totals = regrade(runner.folder)  # uses the bundled scenario definitions by id
     assert (totals["passed"], totals["strict_passed"]) == (2, 1)
     assert totals["strict_failures"][0]["scenario"] == "simple_backward_2_land"
+
+
+# ---- hover measure -------------------------------------------------------------
+from drone_harness.eval.grading import compute_metrics
+
+
+def timeline(*phases, z=1.0):
+    """Samples at 10 Hz. Each phase: (seconds, dx m/s, dz m/s, dyaw deg/s)."""
+    t = x = yaw = 0.0
+    samples = [{"t": 0.0, "x": 0.0, "y": 0.0, "z": z, "yaw": 0.0, "flying": True, "active": True}]
+    for seconds, vx, vz, vyaw in phases:
+        for _ in range(round(seconds * 10)):
+            t, x, z, yaw = t + 0.1, x + vx / 10, z + vz / 10, yaw + vyaw / 10
+            samples.append({"t": round(t, 2), "x": x, "y": 0.0, "z": z, "yaw": yaw, "flying": True, "active": True})
+    return samples
+
+
+def test_hover_counts_holding_still():
+    assert compute_metrics(timeline((3, 0, 0, 0)))["hover_s"] == pytest.approx(3, abs=0.15)
+
+
+def test_turning_or_climbing_in_place_is_not_hover():
+    m = compute_metrics(timeline((4, 0, 0, 90), (4, 0, 0.5, 0)))
+    assert m["hover_s"] == 0
+    assert m["hover_low_speed_s"] > 7  # the upstream measure counted both
+
+
+def test_short_stops_between_commands_are_not_hover():
+    stops = [(0.5, 0, 0, 0), (2, 0.5, 0, 0)] * 4
+    assert compute_metrics(timeline(*stops))["hover_s"] == 0
+    assert compute_metrics(timeline(*stops, (1.5, 0, 0, 0)))["hover_s"] == pytest.approx(1.5, abs=0.15)

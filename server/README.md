@@ -131,8 +131,12 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   `--one-shot` flies the first plan instead. A clarification question fails the
   episode, since no operator answers.
 - Grading uses the upstream requirements oracle: max altitude, path length, end
-  distance, total yaw, hover time, and required/forbidden skills. Hover time only
-  counts while the plan executes airborne.
+  distance, total yaw, hover time, and required/forbidden skills.
+- Hover time is stricter than upstream, which counted any time at low ground
+  speed, so turning in place or climbing counted as hovering. Here it is time spent
+  holding position (under 0.3 m/s sideways, 0.15 m/s vertically, 10°/s in yaw),
+  airborne, while the plan executes, in stretches of at least 1 s. Shorter stops
+  are command overhead. The upstream measure is still recorded as `hover_low_speed_s`.
 - The oracle checks totals, not directions or order, so a plan that flies the
   right distances the wrong way still passes. A **strict** score also requires
   the flown path to follow a hand-written reference plan in order (discrete

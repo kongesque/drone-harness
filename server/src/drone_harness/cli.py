@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{result['strict_passed']}/{result['total']}")
         for name, c in result["by_category"].items():
             print(f"  {name:9} oracle {c['passed']}/{c['total']}  strict {c['strict_passed']}/{c['total']}")
+        for row in result["oracle_failures"]:
+            print(f"  oracle fail   #{row['index']} {row['scenario']}: {row['plan']} ({row['failed_checks']})")
         for row in result["strict_failures"]:
             print(f"  path mismatch #{row['index']} {row['scenario']}: {row['plan']} "
                   f"({row['path_distance_m']} m from the closest reference)")

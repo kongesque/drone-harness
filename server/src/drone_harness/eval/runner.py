@@ -25,7 +25,7 @@ from drone_harness.eval.strict import path_check
 CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "strict_passed", "path_distance_m",
               "run_result", "provider_error",
               "plan", "path_length_m", "end_distance_m", "max_alt_m", "yaw_total_abs_deg",
-              "hover_low_speed_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary"]
+              "hover_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary"]
 
 
 def _write_json(path: Path, data):
@@ -178,7 +178,7 @@ class BaselineRunner:
             handle.write(json.dumps(record, default=str) + "\n")
         row = {k: record.get(k) for k in CSV_FIELDS}
         row.update({k: record["metrics"].get(k) for k in ("path_length_m", "end_distance_m", "max_alt_m",
-                                                          "yaw_total_abs_deg", "hover_low_speed_s")})
+                                                          "yaw_total_abs_deg", "hover_s")})
         row["failed_checks"] = ";".join(k for k, c in record["checks"].items() if not c["ok"])
         with (self.folder / "results.csv").open("a", newline="") as handle:
             csv.DictWriter(handle, CSV_FIELDS).writerow(row)
