@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from talk_to_fly.drone import SimTello, TelloDriver
+from drone_harness.drone import SimTello, TelloDriver
 
 
 class FakeLLM:

@@ -1,4 +1,4 @@
-"""Talk-to-Fly flight-plan DSL for the RoboMaster TT.
+"""Drone Harness flight-plan DSL for the RoboMaster TT.
 
 A plan is one line of `;`-separated commands, for example `tk(1);4{mf(1);tcw(90)};ld;`.
 Units are metres, degrees, and seconds. Loops are `N{...}`; high-level skills such
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import math
 import re
 
-from talk_to_fly.drone.driver import MAX_MOVE_M, MIN_MOVE_M
+from drone_harness.drone.driver import MAX_MOVE_M, MIN_MOVE_M
 
 
 class PlanError(ValueError):

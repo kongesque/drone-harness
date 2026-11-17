@@ -17,7 +17,7 @@ from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
 
-from talk_to_fly.session import Busy, FlightSession
+from drone_harness.session import Busy, FlightSession
 
 WEB = Path(__file__).resolve().parent / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",

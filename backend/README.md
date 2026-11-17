@@ -1,6 +1,7 @@
-# Talk-to-Fly for RoboMaster TT
+# Drone Harness backend (RoboMaster TT)
 
-Natural-language flight for the DJI RoboMaster TT (Tello Talent). Type a request
+Natural-language flight for the DJI RoboMaster TT (Tello Talent), based on
+[Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly). Type a request
 such as *"take off and fly a 1 metre square"*; an LLM turns it into a small
 flight-plan DSL, the plan is checked against an indoor flight area, and the drone
 flies it one step at a time while live telemetry checks each step.
@@ -11,17 +12,16 @@ A built-in simulator speaks the same SDK commands, so everything works without
 the drone. The bundled web UI shows a live 3D view, the plan, each step's
 result, and safety controls.
 
-This replaces the earlier ArduPilot SITL version. It is not yet connected to
-the React app in `../web/`.
+It is not yet connected to the React app in `../web/`.
 
 ## Quick start
 
 Requirements: macOS or Linux, Python 3.10+, and [uv](https://docs.astral.sh/uv/).
 
-Double-click **Fly Simulator.command**, or from this folder:
+Double-click **Start Simulator.command**, or from this folder:
 
 ```bash
-./"Fly Simulator.command"
+./"Start Simulator.command"
 ```
 
 The first run creates `.venv/` and installs the package. The UI opens at
@@ -45,7 +45,7 @@ Then set `DEEPSEEK_API_KEY` in `.env` and restart.
    join its Wi-Fi (`RMTT-xxxxxx`).
 2. On macOS, allow your terminal under **Privacy & Security → Local Network**.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
-4. Double-click **Fly RoboMaster TT.command** (or run `.venv/bin/python -m talk_to_fly --drone`).
+4. Double-click **Start RoboMaster TT.command** (or run `.venv/bin/python -m drone_harness --drone`).
 
 With the real drone every plan waits for **Approve and fly**. **Land now** stops
 after the current step and lands; **Emergency stop** cuts the motors at once (the
@@ -54,7 +54,7 @@ drone falls). Ctrl+C in Terminal, or **Land and end session**, lands before exit
 ## Options
 
 ```text
-python -m talk_to_fly [--drone] [--host 192.168.10.1] [--port 8766] [--no-browser]
+python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766] [--no-browser]
                       [--approve | --no-approve] [--no-review]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
@@ -129,11 +129,11 @@ against that contract.
 ## Folder layout
 
 ```text
-talk-to-fly/
-  Fly Simulator.command      Start with the built-in simulator
-  Fly RoboMaster TT.command  Start with the real drone
+backend/
+  Start Simulator.command    Start with the built-in simulator
+  Start RoboMaster TT.command Start with the real drone
   pyproject.toml             Package and dependencies
-  talk_to_fly/
+  drone_harness/
     __main__.py              Command line entry point
     server.py                Local HTTP server for the web UI
     session.py               Plan → review → approve → fly loop, events
@@ -169,8 +169,8 @@ and need no drone.
 
 ## Credits
 
-The DSL, planner design, and paper come from
+The flight DSL, planner design, and paper (`docs/talk-to-fly-paper.pdf`) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
-(Apache 2.0, see `talk_to_fly/web/models/`). Three.js r187 is MIT
-(`talk_to_fly/web/lib/`).
+(Apache 2.0, see `drone_harness/web/models/`). Three.js r187 is MIT
+(`drone_harness/web/lib/`).

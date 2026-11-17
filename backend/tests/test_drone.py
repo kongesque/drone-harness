@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from talk_to_fly.drone import DroneError, SimTello, TelloDriver
+from drone_harness.drone import DroneError, SimTello, TelloDriver
 
 
 @pytest.fixture

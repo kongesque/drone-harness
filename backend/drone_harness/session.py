@@ -18,9 +18,9 @@ import queue
 import threading
 import time
 
-from talk_to_fly.drone.driver import DroneError, TelloDriver
-from talk_to_fly.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
-from talk_to_fly.flight.executor import execute
+from drone_harness.drone.driver import DroneError, TelloDriver
+from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
+from drone_harness.flight.executor import execute
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),

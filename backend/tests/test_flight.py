@@ -2,8 +2,8 @@ import threading
 
 import pytest
 
-from talk_to_fly.drone import SimTello, TelloDriver
-from talk_to_fly.flight import Envelope, PlanError, PoseState, check_plan, compile_plan, execute
+from drone_harness.drone import SimTello, TelloDriver
+from drone_harness.flight import Envelope, PlanError, PoseState, check_plan, compile_plan, execute
 
 
 def rendered(code):

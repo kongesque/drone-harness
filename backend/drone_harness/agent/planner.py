@@ -8,7 +8,7 @@ import os
 import re
 import time
 
-from talk_to_fly.flight.dsl import Envelope, skills_for_prompt
+from drone_harness.flight.dsl import Envelope, skills_for_prompt
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
@@ -25,13 +25,13 @@ def create_client(*, timeout: float = 60.0):
 
     key = api_key()
     if not key:
-        raise ValueError("Set DEEPSEEK_API_KEY in talk-to-fly/.env to plan from natural language.")
+        raise ValueError("Set DEEPSEEK_API_KEY in backend/.env to plan from natural language.")
     return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
                   timeout=timeout, max_retries=1)
 
 
 def _prompt(name: str, envelope: Envelope) -> str:
-    text = files("talk_to_fly.agent").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
+    text = files("drone_harness.agent").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
     values = {"skills": skills_for_prompt(), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
               "max_hover": int(envelope.max_hover_s)}
@@ -98,7 +98,7 @@ def _context(state: dict, history: list[dict]) -> str:
 class Planner:
     def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None):
         self.client = client
-        self.model = model or os.getenv("TALK_TO_FLY_MODEL") or DEFAULT_MODEL
+        self.model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
         self.envelope = envelope or Envelope()
 
     def _complete(self, purpose: str, messages: list[dict], **extra) -> tuple[str, LLMCall]:

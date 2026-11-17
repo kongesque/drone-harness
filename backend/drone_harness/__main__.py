@@ -1,4 +1,4 @@
-"""Start Talk-to-Fly with its local web UI: `python -m talk_to_fly [--drone]`."""
+"""Start Drone Harness with its local web UI: `python -m drone_harness [--drone]`."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="talk-to-fly", description=__doc__)
+    parser = argparse.ArgumentParser(prog="drone-harness", description=__doc__)
     parser.add_argument("--drone", action="store_true",
                         help="Fly the real RoboMaster TT (join its Wi-Fi first). Default: built-in simulator")
     parser.add_argument("--host", default="192.168.10.1", help="Drone IP address (default %(default)s)")
@@ -35,11 +35,11 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from talk_to_fly.agent import Planner, api_key, create_client
-    from talk_to_fly.drone import DroneError, TelloDriver
-    from talk_to_fly.flight import Envelope
-    from talk_to_fly.server import WebApp
-    from talk_to_fly.session import FlightSession
+    from drone_harness.agent import Planner, api_key, create_client
+    from drone_harness.drone import DroneError, TelloDriver
+    from drone_harness.flight import Envelope
+    from drone_harness.server import WebApp
+    from drone_harness.session import FlightSession
 
     kind = "tt" if args.drone else "sim"
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)

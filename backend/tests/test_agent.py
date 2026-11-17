@@ -3,8 +3,8 @@ import time
 import pytest
 
 from conftest import FakeLLM, ok_review
-from talk_to_fly.agent import Planner, parse_draft
-from talk_to_fly.session import FlightSession
+from drone_harness.agent import Planner, parse_draft
+from drone_harness.session import FlightSession
 
 
 @pytest.mark.parametrize("raw, kind, text", [

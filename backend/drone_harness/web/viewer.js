@@ -213,7 +213,7 @@ $('quit').onclick = async () => {
     await post('/api/shutdown', {});
     ended = true; updateControls(); connection('Ended');
     $('mission').textContent = 'Session ended';
-    $('mission-detail').textContent = 'Start Talk-to-Fly again to fly another session.';
+    $('mission-detail').textContent = 'Start Drone Harness again to fly another session.';
   } catch (error) { $('mission-detail').textContent = error.message; }
 };
 
@@ -346,7 +346,7 @@ async function poll() {
     if (data) { data.connected = false; data.fresh = false; }
     connection('Reconnecting', 'warning');
     $('telemetry-health').textContent = 'Connection lost';
-    $('mission-detail').textContent = 'The Talk-to-Fly server is not responding. Start it again if you closed it.';
+    $('mission-detail').textContent = 'The Drone Harness server is not responding. Start it again if you closed it.';
     for (const id of ['altitude', 'speed', 'heading', 'battery']) $(id).textContent = '—';
   } finally { updateControls(); if (!ended) setTimeout(poll, 200); }
 }

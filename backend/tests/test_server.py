@@ -6,8 +6,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from talk_to_fly.server import WebApp
-from talk_to_fly.session import FlightSession
+from drone_harness.server import WebApp
+from drone_harness.session import FlightSession
 
 
 @pytest.fixture

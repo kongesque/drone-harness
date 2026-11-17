@@ -1,5 +1,5 @@
 [project]
-name = "talk-to-fly-tt"
+name = "drone-harness-backend"
 version = "0.2.0"
 description = "Natural-language flight for the DJI RoboMaster TT, with a local web UI and simulator"
 requires-python = ">=3.10"
@@ -13,17 +13,17 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [project.scripts]
-talk-to-fly = "talk_to_fly.__main__:main"
+drone-harness = "drone_harness.__main__:main"
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["talk_to_fly*"]
+include = ["drone_harness*"]
 
 [tool.setuptools.package-data]
-talk_to_fly = ["web/*", "web/lib/*", "web/models/*", "agent/prompts/*.txt"]
+drone_harness = ["web/*", "web/lib/*", "web/models/*", "agent/prompts/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

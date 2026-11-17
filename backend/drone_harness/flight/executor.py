@@ -18,8 +18,8 @@ import math
 import threading
 from typing import Callable
 
-from talk_to_fly.drone.driver import MAX_MOVE_M, MIN_MOVE_M, DroneError, TelloDriver
-from talk_to_fly.flight.dsl import Step
+from drone_harness.drone.driver import MAX_MOVE_M, MIN_MOVE_M, DroneError, TelloDriver
+from drone_harness.flight.dsl import Step
 
 HEIGHT_TOLERANCE_M = 0.2
 YAW_TOLERANCE_DEG = 8.0
