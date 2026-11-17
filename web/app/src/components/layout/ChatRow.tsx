@@ -74,9 +74,12 @@ export function ChatRow({
                 <Ellipsis className="size-4" aria-hidden />
               </button>
             </DropdownMenuTrigger>
+            {/* Under the ⋯ button, right edges lined up; above it when there is no room below. */}
             <MissionMenuContent
-              align="start"
-              side="right"
+              align="end"
+              side="bottom"
+              alignOffset={-4}
+              collisionPadding={8}
               close={() => setMenuOpen(false)}
               onRename={() => setEditing(true)}
               onDelete={() => setConfirming(true)}
