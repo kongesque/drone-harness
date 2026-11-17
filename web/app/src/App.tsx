@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect } from 'react'
 import { setCommandChannel } from '@/commands/channel'
+import { createLiveChannel } from '@/commands/live'
 import { createReplayEcho } from '@/commands/replayEcho'
 import { startReplayPreflight } from '@/commands/replayPreflight'
 import { Composer } from '@/components/composer/Composer'
@@ -21,6 +22,7 @@ import { shortcutLabel } from '@/lib/shortcuts'
 import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { PanelLeft } from 'lucide-react'
 import { startAutoOpenLiveSession } from '@/store/layout'
+import { useHasMission, useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { usePlayerStore } from '@/store/player'
 import { startSafetyWatcher } from '@/store/safety'
@@ -28,9 +30,13 @@ import { startThemeSync } from '@/store/theme'
 
 /**
  * App shell. With a mission open: a top bar over three columns (left rail, conversation, live
- * session panel), where the conversation is the Run view fed by the fixture player (the replay
- * bar is a dev harness). With no mission open it is the New mission page: just the left rail
- * and the page, no top bar and no live panel. Search and Settings are still visual placeholders.
+ * session panel), where the conversation is the Run view fed by the live flight server or by the
+ * fixture player (the replay bar is a dev harness). With no mission open it is the New mission
+ * page: just the left rail and the page, no top bar and no live panel. Search and Settings are
+ * still visual placeholders.
+ *
+ * On start the app looks for a flight server (server/, proxied by Vite). If one answers, the UI
+ * goes live; otherwise it opens the default recording, as before.
  */
 
 const DEFAULT_FIXTURE = 'partial-rotation.llm-replan'
@@ -47,11 +53,14 @@ function MissionView() {
     const id = state.mission.runOrder.at(-1)
     return id ? state.mission.runs[id]?.phase : undefined
   })
+  const live = useLiveStore((state) => state.active)
   return (
     <>
-      <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pt-3 sm:px-6">
-        <PlayerBar />
-      </div>
+      {!live && (
+        <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pt-3 sm:px-6">
+          <PlayerBar />
+        </div>
+      )}
       <RunThread />
       <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
         <Composer mode="steer" placeholder={composerPlaceholder(phase)} focusWhen={phase === 'finished'} />
@@ -61,14 +70,31 @@ function MissionView() {
 }
 
 function App() {
-  const hasMission = usePlayerStore((state) => state.fixture !== null)
+  const hasMission = useHasMission()
+  const live = useLiveStore((state) => state.active)
+  const detected = useLiveStore((state) => state.available !== null)
 
-  // Open the default recording before the first paint, so the app does not flash the empty page.
-  // Safe under StrictMode: loading is idempotent.
-  useLayoutEffect(() => {
-    const { fixture, load } = usePlayerStore.getState()
-    if (fixture === null && FIXTURE_NAMES.length > 0) {
-      load(FIXTURE_NAMES.includes(DEFAULT_FIXTURE) ? DEFAULT_FIXTURE : FIXTURE_NAMES[0])
+  // Go live if a flight server answers; otherwise open the default recording. Until the answer
+  // (a moment on localhost) the page stays empty rather than flashing a replay.
+  // Safe under StrictMode: both paths are idempotent.
+  useEffect(() => {
+    let cancelled = false
+    void useLiveStore
+      .getState()
+      .detect()
+      .then((available) => {
+        if (cancelled) return
+        if (available) {
+          useLiveStore.getState().connect()
+          return
+        }
+        const { fixture, load } = usePlayerStore.getState()
+        if (fixture === null && FIXTURE_NAMES.length > 0) {
+          load(FIXTURE_NAMES.includes(DEFAULT_FIXTURE) ? DEFAULT_FIXTURE : FIXTURE_NAMES[0])
+        }
+      })
+    return () => {
+      cancelled = true
     }
   }, [])
 
@@ -80,15 +106,14 @@ function App() {
   useLayoutShortcuts()
   const rail = useRail()
 
-  // With no mission open, the (simulated) backend runs pre-flight. Read the store, not the render:
-  // on first load the default recording is opened just before this effect runs.
+  // In replay, with no mission open, the stand-in backend runs pre-flight. Live, the server does.
   useEffect(() => {
-    if (usePlayerStore.getState().fixture !== null) return
+    if (!detected || live || usePlayerStore.getState().fixture !== null) return
     return startReplayPreflight()
-  }, [hasMission])
+  }, [hasMission, detected, live])
 
-  // Requests go to the replay stand-in until a live connection exists.
-  useEffect(() => setCommandChannel(createReplayEcho()), [])
+  // Requests go to the flight server when live, and to the replay stand-in otherwise.
+  useEffect(() => setCommandChannel(live ? createLiveChannel() : createReplayEcho()), [live])
   useEffect(() => startSafetyWatcher(), [])
   useEffect(() => startThemeSync(), [])
 
@@ -112,7 +137,7 @@ function App() {
           {hasMission && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
             <main className="relative flex min-w-0 flex-1 flex-col">
-              {hasMission ? <MissionView /> : <NewMissionPage />}
+              {hasMission ? <MissionView /> : detected ? <NewMissionPage /> : null}
             </main>
             <RightPanel />
           </div>

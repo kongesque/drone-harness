@@ -5,6 +5,7 @@ import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { DroneStatus } from './DroneStatus'
 import { IconButton } from './IconButton'
@@ -15,6 +16,15 @@ function ModeBadge() {
   if (!mode) return null
   // REAL is amber so the two modes can never be mistaken for each other.
   return <Chip tone={mode === 'real' ? 'warn' : 'neutral'}>{mode.toUpperCase()}</Chip>
+}
+
+/** Live from the flight server, or a replay. A lost connection says so, since stop requests cannot get through. */
+function SourceBadge() {
+  const live = useLiveStore((state) => state.active)
+  const status = useLiveStore((state) => state.status)
+  if (!live) return <Chip tone="neutral">REPLAY</Chip>
+  if (status === 'open') return <Chip tone="neutral">LIVE</Chip>
+  return <Chip tone="warn">{status === 'closed' ? 'DISCONNECTED' : 'RECONNECTING'}</Chip>
 }
 
 /**
@@ -40,6 +50,7 @@ export function TopNav() {
         <MissionTitle />
         <DroneStatus />
         <ModeBadge />
+        <SourceBadge />
       </div>
 
       <div className="flex shrink-0 items-center gap-2">

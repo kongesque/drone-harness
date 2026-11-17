@@ -67,8 +67,8 @@ function ApproveButton({ runId }: { runId: string }) {
   const planId = useRun(runId, (run) => run.plan?.id)
   const [reason, setReason] = useState<string | null>(null)
   if (!planId) return null
-  const approve = () => {
-    const result = sendCommand({ type: 'plan.approve', runId, planId })
+  const approve = async () => {
+    const result = await sendCommand({ type: 'plan.approve', runId, planId })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
   return (
@@ -80,7 +80,7 @@ function ApproveButton({ runId }: { runId: string }) {
       )}
       <button
         type="button"
-        onClick={approve}
+        onClick={() => void approve()}
         className="h-8 rounded-row bg-primary px-3 font-medium text-primary-foreground transition-opacity duration-[120ms] ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         Approve plan

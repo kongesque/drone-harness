@@ -5,7 +5,7 @@ import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
 import { describeFixtures } from '@/sources/fixtures'
 import { useLayoutStore } from '@/store/layout'
-import { usePlayerStore } from '@/store/player'
+import { openRecording } from '@/store/live'
 
 const MISSIONS = describeFixtures()
 
@@ -13,7 +13,6 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const listId = useId()
-  const load = usePlayerStore((state) => state.load)
 
   const needle = query.trim().toLowerCase()
   const results = MISSIONS.filter((mission) =>
@@ -23,7 +22,7 @@ function Palette({ onClose }: { onClose: () => void }) {
 
   const choose = (name: string) => {
     onClose()
-    load(name)
+    openRecording(name)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

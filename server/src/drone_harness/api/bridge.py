@@ -31,7 +31,7 @@ import uuid
 
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
-from drone_harness.mission import Busy, FlightSession
+from drone_harness.mission import PRESETS, Busy, FlightSession
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -501,6 +501,10 @@ class ContractBridge:
         kind = message.get("type")
         try:
             if kind == "run.start":
+                scenario = message.get("scenarioId")
+                if isinstance(scenario, str) and scenario in PRESETS:
+                    s.run_preset(scenario)
+                    return True, None
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."

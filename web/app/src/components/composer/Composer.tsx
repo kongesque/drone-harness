@@ -107,9 +107,11 @@ export function Composer({
     field.current?.focus()
   }
 
-  const submit = () => {
+  const [sending, setSending] = useState(false)
+
+  const submit = async () => {
     const value = text.trim()
-    if (!value) return
+    if (!value || sending) return
 
     const parsed = parseCommandLine(value)
     if (parsed) {
@@ -125,10 +127,13 @@ export function Composer({
       return
     }
 
-    const result =
+    setSending(true)
+    const result = await sendCommand(
       mode === 'start'
-        ? sendCommand({ type: 'run.start', instruction: value, strategy: 'llm_replan', model: { id: modelId } })
-        : sendCommand({ type: 'user.message', text: value })
+        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', model: { id: modelId } }
+        : { type: 'user.message', text: value },
+    )
+    setSending(false)
     if (result && !result.accepted) {
       setReason(result.reason ?? 'The request was not sent.')
       return
@@ -157,7 +162,7 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      submit()
+      void submit()
     }
   }
 
@@ -215,8 +220,8 @@ export function Composer({
   const send = (
     <button
       type="button"
-      onClick={submit}
-      disabled={!canSend}
+      onClick={() => void submit()}
+      disabled={!canSend || sending}
       aria-label="Send"
       className={cn(
         'grid size-8 place-items-center rounded-full transition-colors duration-[120ms] ease-out',

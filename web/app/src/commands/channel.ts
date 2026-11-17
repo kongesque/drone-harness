@@ -4,8 +4,8 @@ import type { ClientMessage } from '@/events'
  * Where the UI's requests go (UI to backend). The UI asks, and the backend decides: nothing
  * here changes what the UI shows. Only the events that come back do.
  *
- * Until a live connection exists, the replay stand-in (replayEcho.ts) is registered here, and
- * later the live socket takes its place.
+ * With a flight server running, the live channel (live.ts) is registered here. Without one, the
+ * replay stand-in (replayEcho.ts) answers instead.
  */
 
 /** A channel may say a request was not accepted, and why, so the UI can tell the user. */
@@ -14,8 +14,11 @@ export interface SendResult {
   reason?: string
 }
 
+/** The live channel answers asynchronously, after the server replies; the replay stand-in at once. */
+export type SendOutcome = SendResult | void | Promise<SendResult | void>
+
 export interface CommandChannel {
-  send(message: ClientMessage): SendResult | void
+  send(message: ClientMessage): SendOutcome
 }
 
 const NOWHERE: CommandChannel = {
@@ -32,6 +35,6 @@ export function setCommandChannel(next: CommandChannel): () => void {
   }
 }
 
-export function sendCommand(message: ClientMessage): SendResult | void {
+export function sendCommand(message: ClientMessage): SendOutcome {
   return channel.send(message)
 }

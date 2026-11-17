@@ -37,8 +37,8 @@ export function PreflightChecklist() {
   const summary = summarizePreflight(rows)
   const [declined, setDeclined] = useState<string | null>(null)
 
-  const confirmArea = () => {
-    const result = sendCommand({ type: 'preflight.confirm', check: 'area_clear' })
+  const confirmArea = async () => {
+    const result = await sendCommand({ type: 'preflight.confirm', check: 'area_clear' })
     setDeclined(result && !result.accepted ? (result.reason ?? 'Not confirmed.') : null)
   }
 
@@ -64,7 +64,7 @@ export function PreflightChecklist() {
             {row.human && row.state !== 'pass' ? (
               <button
                 type="button"
-                onClick={confirmArea}
+                onClick={() => void confirmArea()}
                 disabled={!summary.canConfirm}
                 className="h-8 rounded-row bg-primary px-3 text-sm font-medium text-primary-foreground transition-opacity duration-[120ms] ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground"
               >

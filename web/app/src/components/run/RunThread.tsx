@@ -1,7 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
-import { useMissionStore } from '@/store/mission'
+import { useVisibleRunIds } from '@/store/live'
 import { RunCard } from './RunCard'
 
 function UserMessage({ runId }: { runId: string }) {
@@ -27,7 +27,7 @@ function EmptyThread() {
  * follows new content like a chat, and offers a jump-to-latest button if you scroll up.
  */
 export function RunThread() {
-  const runIds = useMissionStore((state) => state.mission.runOrder)
+  const runIds = useVisibleRunIds()
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom()
 
   return (

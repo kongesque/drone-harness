@@ -2,7 +2,7 @@ import { StatePanel } from '@/components/state/StatePanel'
 import { useCompact } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
-import { usePlayerStore } from '@/store/player'
+import { useHasMission } from '@/store/live'
 
 /**
  * The live session panel. It opens and closes at once. When closed it is `inert`, so it cannot
@@ -14,7 +14,7 @@ export function RightPanel() {
   // The New mission page has no live panel.
   const wanted = useLayoutStore((state) => state.rightOpen)
   const setOpen = useLayoutStore((state) => state.setRightOpen)
-  const hasMission = usePlayerStore((state) => state.fixture !== null)
+  const hasMission = useHasMission()
   const open = wanted && hasMission
   return (
     <>

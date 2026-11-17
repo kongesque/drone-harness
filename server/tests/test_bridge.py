@@ -88,6 +88,14 @@ def test_dsl_run_maps_to_contract_events(bridge):
     assert all(e["runId"] == run_id for e in events if e["type"] in RUN_EVENTS)
 
 
+def test_preset_by_scenario_id(bridge):
+    assert bridge.handle({"type": "run.start", "instruction": "Fly a square", "scenarioId": "square",
+                          "strategy": "rule_based"}) == (True, None)
+    events = wait_for(bridge, finished)
+    assert next(e for e in events if e["type"] == "run.started")["instruction"] == "Fly a square"
+    assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
+
+
 def test_follow_up_message_starts_a_new_run(bridge):
     bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "strategy": "rule_based"})
     wait_for(bridge, finished)

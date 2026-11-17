@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
+import { newMission as openNewMission, openRecording, useLiveStore } from '@/store/live'
 import { usePlayerStore } from '@/store/player'
 import { IconButton } from './IconButton'
 
@@ -17,13 +18,14 @@ const row =
  * The left rail: "New mission", recent missions, and settings. It is 280 px wide and, when toggled
  * off from the top bar, disappears completely (no icon strip). It opens and shuts at once;
  * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the recorded
- * runs, so choosing one replays it, and folds away when its label is clicked.
+ * runs, so choosing one replays it (leaving the live server, if any), and folds away when its
+ * label is clicked. "New mission" goes back to the live server when one is running.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
-  const current = usePlayerStore((state) => state.fixture)
-  const load = usePlayerStore((state) => state.load)
-  const unload = usePlayerStore((state) => state.unload)
+  const live = useLiveStore((state) => state.active)
+  const fixture = usePlayerStore((state) => state.fixture)
+  const current = live ? null : fixture
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
   const setSettingsOpen = useLayoutStore((state) => state.setSettingsOpen)
   const setSearchOpen = useLayoutStore((state) => state.setSearchOpen)
@@ -31,12 +33,12 @@ export function LeftRail() {
   const listId = useId()
 
   const newMission = () => {
-    unload()
+    openNewMission()
     setRightOpen(false)
     dismiss()
   }
   const openMission = (name: string) => {
-    load(name)
+    openRecording(name)
     dismiss()
   }
 

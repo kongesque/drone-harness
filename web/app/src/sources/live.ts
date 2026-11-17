@@ -1,0 +1,127 @@
+import { parseEventLine } from '../events/parse.ts'
+import type { UiEvent } from '../events/types.ts'
+import type { EventSink } from './types.ts'
+
+/**
+ * The live event stream from the flight server (server/src/drone_harness/api/bridge.py), read
+ * with Server-Sent Events. Events go to the same EventSink as a replay, so the UI cannot tell
+ * the two apart.
+ *
+ * EventSource reconnects by itself and sends the last event id, so the server resumes where the
+ * stream broke. If the server restarted, it starts over with `session.started`, which resets
+ * the UI's state. Events are delivered in batches, one per microtask, so the backlog a fresh
+ * connection receives is applied in one store update instead of thousands.
+ */
+
+/** Paths are relative: the Vite dev server proxies /api to the flight server (vite.config.ts). */
+export const STREAM_PATH = '/api/ui/stream'
+export const EVENTS_PATH = '/api/ui/events'
+export const COMMAND_PATH = '/api/ui/command'
+
+export type LiveStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
+
+/** The part of EventSource this module uses, so tests can pass a fake. */
+export interface StreamLike {
+  onopen: ((event: Event) => void) | null
+  onmessage: ((event: MessageEvent<string>) => void) | null
+  onerror: ((event: Event) => void) | null
+  readonly readyState: number
+  close(): void
+}
+
+export type StreamFactory = (url: string) => StreamLike
+
+const CLOSED = 2
+
+export class LiveConnection {
+  private stream: StreamLike | null = null
+  private pending: UiEvent[] = []
+  private flushQueued = false
+  private status: LiveStatus = 'closed'
+  private readonly sink: EventSink
+  private readonly onStatus: (status: LiveStatus) => void
+  private readonly open: StreamFactory
+  private readonly url: string
+
+  constructor(options: {
+    sink: EventSink
+    onStatus?: (status: LiveStatus) => void
+    open?: StreamFactory
+    url?: string
+  }) {
+    this.sink = options.sink
+    this.onStatus = options.onStatus ?? (() => {})
+    this.open = options.open ?? ((url) => new EventSource(url))
+    this.url = options.url ?? STREAM_PATH
+  }
+
+  get current(): LiveStatus {
+    return this.status
+  }
+
+  start(): void {
+    if (this.stream) return
+    this.setStatus('connecting')
+    const stream = this.open(this.url)
+    this.stream = stream
+    stream.onopen = () => this.setStatus('open')
+    stream.onmessage = (message) => this.receive(message.data)
+    stream.onerror = () => {
+      // The browser retries on its own unless the stream is closed for good.
+      this.setStatus(stream.readyState === CLOSED ? 'closed' : 'reconnecting')
+    }
+  }
+
+  stop(): void {
+    this.stream?.close()
+    this.stream = null
+    this.pending = []
+    this.setStatus('closed')
+  }
+
+  private receive(data: string): void {
+    let event: UiEvent
+    try {
+      event = parseEventLine(data)
+    } catch (error) {
+      // An event this UI does not know: skip it rather than drop the connection.
+      console.warn('Ignoring an event from the flight server:', error)
+      return
+    }
+    this.pending.push(event)
+    if (this.flushQueued) return
+    this.flushQueued = true
+    queueMicrotask(() => this.flush())
+  }
+
+  private flush(): void {
+    this.flushQueued = false
+    if (!this.stream || this.pending.length === 0) return
+    const batch = this.pending
+    this.pending = []
+    this.sink.push(batch)
+  }
+
+  private setStatus(status: LiveStatus): void {
+    if (status === this.status) return
+    this.status = status
+    this.onStatus(status)
+  }
+}
+
+/** Whether a flight server answers on this origin. Resolves false on any error or after `timeoutMs`. */
+export async function probeLiveServer(timeoutMs = 1500, fetcher: typeof fetch = fetch): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    // A huge `after` asks for no events: only whether the server is there.
+    const response = await fetcher(`${EVENTS_PATH}?after=${Number.MAX_SAFE_INTEGER}`, { signal: controller.signal })
+    if (!response.ok) return false
+    const body: unknown = await response.json()
+    return typeof body === 'object' && body !== null && 'session' in body && 'events' in body
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}

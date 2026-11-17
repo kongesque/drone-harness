@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { sendCommand } from '@/commands/channel'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
@@ -8,7 +9,7 @@ import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
 import { describeFixtures } from '@/sources/fixtures'
 import { useMissionStore } from '@/store/mission'
-import { usePlayerStore } from '@/store/player'
+import { openRecording, useLiveStore } from '@/store/live'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
 function PassedSummary() {
@@ -30,37 +31,92 @@ function PassedSummary() {
   )
 }
 
+/**
+ * Ready-made flights the server flies without the LLM (its presets), so the simulator can be
+ * tried with no API key. `scenarioId` names the preset; the instruction is what the thread shows.
+ */
+const QUICK_FLIGHTS = [
+  { id: 'hop', title: 'Take off & land', detail: 'Take off to 1 m, hover 2 s, land' },
+  { id: 'forward_back', title: 'Forward & back', detail: 'Take off, fly 1 m forward and back, land' },
+  { id: 'square', title: 'Fly a square', detail: 'Take off, fly a 1 m square, land' },
+] as const
+
+const ROW =
+  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none'
+
+function Chevron() {
+  return (
+    <ChevronRight
+      className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
+      aria-hidden
+    />
+  )
+}
+
+function QuickFlights() {
+  const [reason, setReason] = useState<string | null>(null)
+  const fly = async (id: string, title: string) => {
+    const result = await sendCommand({ type: 'run.start', instruction: title, strategy: 'rule_based', scenarioId: id })
+    setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
+  }
+  return (
+    <section aria-labelledby="quick-heading" className="space-y-2">
+      <h2 id="quick-heading" className="px-1 text-xs text-muted-foreground">
+        Quick flights
+      </h2>
+      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
+        {QUICK_FLIGHTS.map((flight) => (
+          <li key={flight.id}>
+            <button type="button" onClick={() => void fly(flight.id, flight.title)} className={ROW}>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{flight.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">{flight.detail}</span>
+              </span>
+              <Chevron />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {reason && (
+        <p role="status" className="px-1 text-xs text-text-secondary">
+          {reason}
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Start() {
-  const load = usePlayerStore((state) => state.load)
   const scenarios = describeFixtures()
+  const live = useLiveStore((state) => state.active)
+  const llm = useMissionStore((state) => state.mission.session?.llm)
+  const placeholder =
+    live && llm === false
+      ? 'No LLM key on the server: send a plan, like /dsl tk(1);sq(1);ld;'
+      : 'Take off, go up 50 cm, rotate right 90°, then land'
 
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
       <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
 
-      <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
+      <Composer mode="start" placeholder={placeholder} autoFocus />
+
+      {live && <QuickFlights />}
 
       <section aria-labelledby="scenarios-heading" className="space-y-2">
         <h2 id="scenarios-heading" className="px-1 text-xs text-muted-foreground">
-          Recorded runs
+          {live ? 'Recorded runs (replay, leaves the live session)' : 'Recorded runs'}
         </h2>
         <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
           {scenarios.map((scenario) => (
             <li key={scenario.name}>
-              <button
-                type="button"
-                onClick={() => load(scenario.name, { autoplay: true })}
-                className="group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-              >
+              <button type="button" onClick={() => openRecording(scenario.name, { autoplay: true })} className={ROW}>
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{scenario.title}</span>
                   <span className="block truncate text-xs text-muted-foreground">{scenario.instruction}</span>
                 </span>
-                <ChevronRight
-                  className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
-                  aria-hidden
-                />
+                <Chevron />
               </button>
             </li>
           ))}
