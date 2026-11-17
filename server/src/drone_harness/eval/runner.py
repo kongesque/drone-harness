@@ -20,8 +20,10 @@ from drone_harness.flight.dsl import Envelope
 from drone_harness.mission import FlightSession
 from drone_harness.eval.grading import TruthRecorder, grade
 from drone_harness.eval.scenarios import Scenario
+from drone_harness.eval.strict import path_check
 
-CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "run_result", "provider_error",
+CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "strict_passed", "path_distance_m",
+              "run_result", "provider_error",
               "plan", "path_length_m", "end_distance_m", "max_alt_m", "yaw_total_abs_deg",
               "hover_low_speed_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary"]
 
@@ -54,7 +56,7 @@ class BaselineRunner:
             "status": "running", "mode": "one_shot" if one_shot else "agentic",
             "model": getattr(planner, "model", None), "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
-            "passed": 0, "failed": 0, "provider_errors": 0, "by_category": {}, "current": None,
+            "passed": 0, "failed": 0, "strict_passed": 0, "provider_errors": 0, "by_category": {}, "current": None,
             "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
         }
         _write_json(self.folder / "config.json", {
@@ -143,10 +145,12 @@ class BaselineRunner:
         session.close()  # lands if still flying (cleanup is not graded)
         metrics = recorder.metrics()
         passed, checks = grade(scenario.oracle, metrics, run.plan if run else None)
+        strict = path_check(recorder.samples, scenario.reference_plans, scenario.initial_state)
         summary = run.summary if run else "No run"
         record = {
             "index": index, "repetition": repetition, "scenario": scenario.id, "category": scenario.category,
-            "command": scenario.command, "passed": passed,
+            "command": scenario.command, "passed": passed, "strict_passed": bool(passed and strict["ok"]),
+            "strict": strict, "path_distance_m": strict.get("distance"),
             "run_result": "timeout" if timed_out else (run.result if run else None),
             "provider_error": bool(run and run.summary.startswith("Planner request failed")),
             "plan": run.plan if run else None, "steps": run.steps if run else [],
@@ -165,9 +169,11 @@ class BaselineRunner:
             p["completed"] += 1
             p["passed" if record["passed"] else "failed"] += 1
             p["provider_errors"] += int(record["provider_error"])
-            cat = p["by_category"].setdefault(record["category"], {"passed": 0, "total": 0})
+            p["strict_passed"] += int(record["strict_passed"])
+            cat = p["by_category"].setdefault(record["category"], {"passed": 0, "strict_passed": 0, "total": 0})
             cat["total"] += 1
             cat["passed"] += int(record["passed"])
+            cat["strict_passed"] += int(record["strict_passed"])
         with (self.folder / "results.jsonl").open("a") as handle:
             handle.write(json.dumps(record, default=str) + "\n")
         row = {k: record.get(k) for k in CSV_FIELDS}

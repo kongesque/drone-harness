@@ -60,3 +60,56 @@ def test_question_fails_episode_without_operator(tmp_path):
     assert result["failed"] == 1
     row = json.loads((runner.folder / "results.jsonl").read_text())
     assert row["run_result"] == "failed" and "clarification" in row["summary"]
+
+
+# ---- strict path check -------------------------------------------------------
+from drone_harness.eval import regrade
+from drone_harness.eval.strict import path_check, reference_path, start_pose
+
+
+def flown(dsl, initial_state=None):
+    """Ground-truth-shaped samples for a plan flown exactly."""
+    start, airborne = start_pose(initial_state)
+    return [{"x": x, "y": y, "z": z, "yaw": yaw} for x, y, z, yaw in reference_path(dsl, start, airborne=airborne)]
+
+
+@pytest.mark.parametrize("reference, actual, ok", [
+    ("tk(1);tccw(90);ld;", "tk(1);tccw(90);ld;", True),
+    ("tk(1);tccw(90);ld;", "tk(1);tcw(90);ld;", False),          # turned the wrong way
+    ("tk(1);ml(1);ld;", "tk(1);mr(1);ld;", False),               # wrong side
+    ("tk(1);mf(1);mr(1);ld;", "tk(1);mr(1);mf(1);ld;", False),   # right moves, wrong order
+    ("tk(1);sq(1);ld;", "tk(1);sqccw(1);ld;", False),            # mirrored square
+    ("tk(1);sq(1);ld;", "tk(1);mf(1);tcw(90);mf(1);tcw(90);mf(1);tcw(90);mf(1);ld;", True),  # no trailing turn
+    ("tk(1);sq(1);ld;", "tk(1);o;sq(1);ld;", True),              # o at the takeoff heading is a no-op
+    ("tk(1);mf(1);ld;", "tk(1);mf(1);", False),                  # did not land
+])
+def test_path_check(reference, actual, ok):
+    assert path_check(flown(actual), [reference], None)["ok"] is ok
+
+
+def test_path_check_uses_the_scenario_start_pose():
+    start = {"mode": "airborne", "altitude_m": 1.5, "heading_deg": 90, "position_ne_m": [-1.0, 1.0]}
+    assert path_check(flown("mu(1);sq(1);ld;", start), ["mu(1);4{mf(1);hv(1);tcw(90)};ld;"], start)["ok"]
+    # Facing the takeoff heading first rotates the whole square: wrong.
+    assert not path_check(flown("mu(1);o;sq(1);ld;", start), ["mu(1);sq(1);ld;"], start)["ok"]
+
+
+def test_every_bundled_scenario_has_valid_references():
+    for s in load_scenarios():
+        assert s.reference_plans, s.id
+        for ref in s.reference_plans:
+            assert path_check(flown(ref, s.initial_state), [ref], s.initial_state)["distance"] == 0
+
+
+def test_runner_records_strict_result_and_regrade_matches(tmp_path):
+    scenarios = [scenario(id="simple_forward_2_land", command="Take off to 1 m, fly forward 1 m, land.",
+                          oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mf(1);ld;"]),
+                 scenario(id="simple_backward_2_land", command="Take off to 1 m, fly backward 1 m, land.",
+                          oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mb(1);ld;"])]
+    llm = FakeLLM("tk(1);mf(1);ld;", ok_review(), "tk(1);mf(1);ld;", ok_review())  # second goes the wrong way
+    runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
+    result = runner.run()
+    assert (result["passed"], result["strict_passed"]) == (2, 1)
+    totals = regrade(runner.folder)  # uses the bundled scenario definitions by id
+    assert (totals["passed"], totals["strict_passed"]) == (2, 1)
+    assert totals["strict_failures"][0]["scenario"] == "simple_backward_2_land"

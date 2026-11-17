@@ -17,7 +17,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);mr(1);ld;"
+   ]
   },
   {
    "id": "compound_forward3_left2_land",
@@ -33,7 +36,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);ml(1);ld;"
+   ]
   },
   {
    "id": "compound_right3_forward2_land",
@@ -49,7 +55,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mr(1.5);mf(1);ld;"
+   ]
   },
   {
    "id": "compound_left3_forward2_land",
@@ -65,7 +74,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);ml(1.5);mf(1);ld;"
+   ]
   },
   {
    "id": "compound_forward3_back3_land",
@@ -81,7 +93,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);mb(1.5);ld;"
+   ]
   },
   {
    "id": "compound_left3_right3_land",
@@ -97,7 +112,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);ml(1.5);mr(1.5);ld;"
+   ]
   },
   {
    "id": "compound_forward2_right2_back2_left2_land",
@@ -113,7 +131,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1);mr(1);mb(1);ml(1);ld;"
+   ]
   },
   {
    "id": "compound_forward3_right2_back3_left2_land",
@@ -129,7 +150,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);mr(1);mb(1.5);ml(1);ld;"
+   ]
   },
   {
    "id": "compound_forward3_turnleft90_land",
@@ -146,7 +170,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);tccw(90);ld;"
+   ]
   },
   {
    "id": "compound_forward3_turnright90_land",
@@ -163,7 +190,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);tcw(90);ld;"
+   ]
   },
   {
    "id": "compound_turnright90_forward3_land",
@@ -180,7 +210,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);tcw(90);mf(1.5);ld;"
+   ]
   },
   {
    "id": "compound_turnleft90_forward3_land",
@@ -197,7 +230,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);tccw(90);mf(1.5);ld;"
+   ]
   },
   {
    "id": "compound_forward2_turnleft90_forward2_land",
@@ -214,7 +250,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1);tccw(90);mf(1);ld;"
+   ]
   },
   {
    "id": "compound_forward2_turnright90_forward2_land",
@@ -231,7 +270,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1);tcw(90);mf(1);ld;"
+   ]
   },
   {
    "id": "compound_forward4_turn180_land",
@@ -248,7 +290,11 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(2);tcw(180);ld;",
+    "tk(1);mf(2);tccw(180);ld;"
+   ]
   },
   {
    "id": "compound_turnright90_forward2_turnleft90_land",
@@ -265,7 +311,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);tcw(90);mf(1);tccw(90);ld;"
+   ]
   },
   {
    "id": "compound_forward5_hover5_land",
@@ -282,7 +331,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 130,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(2.5);hv(5);ld;"
+   ]
   },
   {
    "id": "compound_right3_hover3_left3_land",
@@ -299,7 +351,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 130,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mr(1.5);hv(3);ml(1.5);ld;"
+   ]
   },
   {
    "id": "compound_hover2_forward2_hover2_land",
@@ -316,7 +371,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);hv(2);mf(1);hv(2);ld;"
+   ]
   },
   {
    "id": "compound_takeoff2_climb4_hover3_land",
@@ -331,7 +389,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 130,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mu(1);hv(3);ld;"
+   ]
   },
   {
    "id": "compound_takeoff2_climb5_hover2_land",
@@ -346,7 +407,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 140,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mu(1.5);hv(2);ld;"
+   ]
   },
   {
    "id": "compound_forward3_back1_right2_left2_land",
@@ -362,7 +426,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 140,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);mb(0.5);mr(1);ml(1);ld;"
+   ]
   },
   {
    "id": "compound_phrase_variant_offsets_land",
@@ -378,7 +445,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);mr(1);ld;"
+   ]
   },
   {
    "id": "compound_phrase_variant_turn_move_land",
@@ -395,7 +465,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 120,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);tcw(90);mf(1.5);ld;"
+   ]
   },
   {
    "id": "compound_forward3_hover3_turnright90_land",
@@ -413,7 +486,10 @@
    "initial_state": null,
    "visible_history": [],
    "timeout_s": 130,
-   "tags": []
+   "tags": [],
+   "reference_plans": [
+    "tk(1);mf(1.5);hv(3);tcw(90);ld;"
+   ]
   }
  ]
 }

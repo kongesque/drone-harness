@@ -18,6 +18,7 @@ class Scenario:
     visible_history: list[str] = field(default_factory=list)
     timeout_s: float = 90.0
     upstream_command: str = ""
+    reference_plans: list[str] = field(default_factory=list)  # correct plans, for strict grading
 
     @property
     def airborne(self) -> bool:
@@ -33,5 +34,6 @@ def load_scenarios(categories: tuple[str, ...] = CATEGORIES) -> list[Scenario]:
                 id=raw["id"], category=raw.get("category", category), command=raw["command"],
                 oracle=raw.get("oracle") or {}, initial_state=raw.get("initial_state"),
                 visible_history=list(raw.get("visible_history") or []),
-                timeout_s=float(raw.get("timeout_s", 90)), upstream_command=raw.get("upstream_command", "")))
+                timeout_s=float(raw.get("timeout_s", 90)), upstream_command=raw.get("upstream_command", ""),
+                reference_plans=list(raw.get("reference_plans") or [])))
     return scenarios

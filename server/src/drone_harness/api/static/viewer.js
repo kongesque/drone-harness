@@ -300,8 +300,10 @@ function updateBenchmark(b) {
   $('benchmark-count').textContent = `${b.completed} / ${b.total} complete`;
   $('benchmark-progress').max = b.total; $('benchmark-progress').value = b.completed;
   $('benchmark-passed').textContent = b.passed; $('benchmark-failed').textContent = b.failed;
-  $('benchmark-rate').textContent = b.completed ? `${Math.round(100 * b.passed / b.completed)}%` : '—';
-  $('benchmark-categories').textContent = Object.entries(b.by_category || {}).map(([k, v]) => `${k} ${v.passed}/${v.total}`).join(' · ');
+  // Strict: passed the oracle and the flown path followed a reference plan in order.
+  $('benchmark-strict').textContent = b.strict_passed ?? '—';
+  $('benchmark-categories').textContent = Object.entries(b.by_category || {})
+    .map(([k, v]) => `${k} ${v.passed}/${v.total} (strict ${v.strict_passed ?? '—'})`).join(' · ');
   const c = b.current;
   $('benchmark-context').textContent = c ? `Run ${c.repetition}/${b.repetitions} · ${c.category} · episode ${c.index}/${b.total} · ${c.id}` :
     (b.error || `Baseline ${b.status}. Results: ${b.results_path}`);

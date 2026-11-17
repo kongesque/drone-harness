@@ -42,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
                           help="Comma-separated scenario categories (default %(default)s)")
     baseline.add_argument("--limit", type=int, help="Only the first N scenarios (for a quick check)")
     baseline.add_argument("--one-shot", action="store_true", help="No review and no replanning: fly the first plan")
+    baseline.add_argument("--regrade", type=Path, metavar="FOLDER",
+                          help="Re-grade a finished baseline folder from its stored ground truth, then exit")
     baseline.add_argument("--time-scale", type=float, default=0.1,
                           help="Real seconds per simulated second (default %(default)s = 10x faster)")
     args = parser.parse_args(argv)
@@ -51,6 +53,23 @@ def main(argv: list[str] | None = None) -> int:
         args.max_height = 3.0  # one scenario climbs to 2.6 m
     if not 10 <= args.speed <= 100:
         parser.error("--speed must be 10–100 cm/s")
+
+    if args.regrade:
+        from drone_harness.eval import regrade
+
+        result = regrade(args.regrade)
+        if not result["total"]:
+            print(f"No episodes found in {args.regrade}", file=sys.stderr)
+            return 1
+        print(f"Oracle: {result['passed']}/{result['total']}  Strict (oracle + path): "
+              f"{result['strict_passed']}/{result['total']}")
+        for name, c in result["by_category"].items():
+            print(f"  {name:9} oracle {c['passed']}/{c['total']}  strict {c['strict_passed']}/{c['total']}")
+        for row in result["strict_failures"]:
+            print(f"  path mismatch #{row['index']} {row['scenario']}: {row['plan']} "
+                  f"({row['path_distance_m']} m from the closest reference)")
+        print(f"Wrote {args.regrade / 'regrade.csv'} and regrade.json")
+        return 0
 
     from dotenv import load_dotenv
 
@@ -105,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
 
         def run_baseline():
             result = runner.run()
-            print(f"Baseline {result['status']}: {result['passed']}/{result['completed']} passed. "
+            print(f"Baseline {result['status']}: {result['passed']}/{result['completed']} passed the oracle, "
+                  f"{result['strict_passed']} also followed a reference path. "
                   f"Results: {runner.folder}", flush=True)
 
         print(f"Baseline: {len(scenarios)} scenarios x {args.repetitions} = {len(scenarios) * args.repetitions} "

@@ -34,6 +34,9 @@
     "history_seeded",
     "state_aware",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);sqccw(1);ld;"
    ]
   },
   {
@@ -69,6 +72,9 @@
     "history_seeded",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "sqccw(1);ld;"
    ]
   },
   {
@@ -109,6 +115,9 @@
     "altitude_change",
     "hover",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mu(1);4{mf(1);hv(1);tcw(90)};ld;"
    ]
   },
   {
@@ -143,6 +152,9 @@
     "history_seeded",
     "selection_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);mf(2);tcw(90);mf(1);tcw(90);mf(2);tcw(90);mf(1);ld;"
    ]
   },
   {
@@ -180,6 +192,9 @@
     "selection_from_history",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mf(2);tcw(90);mf(1);tcw(90);mf(2);tcw(90);mf(1);ld;"
    ]
   },
   {
@@ -213,6 +228,12 @@
     "partial_history",
     "reasoning_completion",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1);tcw(90);mf(1);tcw(90);mf(1);ld;",
+    "tk(1);tcw(180);mf(1);tcw(90);mf(1);ld;",
+    "tk(1);tccw(180);mf(1);tcw(90);mf(1);ld;",
+    "tk(1);mb(1);ml(1);ld;"
    ]
   },
   {
@@ -248,6 +269,10 @@
     "partial_history",
     "reasoning_completion",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tcw(90);mf(1);tcw(90);mf(1);ld;",
+    "mf(1);tcw(90);mf(1);ld;"
    ]
   },
   {
@@ -281,6 +306,9 @@
     "history_seeded",
     "circular_reasoning",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);crcccw(0.75);ld;"
    ]
   },
   {
@@ -317,6 +345,9 @@
     "keep_altitude",
     "circular_reasoning",
     "requires_both"
+   ],
+   "reference_plans": [
+    "crcccw(0.75);ld;"
    ]
   },
   {
@@ -352,6 +383,9 @@
     "selection_from_history",
     "polygon",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);6{mf(0.6);tcw(60)};ld;"
    ]
   },
   {
@@ -393,6 +427,9 @@
     "altitude_change",
     "polygon",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mu(0.5);6{mf(0.6);tccw(60)};ld;"
    ]
   },
   {
@@ -426,6 +463,9 @@
     "history_seeded",
     "altitude_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(2);sq(1);ld;"
    ]
   },
   {
@@ -461,6 +501,9 @@
     "history_seeded",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "sqccw(1);ld;"
    ]
   },
   {
@@ -495,6 +538,9 @@
     "history_seeded",
     "selection_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);sq(1);ld;"
    ]
   },
   {
@@ -532,6 +578,9 @@
     "selection_from_history",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "sq(1);ld;"
    ]
   },
   {
@@ -565,6 +614,9 @@
     "history_seeded",
     "altitude_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(2);sqccw(1);ld;"
    ]
   },
   {
@@ -604,6 +656,9 @@
     "altitude_from_history",
     "altitude_change",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mu(1);sq(1);ld;"
    ]
   },
   {
@@ -642,6 +697,9 @@
     "history_seeded",
     "altitude_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mu(1);sqccw(1);ld;"
    ]
   },
   {
@@ -681,6 +739,9 @@
     "altitude_from_history",
     "altitude_change",
     "requires_both"
+   ],
+   "reference_plans": [
+    "md(1);sq(1);ld;"
    ]
   },
   {
@@ -714,6 +775,9 @@
     "history_seeded",
     "polygon",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.25);3{mf(1.5);tccw(120)};ld;"
    ]
   },
   {
@@ -751,6 +815,9 @@
     "selection_from_history",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "sq(1);ld;"
    ]
   },
   {
@@ -785,6 +852,9 @@
     "history_seeded",
     "selection_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);mf(2);tcw(90);mf(1);tcw(90);mf(2);tcw(90);mf(1);ld;"
    ]
   },
   {
@@ -821,6 +891,9 @@
     "repetition",
     "keep_altitude",
     "requires_both"
+   ],
+   "reference_plans": [
+    "sqccw(1);ld;"
    ]
   },
   {
@@ -856,6 +929,9 @@
     "selection_from_history",
     "altitude_from_history",
     "requires_both"
+   ],
+   "reference_plans": [
+    "tk(1.5);sq(1.5);ld;"
    ]
   },
   {
@@ -895,6 +971,9 @@
     "repetition",
     "altitude_change",
     "requires_both"
+   ],
+   "reference_plans": [
+    "mu(0.5);sq(1);sqccw(1);ld;"
    ]
   }
  ]

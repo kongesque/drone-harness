@@ -10,5 +10,10 @@ and the oracle's length thresholds (`min_alt_m`, `min_path_m`, `min_end_dist_m`,
 `max_end_dist_m`). Angles, hover times, and required/forbidden skills are unchanged.
 `upstream_command` keeps each original command for reference.
 
+`reference_plans` (added here, not upstream) lists the correct plan(s) for each
+scenario, used by the strict path check in `../strict.py`. Where a command names no
+turn direction ("rotate 180 degrees") or the TT's missing compass makes "remaining
+sides" ambiguous (`complex_06`, `complex_07`), every reasonable reading is listed.
+
 Start positions use the upstream north/east values as forward/right from the
 takeoff point; headings are relative to the takeoff heading (the TT has no compass).

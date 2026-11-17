@@ -133,6 +133,14 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 - Grading uses the upstream requirements oracle: max altitude, path length, end
   distance, total yaw, hover time, and required/forbidden skills. Hover time only
   counts while the plan executes airborne.
+- The oracle checks totals, not directions or order, so a plan that flies the
+  right distances the wrong way still passes. A **strict** score also requires
+  the flown path to follow a hand-written reference plan in order (discrete
+  Fréchet distance within 0.3 m in position and height, 108° in heading). Each
+  scenario lists its reference plans; ambiguous ones list every reasonable reading.
+- Re-grade a finished run from its stored ground truth, with no flights or API
+  calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.
+  This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
 - The console shows progress and follows the current episode. **Stop baseline and
