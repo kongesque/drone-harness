@@ -104,8 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     session = FlightSession(drone, planner=planner, envelope=envelope,
                             require_approval=args.approve if args.approve is not None else kind == "tt",
                             review=not args.no_review, runtime_dir=ROOT / "runtime")
+    from drone_harness.chats import ChatStore
+
     try:
-        app = WebApp(session, port=args.port)
+        store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
+        app = WebApp(session, port=args.port, store=store)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

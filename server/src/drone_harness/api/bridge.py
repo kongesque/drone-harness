@@ -19,6 +19,9 @@ What the bridge adds on top of the session log:
   `truth.sample` from the simulator's ground truth (never for the real drone);
 - a ground-truth judgment of each simulator run: did the drone end where the plan
   says it should (position, height, heading, flying or landed)?
+
+With a `ChatStore`, the bridge also saves each chat (a mission: the runs since the
+last `chat.new`) with its events, so the UI can list and reopen past missions.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ import threading
 import time
 import uuid
 
+from drone_harness.chats import ChatStore
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
@@ -157,9 +161,24 @@ class _Run:
     start_truth: dict | None = None
 
 
+@dataclass
+class _Chat:
+    id: str
+    t0: int
+    runs: set[str] = field(default_factory=set)
+    seq: int = 0
+
+
+# Session-scoped events that belong in a saved chat while it is open.
+_CHAT_SESSION_EVENTS = ("safety.state", "system.notice")
+
+
 class ContractBridge:
-    def __init__(self, session: FlightSession):
+    def __init__(self, session: FlightSession, store: ChatStore | None = None):
         self.session = session
+        self.store = store
+        self._chat: _Chat | None = None
+        self._session_event: dict | None = None
         self.drone = session.drone
         self.id = uuid.uuid4().hex[:12]
         self.mode = "sim" if self.drone.kind == "sim" else "real"
@@ -208,6 +227,7 @@ class ContractBridge:
     def close(self):
         self._stop.set()
         self.session.events.unsubscribe(self._on_session_event)
+        self._save_history()
         with self._cond:
             self._cond.notify_all()
         self._sampler.join(timeout=2)
@@ -222,8 +242,51 @@ class ContractBridge:
             self._log.append(event)
             if type_ in _SAMPLE_TYPES:
                 self._trim_samples()
+            self._record(event)
             self._cond.notify_all()
             return event
+
+    # ---- saved chats ---------------------------------------------------------
+    def _record(self, event: dict):
+        """Save an event to the open chat if it belongs there, renumbered and timed from the chat's start."""
+        chat = self._chat
+        if chat is None or self.store is None:
+            return
+        run_id = event.get("runId")
+        if run_id is None and event["type"] not in _CHAT_SESSION_EVENTS:
+            return
+        if run_id is not None and run_id not in chat.runs:
+            return
+        chat.seq += 1
+        try:
+            self.store.append(chat.id, {**event, "seq": chat.seq, "t": event["t"] - chat.t0})
+        except Exception:  # a full disk must not stop a flight; the chat just misses events
+            pass
+
+    def _open_chat(self, title: str) -> _Chat | None:
+        if self.store is None:
+            return None
+        try:
+            chat = _Chat(self.store.create(title, self.mode), self._now())
+            # A saved chat replays on its own, so it starts with its own session.started.
+            chat.seq = 1
+            self.store.append(chat.id, {**self._session_event, "seq": 1, "t": 0})
+        except Exception:
+            return None
+        self._chat = chat
+        return chat
+
+    def _save_history(self):
+        if self._chat is not None and self.store is not None:
+            try:
+                self.store.save_history(self._chat.id, list(self.session.history))
+            except Exception:
+                pass
+
+    @property
+    def chat_id(self) -> str | None:
+        """The chat new runs go into, or None until the next run opens one."""
+        return self._chat.id if self._chat else None
 
     def _trim_samples(self):
         samples = sum(1 for e in self._log if e["type"] in _SAMPLE_TYPES) if len(self._log) > MAX_SAMPLES else 0
@@ -241,8 +304,9 @@ class ContractBridge:
         s = self.session
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
-        self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode, limits=limits,
-                   requiresApproval=s.require_approval, llm=s.planner is not None)
+        self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
+                                         limits=limits, requiresApproval=s.require_approval,
+                                         llm=s.planner is not None)
         telemetry = self.drone.telemetry()
         connected = telemetry.get("connected", False)
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
@@ -285,8 +349,12 @@ class ContractBridge:
             self._latest = run
             planner = self.session.planner
             model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
+            self._save_history()  # what the previous run added
+            chat = self._chat or self._open_chat(e["instruction"])
+            if chat is not None:
+                chat.runs.add(run.id)
             self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",
-                       retryCap=1, **model)
+                       retryCap=1, **model, **({"chatId": chat.id} if chat else {}))
             return
         run = self._runs.get(e.get("runId"))
         if run is None:
@@ -546,6 +614,33 @@ class ContractBridge:
                 self._emit("preflight.check", check="area_clear", state="pass", detail="Confirmed by the operator")
             elif kind == "stream.resume":
                 pass  # the stream itself resumes from Last-Event-ID
+            elif kind == "chat.new":
+                if s.busy:
+                    return False, "Finish or stop the current run first."
+                self._save_history()
+                self._chat = None
+                s.history.clear()  # the planner starts the new mission without the old conversation
+            elif kind in ("chat.rename", "chat.delete"):
+                chat_id = message.get("chatId")
+                if self.store is None:
+                    return False, "Missions are not being saved on this server."
+                if not isinstance(chat_id, str):
+                    return False, "Name the mission."
+                if kind == "chat.rename":
+                    title = message.get("title")
+                    if not isinstance(title, str):
+                        return False, "Enter a name."
+                    if not self.store.rename(chat_id, title):
+                        return False, "That mission no longer exists."
+                else:
+                    current = self._chat is not None and self._chat.id == chat_id
+                    if current and s.busy:
+                        return False, "This mission is flying. Stop or land first."
+                    if not self.store.delete(chat_id):
+                        return False, "That mission no longer exists."
+                    if current:
+                        self._chat = None
+                        s.history.clear()
             else:
                 return False, f"Unknown request type {kind!r}."
         except (Busy, ValueError) as exc:

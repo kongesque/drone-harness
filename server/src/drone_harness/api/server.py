@@ -14,6 +14,8 @@ GET  /api/ui/events?after=N   Contract events after sequence N, and the last seq
 GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
                               Last-Event-ID ("<session>:<seq>"); a new session starts over
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
+GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
+GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 
 During a baseline run, /api/state adds a "benchmark" progress block and follows
 the current episode; "land" stops the baseline after landing.
@@ -28,6 +30,7 @@ import threading
 from urllib.parse import parse_qs, urlparse
 
 from drone_harness.api.bridge import ContractBridge
+from drone_harness.chats import ChatStore
 from drone_harness.mission import Busy, FlightSession
 
 WEB = Path(__file__).resolve().parent / "static"
@@ -91,6 +94,15 @@ class Handler(BaseHTTPRequestHandler):
                                     "events": bridge.events_after(after)})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
+        if url.path == "/api/ui/chats":
+            store = self.app.store
+            return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
+                                    "chats": store.list() if store else []})
+        if url.path.startswith("/api/ui/chats/"):
+            chat = self.app.store.get(url.path.removeprefix("/api/ui/chats/")) if self.app.store else None
+            if chat is None:
+                return self._json(404, {"error": "No such mission"})
+            return self._json(200, chat)
         name = STATIC.get(url.path)
         if name is None:
             return self._json(404, {"error": "Not found"})
@@ -209,8 +221,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class WebApp:
-    def __init__(self, session: FlightSession, *, port: int = 8766):
+    def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None):
         self._session = None
+        self.store = store              # saved missions; None keeps nothing
         self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
@@ -229,7 +242,9 @@ class WebApp:
             return
         old = self.bridge
         self._session = session
-        self.bridge = ContractBridge(session)
+        # Baseline episodes are not missions anyone typed, so they are not saved as chats.
+        saving = self.store if getattr(self, "benchmark", None) is None else None
+        self.bridge = ContractBridge(session, saving)
         if old is not None:
             old.close()
 
@@ -247,4 +262,6 @@ class WebApp:
             self.benchmark.cancel()
         self.session.close()  # lands if flying
         self.bridge.close()
+        if self.store is not None:
+            self.store.close()
         self.server.shutdown()
