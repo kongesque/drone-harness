@@ -97,6 +97,36 @@ def test_a_run_for_the_other_mode_is_declined(bridge):
     wait_for(bridge, finished)
 
 
+def test_simulator_world_pose_is_independent_of_takeoff_reference(bridge, sim_drone):
+    # Scenario setup only: no network, hardware, or planner calls.
+    sim_drone.tello.teleport(x_m=1.25, y_m=-0.5, z_m=0.8, yaw_deg=90)
+    sim_drone.set_position_estimate(0, 0)
+    bridge.session.events.emit("run.started", runId=1, instruction="sample pose", source="dsl")
+    bridge.sample()
+    sample = [e for e in bridge.events_after(0) if e["type"] == "truth.sample"][-1]
+    assert sample["xCm"] == 125 and sample["yCm"] == -50
+    assert sample["headingDeg"] == 90 and sample["altitudeCm"] == 80
+    assert sample["flying"] is False
+    assert sample["pitchDeg"] == 0 and sample["rollDeg"] == 0
+    # New takeoff references and position estimates do not move the simulated world.
+    sim_drone._yaw_ref = 90
+    bridge.sample()
+    sample = [e for e in bridge.events_after(0) if e["type"] == "truth.sample"][-1]
+    assert sample["yawDeg"] == 0 and sample["headingDeg"] == 90
+    assert sample["xCm"] == 125 and sample["yCm"] == -50
+
+
+def test_real_mode_never_emits_simulator_pose(bridge):
+    # Exercise the REAL branch against the simulator stub, never physical hardware.
+    bridge.mode = "real"
+    bridge.session.events.emit("run.started", runId=1, instruction="sample pose", source="dsl")
+    bridge.sample()
+    events = bridge.events_after(0)
+    assert any(e["type"] == "telemetry.sample" for e in events)
+    assert not any(e["type"] == "truth.sample" for e in events)
+    assert not any("xCm" in e or "headingDeg" in e for e in events)
+
+
 def test_preset_by_scenario_id(bridge):
     assert bridge.handle({"type": "run.start", "instruction": "Fly a square", "scenarioId": "square",
                           "strategy": "rule_based"}) == (True, None)

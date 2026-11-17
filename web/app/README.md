@@ -26,6 +26,23 @@ Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinn
 
 To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
+## Simulator 3D view
+
+SIM uses actual world position and attitude when available; older recordings
+fall back to telemetry. The viewport contains only the 3D scene, with no visible
+buttons, direction labels, or status text. The camera follows the drone in all
+three axes. Drag to orbit; double-click to reset or retry after a model/WebGL
+failure. Scrolling over the view still scrolls the panel.
+
+Motion follows sample timestamps at 1× live time (or the selected replay speed),
+with a small interpolation delay. Banking follows acceleration and braking.
+See [simulation assumptions](../../docs/simulator.md) for speed and timing limits.
+The view snaps on seeks and session changes, holds its last known pose while
+waiting for samples, and pauses drawing while hidden. A simple drone stays
+visible while the detailed model loads or fails. Status remains available to
+screen readers. These additions apply only in SIM; REAL flight controls are
+unchanged.
+
 ## Commands
 
 Run these from `web/app/`:

@@ -128,6 +128,12 @@ export interface TruthPoint {
   t: number
   altitudeCm: number
   yawDeg: number
+  xCm?: number
+  yCm?: number
+  headingDeg?: number
+  flying?: boolean
+  pitchDeg?: number
+  rollDeg?: number
 }
 
 /** Annotations for the flight-recorder chart. */
@@ -580,7 +586,11 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         ...run,
         truth: appendCapped(
           run.truth,
-          { t: event.t, altitudeCm: event.altitudeCm, yawDeg: event.yawDeg },
+          {
+            t: event.t, altitudeCm: event.altitudeCm, yawDeg: event.yawDeg,
+            xCm: event.xCm, yCm: event.yCm, headingDeg: event.headingDeg, flying: event.flying,
+            pitchDeg: event.pitchDeg, rollDeg: event.rollDeg,
+          },
           MAX_SERIES_POINTS,
         ),
       }))

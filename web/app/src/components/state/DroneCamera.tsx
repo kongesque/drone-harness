@@ -6,14 +6,14 @@ import { useMissionStore } from '@/store/mission'
 const SimulationView = lazy(() => import('./SimulationView'))
 
 /** The quiet surface the box shows when there is nothing to draw: a disc and one line of status. */
-function Placeholder({ text }: { text: string }) {
+function Placeholder({ text, quiet = false }: { text: string; quiet?: boolean }) {
   return (
     <div className="grid size-full place-items-center">
       <div className="flex flex-col items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
           <Drone className="size-6" />
         </span>
-        <p role="status" className="text-sm text-shimmer">
+        <p role="status" className={quiet ? 'sr-only' : 'text-sm text-shimmer'}>
           {text}
         </p>
       </div>
@@ -40,10 +40,12 @@ export function DroneCamera() {
     <section aria-label="Drone in 3D">
       <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
         {webglFailed ? (
-          <Placeholder text="3D view unavailable in this browser" />
+          <div className="size-full" onDoubleClick={mode === 'sim' ? () => setWebglFailed(false) : undefined}>
+            <Placeholder text={mode === 'sim' ? '3D view unavailable in this browser. Double-click to retry.' : '3D view unavailable in this browser'} quiet={mode === 'sim'} />
+          </div>
         ) : (
-          <Suspense fallback={<Placeholder text="Loading the 3D view…" />}>
-            <SimulationView onUnavailable={onUnavailable} />
+          <Suspense fallback={<Placeholder text="Loading the 3D view…" quiet={mode === 'sim'} />}>
+            <SimulationView key={mode} onUnavailable={onUnavailable} simulator={mode === 'sim'} />
           </Suspense>
         )}
       </div>

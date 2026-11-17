@@ -2,9 +2,9 @@
 
 `SimTello` speaks the same Tello SDK 3.0 text commands as the real drone and
 exposes the subset of the djitellopy `Tello` API that `TelloDriver` uses, so the
-whole flight stack runs unchanged without hardware. Commands block for roughly
-the time the real aircraft needs (scaled by `time_scale`), and state getters
-interpolate smoothly while a command is running so the 3D view animates.
+whole flight stack runs unchanged without hardware. Commands use bounded speed
+and acceleration, with startup and settling time (scaled by `time_scale`).
+These are conservative timing estimates, not a calibrated physical model.
 
 It is a kinematic stand-in, not a physics model: no wind, drift, or collisions.
 """
@@ -15,6 +15,8 @@ import math
 import random
 import threading
 import time
+
+from drone_harness.drone.motion import MotionProfile
 
 
 class SimTelloError(Exception):
@@ -34,7 +36,8 @@ class _Segment:
     start: _Pose
     end: _Pose
     t0: float
-    duration: float
+    profile: MotionProfile
+    flip: str | None = None
 
 
 def _wrap(deg: float) -> int:
@@ -46,8 +49,15 @@ class SimTello:
 
     TAKEOFF_HEIGHT_CM = 80
     AUTO_LAND_S = 15.0
-    ROTATE_DEG_S = 90.0
-    VERTICAL_CM_S = 60.0
+    # SDK speed limits are documented. Acceleration, axis caps, and delays are
+    # conservative assumptions; see docs/simulator.md for calibration limits.
+    ROTATE_DEG_S = 60.0
+    YAW_ACCEL_DEG_S2 = 120.0
+    HORIZONTAL_ACCEL_CM_S2 = 60.0
+    CLIMB_CM_S = 40.0
+    DESCEND_CM_S = 30.0
+    VERTICAL_ACCEL_CM_S2 = 60.0
+    DRAG_PER_S = 0.4
 
     def __init__(self, *, time_scale: float = 1.0, noise: bool = True, seed: int | None = None,
                  battery: float = 100.0, expansion: bool = True):
@@ -101,9 +111,10 @@ class SimTello:
         self.send_command_without_return("emergency")
 
     def get_current_state(self) -> dict:
-        pose = self._current()
+        pose, velocity, attitude = self._kinematics()
         with self._lock:
-            return {"pitch": 0, "roll": 0, "yaw": _wrap(pose.yaw), "vgx": 0, "vgy": 0, "vgz": 0,
+            return {"pitch": _wrap(attitude[0]), "roll": _wrap(attitude[1]), "yaw": _wrap(pose.yaw),
+                    "vgx": round(velocity[0]), "vgy": round(velocity[1]), "vgz": round(velocity[2]),
                     "templ": 60, "temph": 63, "tof": max(10, int(pose.z)) if self._flying else 10,
                     "h": int(round(pose.z)), "bat": int(self._battery), "baro": 0.0,
                     "time": int(self._flight_s),
@@ -117,10 +128,10 @@ class SimTello:
         return self.get_current_state()["yaw"]
 
     def get_pitch(self) -> int:
-        return 0
+        return self.get_current_state()["pitch"]
 
     def get_roll(self) -> int:
-        return 0
+        return self.get_current_state()["roll"]
 
     def get_battery(self) -> int:
         return self.get_current_state()["bat"]
@@ -148,9 +159,10 @@ class SimTello:
 
     def truth(self) -> dict:
         """Actual simulated pose in metres/degrees, independent of the driver's estimate."""
-        pose = self._current()
+        pose, velocity, attitude = self._kinematics()
         return {"x": pose.x / 100, "y": pose.y / 100, "z": pose.z / 100, "yaw": pose.yaw,
-                "flying": self._flying}
+                "vx": velocity[0] / 100, "vy": velocity[1] / 100, "vz": velocity[2] / 100,
+                "pitch": attitude[0], "roll": attitude[1], "flying": self._flying}
 
     # ---- internals -----------------------------------------------------------
     def _tick(self):
@@ -168,25 +180,58 @@ class SimTello:
                     self._land_now()
 
     def _current(self) -> _Pose:
+        return self._kinematics()[0]
+
+    def _kinematics(self) -> tuple[_Pose, tuple[float, float, float], tuple[float, float]]:
+        """Pose, world velocity (cm/s), and body pitch/roll (degrees) at one instant."""
         self._tick()
         with self._lock:
             seg = self._segment
             if seg is None:
-                return _Pose(**vars(self._pose))
-            span = seg.duration * self.time_scale
-            f = 1.0 if span <= 0 else min(1.0, (time.monotonic() - seg.t0) / span)
-            f = f * f * (3 - 2 * f)  # smooth start and stop
-            lerp = lambda a, b: a + (b - a) * f
-            return _Pose(lerp(seg.start.x, seg.end.x), lerp(seg.start.y, seg.end.y),
-                         lerp(seg.start.z, seg.end.z), lerp(seg.start.yaw, seg.end.yaw))
+                return _Pose(**vars(self._pose)), (0.0, 0.0, 0.0), (0.0, 0.0)
+            elapsed = (time.monotonic() - seg.t0) / self.time_scale if self.time_scale else seg.profile.duration
+            sample = seg.profile.sample(elapsed)
+            distance = seg.profile.distance
+            fraction = sample.position / distance if distance else 1.0
+            delta = (seg.end.x - seg.start.x, seg.end.y - seg.start.y, seg.end.z - seg.start.z)
+            pose = _Pose(seg.start.x + delta[0] * fraction, seg.start.y + delta[1] * fraction,
+                         seg.start.z + delta[2] * fraction,
+                         seg.start.yaw + (seg.end.yaw - seg.start.yaw) * fraction)
+            direction = tuple(axis / distance for axis in delta) if distance else (0.0, 0.0, 0.0)
+            velocity = tuple(axis * sample.velocity for axis in direction)
+            acceleration = tuple(axis * sample.acceleration for axis in direction)
+            heading = math.radians(pose.yaw)
+            forward_a = acceleration[0] * math.cos(heading) + acceleration[1] * math.sin(heading)
+            right_a = -acceleration[0] * math.sin(heading) + acceleration[1] * math.cos(heading)
+            forward_v = velocity[0] * math.cos(heading) + velocity[1] * math.sin(heading)
+            right_v = -velocity[0] * math.sin(heading) + velocity[1] * math.cos(heading)
+            # Approximate thrust tilt to accelerate, brake, and counter linear drag.
+            pitch = -math.degrees(math.atan2(forward_a + self.DRAG_PER_S * forward_v, 981.0))
+            roll = math.degrees(math.atan2(right_a + self.DRAG_PER_S * right_v, 981.0))
+            if seg.flip:
+                angle = fraction * 360
+                pitch = -angle if seg.flip == "f" else angle if seg.flip == "b" else 0.0
+                roll = -angle if seg.flip == "l" else angle if seg.flip == "r" else 0.0
+            return pose, velocity, (pitch, roll)
 
-    def _move_to(self, end: _Pose, duration: float) -> bool:
+    def _translation(self, end: _Pose, speed: float, *, startup_s: float = 0.15, settle_s: float = 0.35):
+        delta = (end.x - self._pose.x, end.y - self._pose.y, end.z - self._pose.z)
+        distance = math.sqrt(sum(axis * axis for axis in delta))
+        vertical_fraction = abs(delta[2]) / distance if distance else 0.0
+        vertical_cap = self.CLIMB_CM_S if delta[2] >= 0 else self.DESCEND_CM_S
+        # Diagonal `go` commands respect both total speed and the vertical cap.
+        if vertical_fraction:
+            speed = min(speed, vertical_cap / vertical_fraction)
+        acceleration = self.VERTICAL_ACCEL_CM_S2 if vertical_fraction else self.HORIZONTAL_ACCEL_CM_S2
+        return self._move_to(end, MotionProfile(distance, speed, acceleration, startup_s, settle_s))
+
+    def _move_to(self, end: _Pose, profile: MotionProfile, *, flip: str | None = None) -> bool:
         """Fly to `end`; returns False if `stop` or `emergency` interrupted the move."""
         with self._lock:
             self._interrupt.clear()
-            segment = self._segment = _Segment(_Pose(**vars(self._pose)), end, time.monotonic(), duration)
+            segment = self._segment = _Segment(_Pose(**vars(self._pose)), end, time.monotonic(), profile, flip)
         if self.time_scale:
-            self._interrupt.wait(duration * self.time_scale)
+            self._interrupt.wait(profile.duration * self.time_scale)
         with self._lock:
             completed = self._segment is segment
             if completed:
@@ -261,13 +306,14 @@ class SimTello:
             with self._lock:
                 self._flying = self.is_flying = True
                 end = _Pose(self._pose.x, self._pose.y, self.TAKEOFF_HEIGHT_CM + self._jitter(5), self._pose.yaw)
-            return "ok" if self._move_to(end, 3.0) else "error Motion stopped"
+            return "ok" if self._translation(end, self.CLIMB_CM_S, startup_s=0.6, settle_s=0.4) else "error Motion stopped"
         if not self._flying:
             return "error Motor stop"
         if name == "land":
             with self._lock:
                 end = _Pose(self._pose.x, self._pose.y, 0.0, self._pose.yaw)
-            self._move_to(end, max(1.5, self._pose.z / self.VERTICAL_CM_S))
+            if not self._translation(end, self.DESCEND_CM_S, settle_s=0.4):
+                return "error Motion stopped"
             with self._lock:
                 self._land_now()
             return "ok"
@@ -286,8 +332,7 @@ class SimTello:
                 end = _Pose(p.x + forward * math.cos(heading) - right * math.sin(heading) + self._jitter(3),
                             p.y + forward * math.sin(heading) + right * math.cos(heading) + self._jitter(3),
                             p.z + up + self._jitter(2), p.yaw)
-            speed = self.VERTICAL_CM_S if up else self._speed
-            return "ok" if self._move_to(end, 0.6 + distance / speed) else "error Motion stopped"
+            return "ok" if self._translation(end, self._speed) else "error Motion stopped"
         if name in ("cw", "ccw"):
             degrees = self._number(words, 1)
             if degrees is None or not 1 <= degrees <= 360:
@@ -296,7 +341,8 @@ class SimTello:
             with self._lock:
                 p = self._pose
                 end = _Pose(p.x, p.y, p.z, p.yaw + sign * degrees + self._jitter(1))
-            return "ok" if self._move_to(end, 0.4 + degrees / self.ROTATE_DEG_S) else "error Motion stopped"
+            profile = MotionProfile(abs(end.yaw - p.yaw), self.ROTATE_DEG_S, self.YAW_ACCEL_DEG_S2)
+            return "ok" if self._move_to(end, profile) else "error Motion stopped"
         if name == "go":
             values = [self._number(words, i) for i in range(1, 5)]
             if None in values:
@@ -313,7 +359,7 @@ class SimTello:
                     return "error Out of range"
                 end = _Pose(p.x + x * math.cos(heading) - right * math.sin(heading),
                             p.y + x * math.sin(heading) + right * math.cos(heading), p.z + z, p.yaw)
-            return "ok" if self._move_to(end, 0.6 + math.dist((0, 0, 0), (x, y, z)) / speed) else "error Motion stopped"
+            return "ok" if self._translation(end, speed) else "error Motion stopped"
         if name == "flip":
             if words[1:2] not in (["f"], ["b"], ["l"], ["r"]):
                 return "error Invalid parameters"
@@ -321,7 +367,7 @@ class SimTello:
                 return "error Low battery"
             with self._lock:
                 end = _Pose(**vars(self._pose))
-            return "ok" if self._move_to(end, 1.5) else "error Motion stopped"
+            return "ok" if self._move_to(end, MotionProfile(360, 360, 1440), flip=words[1]) else "error Motion stopped"
         return "unknown command: " + command
 
     @staticmethod

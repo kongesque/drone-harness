@@ -348,6 +348,14 @@ export interface TruthSampleEvent extends Base {
   runId: RunId
   altitudeCm: number
   yawDeg: number
+  /** Actual position in the simulator's fixed world frame: X forward, Y right, in cm. */
+  xCm?: number
+  yCm?: number
+  /** Clockwise heading in the fixed world frame, independent of each takeoff's yaw reference. */
+  headingDeg?: number
+  flying?: boolean
+  pitchDeg?: number
+  rollDeg?: number
 }
 
 export interface VerifyStartedEvent extends Base {

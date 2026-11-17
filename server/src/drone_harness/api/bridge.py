@@ -556,7 +556,10 @@ class ContractBridge:
         if truth is not None:
             ref = self.drone.yaw_reference or 0.0
             self._emit("truth.sample", runId=run.id, altitudeCm=round(truth["z"] * 100),
-                       yawDeg=round(_wrap(truth["yaw"] - ref), 1))
+                       yawDeg=round(_wrap(truth["yaw"] - ref), 1),
+                       xCm=round(truth["x"] * 100, 1), yCm=round(truth["y"] * 100, 1),
+                       headingDeg=round(truth["yaw"], 1), flying=truth["flying"],
+                       pitchDeg=round(truth.get("pitch", 0.0), 2), rollDeg=round(truth.get("roll", 0.0), 2))
 
     def _sample_loop(self):
         while not self._stop.wait(SAMPLE_PERIOD_S):

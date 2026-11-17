@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -6,19 +6,23 @@ import telloModelUrl from '@tello-model/tello.glb?url'
 import type { TelemetryPoint } from '@/events'
 import { PAD_POSE, scenePose, trailPoints, type ScenePose } from '@/lib/simPose'
 import { useMissionStore } from '@/store/mission'
+import { simulationAt, simulationTrack, simulationTrail, snapSimulation, type SimulationSample } from '@/lib/simulator'
+import { createStandIn, disposeScene } from '@/lib/simulationScene'
+import { useLiveStore } from '@/store/live'
+import { usePlayerStore } from '@/store/player'
 
 /**
- * The simulated TT in 3D, in the drone camera's 4:3 box: ground, grid, takeoff pad, heading labels, the
+ * The simulated TT in 3D, in the drone camera's 4:3 box: ground, grid, takeoff pad, the
  * Tello model with counter-rotating rotors, the flown trail, and a tether down to the ground.
  *
  * It follows the latest run's telemetry through a store subscription, so samples never re-render
- * React; the animation loop eases the drone toward each new pose. Horizontal position is the
- * server's dead-reckoned estimate (the TT has no GPS). Colors come from the theme tokens and stay
+ * React; SIM interpolates on the event clock rather than easing toward each update. It uses world poses
+ * when available; older recordings and REAL use position estimates. Colors use theme tokens and stay
  * neutral, since color means state elsewhere in the UI. Drag to orbit; double-click resets the view.
  * There is no wheel zoom, so scrolling the panel over the view still scrolls the panel.
  */
 
-type Status = 'loading' | 'ready' | 'model-error'
+type Status = 'loading' | 'ready' | 'model-error' | 'context-lost'
 
 /** The real TT is about 0.1 m across; it is drawn 0.36 m wide so it stays visible. */
 const MODEL_FOOTPRINT_M = 0.36
@@ -84,14 +88,30 @@ function latestTelemetry(): { runId: string | undefined; points: readonly Teleme
   return { runId, points: runId ? (mission.runs[runId]?.telemetry ?? []) : [] }
 }
 
-export default function SimulationView({ onUnavailable }: { onUnavailable: () => void }) {
+export default function SimulationView({ onUnavailable, simulator = false }: { onUnavailable: () => void; simulator?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
+  const [revision, setRevision] = useState(0)
+
+  const restart = useCallback(() => {
+    setStatus('loading')
+    setRevision((value) => value + 1)
+  }, [])
 
   useEffect(() => {
     const container = host.current
     if (!container) return
     let disposed = false
+    const dispose = simulator ? disposeScene : disposeTree
+    const abortModel = new AbortController()
+    let lost = false
+    let modelFailed = false
+    const contextLost = (event: Event) => {
+      event.preventDefault()
+      lost = true
+      setStatus('context-lost')
+    }
+    const contextRestored = restart
 
     let renderer: THREE.WebGLRenderer
     try {
@@ -107,6 +127,10 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     renderer.toneMappingExposure = 1.2
     renderer.domElement.className = 'block size-full cursor-grab active:cursor-grabbing'
     container.append(renderer.domElement)
+    if (simulator) {
+      renderer.domElement.addEventListener('webglcontextlost', contextLost)
+      renderer.domElement.addEventListener('webglcontextrestored', contextRestored)
+    }
 
     const scene = new THREE.Scene()
     scene.fog = new THREE.Fog(0x000000, 10, 30)
@@ -121,6 +145,19 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     controls.maxPolarAngle = Math.PI / 2 - 0.02
     controls.update()
     const resetView = () => {
+      if (simulator) {
+        if (lost || modelFailed) {
+          restart()
+          return
+        }
+        controls.enableDamping = false
+        controls.update()
+        controls.enableDamping = true
+        camera.position.copy(CAMERA_HOME).add(drone.position)
+        controls.target.copy(drone.position)
+        controls.update()
+        return
+      }
       const offset = new THREE.Vector3(drone.position.x, 0, drone.position.z)
       camera.position.copy(CAMERA_HOME).add(offset)
       controls.target.copy(TARGET_HOME).add(offset)
@@ -158,14 +195,14 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     scene.add(ring)
 
     // ---- heading labels: forward is the takeoff heading (-Z)
-    const labels = (
+    const labels = (simulator ? [] : (
       [
         ['FWD', 0, -2.5, true],
         ['RIGHT', 2.5, 0, false],
         ['BACK', 0, 2.5, false],
         ['LEFT', -2.5, 0, false],
       ] as const
-    ).map(([text, x, z, strong]) => {
+    )).map(([text, x, z, strong]) => {
       const canvas = document.createElement('canvas')
       canvas.width = 128
       canvas.height = 64
@@ -190,6 +227,7 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     const tetherMaterial = new THREE.LineDashedMaterial({ dashSize: 0.1, gapSize: 0.1, transparent: true, opacity: 0.45 })
     const tether = new THREE.Line(tetherGeometry, tetherMaterial)
     scene.add(tether)
+    if (simulator) tether.frustumCulled = false
 
     // ---- theme
     const applyPalette = () => {
@@ -228,12 +266,26 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     const rotors: THREE.Group[] = []
     let rotorSpeed = 0
     let loadedModel: THREE.Object3D | null = null
-    new GLTFLoader().load(
-      telloModelUrl,
-      (gltf) => {
+    const standIn = simulator ? createStandIn() : null
+    if (standIn) drone.add(standIn)
+    // A failed or slow asset must never leave the simulator with an invisible aircraft.
+    const modelTimeout = simulator ? window.setTimeout(() => {
+      abortModel.abort()
+      modelFailed = true
+      if (!disposed && !lost) setStatus('model-error')
+    }, 15_000) : undefined
+    const loader = new GLTFLoader()
+    const modelRequest = simulator
+      ? fetch(telloModelUrl, { signal: abortModel.signal }).then(async (response) => {
+          if (!response.ok) throw new Error(`Model: HTTP ${response.status}`)
+          return loader.parseAsync(await response.arrayBuffer(), '')
+        })
+      : loader.loadAsync(telloModelUrl)
+    void modelRequest.then((gltf) => {
         const visual = gltf.scene
-        if (disposed) {
-          disposeTree(visual)
+        window.clearTimeout(modelTimeout)
+        if (disposed || abortModel.signal.aborted) {
+          dispose(visual)
           return
         }
         visual.updateMatrixWorld(true)
@@ -265,14 +317,14 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
           rotors.push(pivot)
         }
         drone.add(visual)
+        if (standIn) standIn.visible = false
         loadedModel = visual
-        setStatus('ready')
-      },
-      undefined,
-      () => {
-        if (!disposed) setStatus('model-error')
-      },
-    )
+        if (!lost) setStatus('ready')
+      }).catch(() => {
+        window.clearTimeout(modelTimeout)
+        modelFailed = true
+        if (!disposed && !lost) setStatus('model-error')
+      })
 
     // ---- telemetry
     const targetPosition = new THREE.Vector3(0, BODY_LIFT_M, 0)
@@ -286,9 +338,11 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     const applyPose = (pose: ScenePose) => {
       targetPosition.set(pose.x, pose.y + BODY_LIFT_M, pose.z)
       targetRotation.setFromEuler(euler.set(pose.pitch, pose.yaw, pose.roll, 'YXZ'))
-      tetherGeometry.setFromPoints([new THREE.Vector3(pose.x, 0.01, pose.z), targetPosition.clone()])
-      tether.computeLineDistances()
-      tether.visible = pose.y > 0.05
+      if (!simulator) {
+        tetherGeometry.setFromPoints([new THREE.Vector3(pose.x, 0.01, pose.z), targetPosition.clone()])
+        tether.computeLineDistances()
+        tether.visible = pose.y > 0.05
+      }
       if (!snapped) {
         drone.position.copy(targetPosition)
         drone.quaternion.copy(targetRotation)
@@ -296,16 +350,68 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       }
     }
 
+    let lastSession = useMissionStore.getState().mission.session
+    let lastTruth: unknown
+    let lastSampleT: number | undefined
+    let lastSource: string | undefined
+    let displaySamples: readonly SimulationSample[] = []
+    let displayTime: number | undefined
+    let sampleReceivedAt = performance.now()
+    let runActive = false
+    let wasWaiting = false
     const sync = () => {
+      const { mission } = useMissionStore.getState()
       const { runId, points } = latestTelemetry()
-      if (points === lastPoints && runId === lastRun) return
-      if (runId !== lastRun) snapped = false
+      const run = runId ? mission.runs[runId] : undefined
+      const truth = run?.truth
+      if (points === lastPoints && runId === lastRun && (!simulator || (truth === lastTruth && mission.session === lastSession))) return
+      const sessionChanged = mission.session !== lastSession
+      const runChanged = runId !== lastRun
+      if (runChanged) {
+        snapped = false
+        sampleReceivedAt = performance.now()
+      }
+      lastSession = mission.session
       lastRun = runId
       lastPoints = points
+      lastTruth = truth
       const latest = points.at(-1)
-      flying = !!latest && latest.flightState !== 'landed'
-      applyPose(latest ? scenePose(latest) : PAD_POSE)
-      const path = trailPoints(points).slice(-MAX_TRAIL)
+      let path: [number, number, number][]
+      if (simulator) {
+        const track = simulationTrack(points, truth ?? [])
+        const sample = track.samples.at(-1)
+        displaySamples = track.samples
+        const changed = sessionChanged || runChanged || track.source !== lastSource || snapSimulation(lastSampleT, sample?.t)
+        // A new follow-up run may arrive before its first sample. Keep the last known pose.
+        if (sample) {
+          if (changed) {
+            snapped = false
+            displayTime = sample.t
+          }
+          flying = sample.flying
+          applyPose(sample.pose)
+          if (changed) {
+            const jump = drone.position.clone().sub(controls.target)
+            controls.target.add(jump)
+            camera.position.add(jump)
+            controls.update()
+          }
+          if (sample.t !== lastSampleT || changed) sampleReceivedAt = performance.now()
+        } else if (sessionChanged || !runId) {
+          flying = false
+          snapped = false
+          applyPose(PAD_POSE)
+          displayTime = undefined
+        }
+        lastSampleT = sample?.t
+        lastSource = track.source
+        runActive = !!run && !run.finished
+        path = simulationTrail(track.samples, MAX_TRAIL)
+      } else {
+        flying = !!latest && latest.flightState !== 'landed'
+        applyPose(latest ? scenePose(latest) : PAD_POSE)
+        path = trailPoints(points).slice(-MAX_TRAIL)
+      }
       const positions = trailGeometry.getAttribute('position') as THREE.BufferAttribute
       path.forEach(([x, y, z], index) => positions.setXYZ(index, x, y + 0.02, z))
       positions.needsUpdate = true
@@ -315,7 +421,11 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     const unsubscribe = useMissionStore.subscribe(sync)
 
     // ---- size and loop
+    if (simulator) tetherGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3))
     let visible = false
+    let intersecting = true
+    const intersection = simulator ? new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting }) : null
+    intersection?.observe(container)
     const resize = new ResizeObserver(() => {
       const width = container.clientWidth
       const height = container.clientHeight
@@ -330,18 +440,51 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     let lastTime = performance.now()
     const shift = new THREE.Vector3()
     renderer.setAnimationLoop((time) => {
-      const dt = Math.min((time - lastTime) / 1000, 0.1)
+      const dt = Math.max(0, Math.min((time - lastTime) / 1000, 0.1))
       lastTime = time
-      if (!visible) return
-      rotorSpeed += ((flying ? ROTOR_SPEED : 0) - rotorSpeed) * (1 - Math.exp(-7 * dt))
+      if (!visible || (simulator && (!intersecting || document.hidden || renderer.getContext().isContextLost()))) {
+        displayTime = undefined
+        return
+      }
+      if (simulator) {
+        const latest = displaySamples.at(-1)
+        if (latest) {
+          const live = useLiveStore.getState().active
+          const player = usePlayerStore.getState()
+          const paused = !live && player.status !== 'playing'
+          // Advance the display clock at 1x live time (or the chosen replay speed).
+          // Chasing each 5 Hz sample with easing instead creates visible speed bursts.
+          displayTime = paused ? latest.t : Math.min(latest.t, (displayTime ?? latest.t) + dt * 1000 * (live ? 1 : player.speed))
+          const displayed = simulationAt(displaySamples, displayTime)!
+          flying = displayed.flying
+          targetPosition.set(displayed.pose.x, displayed.pose.y + BODY_LIFT_M, displayed.pose.z)
+          targetRotation.setFromEuler(euler.set(displayed.pose.pitch, displayed.pose.yaw, displayed.pose.roll, 'YXZ'))
+        }
+        const stale = useLiveStore.getState().active && (runActive || flying) && performance.now() - sampleReceivedAt > 2000
+        wasWaiting = stale
+      }
+      rotorSpeed += ((flying && (!simulator || !wasWaiting) ? ROTOR_SPEED : 0) - rotorSpeed) * (1 - Math.exp(-7 * dt))
       if (rotorSpeed < 0.01) rotorSpeed = 0
       rotors.forEach((pivot, index) => {
         pivot.rotation.z = (pivot.rotation.z + (index % 2 ? -1 : 1) * rotorSpeed * dt) % (Math.PI * 2)
       })
-      drone.position.lerp(targetPosition, 1 - Math.exp(-10 * dt))
-      drone.quaternion.slerp(targetRotation, 1 - Math.exp(-10 * dt))
+      if (simulator) {
+        drone.position.copy(targetPosition)
+        drone.quaternion.copy(targetRotation)
+      } else {
+        drone.position.lerp(targetPosition, 1 - Math.exp(-10 * dt))
+        drone.quaternion.slerp(targetRotation, 1 - Math.exp(-10 * dt))
+      }
       // Follow the drone sideways, keeping the angle you orbited to.
-      shift.set(drone.position.x - controls.target.x, 0, drone.position.z - controls.target.z)
+      shift.set(drone.position.x - controls.target.x, simulator ? drone.position.y - controls.target.y : 0, drone.position.z - controls.target.z)
+      if (simulator) {
+        const tetherPositions = tetherGeometry.getAttribute('position') as THREE.BufferAttribute
+        tetherPositions.setXYZ(0, drone.position.x, 0.01, drone.position.z)
+        tetherPositions.setXYZ(1, drone.position.x, drone.position.y, drone.position.z)
+        tetherPositions.needsUpdate = true
+        tether.computeLineDistances()
+        tether.visible = drone.position.y > BODY_LIFT_M + 0.05
+      }
       shift.multiplyScalar(1 - Math.exp(-3 * dt))
       controls.target.add(shift)
       camera.position.add(shift)
@@ -351,19 +494,25 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
 
     return () => {
       disposed = true
+      abortModel.abort()
+      window.clearTimeout(modelTimeout)
       renderer.setAnimationLoop(null)
       unsubscribe()
       resize.disconnect()
+      intersection?.disconnect()
       themeWatcher.disconnect()
       renderer.domElement.removeEventListener('dblclick', resetView)
+      renderer.domElement.removeEventListener('webglcontextlost', contextLost)
+      renderer.domElement.removeEventListener('webglcontextrestored', contextRestored)
       controls.dispose()
       if (loadedModel) drone.remove(loadedModel)
-      disposeTree(scene)
-      if (loadedModel) disposeTree(loadedModel)
+      dispose(scene)
+      if (loadedModel) dispose(loadedModel)
       renderer.dispose()
+      if (simulator && !renderer.getContext().isContextLost()) renderer.forceContextLoss()
       renderer.domElement.remove()
     }
-  }, [onUnavailable])
+  }, [onUnavailable, simulator, revision, restart])
 
   return (
     <div className="relative size-full">
@@ -374,11 +523,8 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
         aria-label="3D view of the simulated drone. Drag to orbit; double-click to reset the view."
       />
       {status !== 'ready' && (
-        <p
-          role="status"
-          className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-muted-foreground"
-        >
-          {status === 'loading' ? <span className="text-shimmer">Loading the Tello model…</span> : 'The Tello model could not load.'}
+        <p role="status" className={simulator ? 'sr-only' : 'pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-muted-foreground'}>
+          {status === 'loading' ? 'Loading the Tello model…' : status === 'context-lost' ? '3D view interrupted. Double-click to retry.' : simulator ? 'Using a simple drone. Double-click to retry the model.' : 'The Tello model could not load.'}
         </p>
       )}
     </div>

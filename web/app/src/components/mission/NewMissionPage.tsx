@@ -122,7 +122,7 @@ export function NewMissionPage() {
 
   return (
     <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] sm:px-6">
-      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 pt-10 pb-24 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 pt-10 pb-24">
         {ready ? <Start /> : <PreflightChecklist />}
       </div>
     </div>

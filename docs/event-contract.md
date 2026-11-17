@@ -30,11 +30,21 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `command.sent`, `command.result` | The raw drone command and its outcome |
 | Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
 | Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch |
-| Run | `truth.sample` | Simulator ground truth. Never sent in REAL mode |
+| Run | `truth.sample` | Simulator ground truth: altitude and relative yaw; optionally `xCm`, `yCm`, `headingDeg`, `flying`, `pitchDeg`, and `rollDeg` for the 3D view. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
 | Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent) and a summary |
 | Run | `correction.chosen` | The decision record: source (`rule` or `llm`), kind (resend, residual, replan, skip step, land and report, abort), rationale |
 | Run | `run.finished` | System-reported outcome, the report text, ground-truth judgment (sim only), and run statistics |
+
+The simulator's optional `truth.sample` position uses its fixed world frame: `xCm`
+is forward along the initial heading, `yCm` is right, and `headingDeg` is clockwise
+from that initial heading. Unlike telemetry, these do not reset on another takeoff.
+`yawDeg` remains relative to the latest takeoff for comparison with telemetry.
+Optional `pitchDeg` and `rollDeg` describe simulated body attitude, including
+acceleration, braking, and flips. Missing attitude fields mean level flight.
+The SIM 3D view uses complete world poses when available; older recordings fall
+back to telemetry. No fields are added to
+REAL telemetry, and no truth events are emitted for the real drone.
 
 ## UI to server requests
 

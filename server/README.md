@@ -191,7 +191,8 @@ What the bridge adds:
   and the drone state when each step starts. The strategy is `rule_based` with a retry cap
   of 1: the executor's one residual correction is reported as `correction.chosen`.
 - `telemetry.sample` at 5 Hz while a run is active or the drone flies, and, in the
-  simulator only, `truth.sample` and a ground-truth verdict on each run: did the drone end
+  simulator only, `truth.sample` (including world position, heading, and flight state for
+  the 3D view) and a ground-truth verdict on each run: did the drone end
   where the plan says (within 0.3 m, 0.2 m in height, 10° in heading)?
 
 How requests map: `run.start` submits the instruction (or a preset named by
@@ -254,7 +255,9 @@ and need no drone.
 ## Limits
 
 - Verified in the simulator only. It has not yet flown a physical TT.
-- The simulator is kinematic: no drift, wind, obstacles, or collisions.
+- The simulator uses speed- and acceleration-limited motion with estimated timing
+  and banking; it is not calibrated to hardware. See [simulator assumptions](../docs/simulator.md).
+  It does not model wind, obstacles, collisions, or full flight-controller dynamics.
 - Horizontal position is an estimate; mission pads and the front ToF sensor are
   not used for navigation.
 - Video, gestures, and other toolkit vision features are not included.

@@ -332,3 +332,19 @@ describe('reduce edge cases', () => {
     expect(next.links).toBe(base.links)
   })
 })
+
+
+it('retains simulator world poses and still accepts old truth samples', () => {
+  const fixture = loadFixture('partial-rotation.llm-replan')
+  const state = reduceAll(fixture)
+  const runId = state.runOrder[0]
+  const next = reduce(state, {
+    type: 'truth.sample', seq: state.lastSeq + 1, t: state.now + 1, runId,
+    altitudeCm: 120, yawDeg: 0, xCm: 125, yCm: -50, headingDeg: 90, flying: true, pitchDeg: -5, rollDeg: 3,
+  })
+  expect(next.runs[runId].truth.at(-1)).toMatchObject({ xCm: 125, yCm: -50, headingDeg: 90, flying: true, pitchDeg: -5, rollDeg: 3 })
+  const old = reduce(next, {
+    type: 'truth.sample', seq: next.lastSeq + 1, t: next.now + 1, runId, altitudeCm: 100, yawDeg: 0,
+  })
+  expect(old.runs[runId].truth.at(-1)?.xCm).toBeUndefined()
+})
