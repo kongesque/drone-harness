@@ -444,6 +444,8 @@ export type ClientMessage =
       scenarioId?: string
       faultId?: string
       model?: { id: string; effort?: string }
+      /** Where to fly: the simulator or the real drone. The backend decides whether it can. */
+      mode?: Mode
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
   | { type: 'user.message'; runId?: RunId; text: string }

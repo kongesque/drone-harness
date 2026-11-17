@@ -5,9 +5,11 @@ import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
 import { isPreflightReady } from '@/events'
+import { FLIGHT_MODE_HINT } from '@/lib/flightMode'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
+import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
@@ -87,13 +89,19 @@ function QuickFlights() {
 
 function Start() {
   const live = useLiveStore((state) => state.active)
+  const flightMode = useLayoutStore((state) => state.flightMode)
 
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
       <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
 
-      <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
+      <div className="space-y-2">
+        <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
+        <p className="text-center text-xs text-muted-foreground" aria-live="polite">
+          {FLIGHT_MODE_HINT[flightMode]}
+        </p>
+      </div>
 
       {live && <QuickFlights />}
 

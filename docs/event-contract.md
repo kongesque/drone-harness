@@ -42,7 +42,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, and model |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not running) |
 | `plan.approve` | Approve a plan that requires approval |
 | `user.message` | A steering message, optionally tied to a run |
 | `safety.stop` | `hold`, `land`, or `kill`. Must reach the drone without passing through the LLM or agent |

@@ -18,11 +18,14 @@ import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { useSafetyStore } from '@/store/safety'
+import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
 import { ModelPicker } from './StartControls'
 
 const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
+/** The start box is taller, with room for two lines before anything is typed. */
+const TALL_EMPTY_PX = 56
 const FRAME =
   'rounded-composer border-[0.5px] border-border-strong/60 bg-card shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)]'
 const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join(', ')
@@ -54,7 +57,10 @@ export function Composer({
   const [stackedState, setStacked] = useState(false)
   const modelId = useLayoutStore((state) => state.modelId)
   const setModelId = useLayoutStore((state) => state.setModelId)
+  const flightMode = useLayoutStore((state) => state.flightMode)
   const field = useRef<HTMLTextAreaElement>(null)
+  // The start box: the text on top, the controls in a row underneath. The in-run box is one line.
+  const tall = mode === 'start'
   const menuId = useId()
 
   const hasSession = useMissionStore((state) => state.mission.session !== null)
@@ -95,8 +101,9 @@ export function Composer({
     // An empty box is one line even when a long placeholder wraps on a narrow screen.
     // A placeholder that wraps on a narrow screen must not bring a scrollbar with it.
     element.style.overflowY = text === '' ? 'hidden' : ''
-    element.style.height = text === '' ? `${ONE_LINE_PX}px` : `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`
-  }, [text])
+    element.style.height =
+      text === '' ? `${tall ? TALL_EMPTY_PX : ONE_LINE_PX}px` : `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`
+  }, [text, tall])
 
   const stacked = stackedState && text !== ''
   const canSend = text.trim().length > 0
@@ -130,7 +137,7 @@ export function Composer({
     setSending(true)
     const result = await sendCommand(
       mode === 'start'
-        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', model: { id: modelId } }
+        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', model: { id: modelId }, mode: flightMode }
         : { type: 'user.message', text: value },
     )
     setSending(false)
@@ -205,8 +212,8 @@ export function Composer({
       onBlur={hold.bind.onBlur}
       className={cn(
         'scrollbar-quiet max-h-40 resize-none bg-transparent py-0 text-sm outline-none placeholder:text-muted-foreground',
-        'min-h-8 px-2 leading-8',
-        stacked ? 'col-span-4 row-start-1' : 'col-start-2 row-start-1',
+        tall ? 'min-h-14 px-2 py-1 leading-6' : 'min-h-8 px-2 leading-8',
+        !tall && (stacked ? 'col-span-4 row-start-1' : 'col-start-2 row-start-1'),
       )}
     />
   )
@@ -246,18 +253,31 @@ export function Composer({
           onHover={(index) => setActiveName(matches[index].command.name)}
         />
       )}
-      <div
-        className={cn(
-          FRAME,
-          'grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 p-2',
-          stacked && 'gap-y-1',
-        )}
-      >
-        {plus}
-        {textarea}
-        {model}
-        {send}
-      </div>
+      {tall ? (
+        <div className={cn(FRAME, 'flex flex-col gap-3 p-3')}>
+          {textarea}
+          <div className="flex items-center gap-2">
+            {plus}
+            <FlightModeSwitch />
+            <div className="min-w-0 flex-1" />
+            {model}
+            {send}
+          </div>
+        </div>
+      ) : (
+        <div
+          className={cn(
+            FRAME,
+            'grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 p-2',
+            stacked && 'gap-y-1',
+          )}
+        >
+          {plus}
+          {textarea}
+          {model}
+          {send}
+        </div>
+      )}
       {reason && (
         <p role="status" className="px-4 pt-2 text-xs text-text-secondary">
           {reason}

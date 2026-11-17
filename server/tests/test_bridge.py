@@ -90,6 +90,13 @@ def test_dsl_run_maps_to_contract_events(bridge):
     assert all(e["runId"] == run_id for e in events if e["type"] in RUN_EVENTS)
 
 
+def test_a_run_for_the_other_mode_is_declined(bridge):
+    accepted, reason = bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "mode": "real"})
+    assert not accepted and "simulator" in reason and not bridge.session.busy
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);ld;", "mode": "sim"}) == (True, None)
+    wait_for(bridge, finished)
+
+
 def test_preset_by_scenario_id(bridge):
     assert bridge.handle({"type": "run.start", "instruction": "Fly a square", "scenarioId": "square",
                           "strategy": "rule_based"}) == (True, None)

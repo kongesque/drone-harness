@@ -359,6 +359,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 
 "New mission" in the rail opens a start page and clears the open mission. It is one column with nothing extra:
 
+- The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the model picker, and send. One line under the box says what the chosen side means. A live server declines a run for the mode it is not running, with the reason under the box.
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
 - **Quick flights** underneath, only when the flight server is live: its presets (take off and land, forward and back, a square), which fly without an LLM key. Recorded runs are not listed here; they are under Recent in the sidebar.
 - The replay bar, the live session panel, and the safety controls are hidden or disabled until a run exists. The live panel opens by itself when a run starts, and closes again on "New mission".
