@@ -39,6 +39,10 @@ cp .env.example .env
 
 Then set `DEEPSEEK_API_KEY` in `.env` and restart.
 
+Planning uses DeepSeek's non-thinking mode by default (fast, one short answer).
+Set `DRONE_HARNESS_THINKING=1` in `.env` to let the model reason first; replies
+get a larger token budget but take several seconds longer.
+
 ## Flying the real drone
 
 1. Power on the TT, set the expansion module switch to direct connection, and

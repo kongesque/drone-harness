@@ -95,21 +95,43 @@ def _context(state: dict, history: list[dict]) -> str:
             f"Conversation history (oldest first):\n{json.dumps(history[-12:], indent=1)}")
 
 
+class LLMError(RuntimeError):
+    """The model returned no usable answer (for example, it ran out of tokens)."""
+
+
+def _env_flag(name: str) -> bool:
+    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 class Planner:
-    def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None):
+    def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None,
+                 thinking: bool | None = None):
         self.client = client
         self.model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
         self.envelope = envelope or Envelope()
+        # DeepSeek models think by default; reasoning tokens count against max_tokens and
+        # can use the whole budget before any answer is written. Off unless asked for.
+        self.thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
 
-    def _complete(self, purpose: str, messages: list[dict], **extra) -> tuple[str, LLMCall]:
+    def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
-        response = self.client.chat.completions.create(model=self.model, messages=messages,
-                                                       temperature=0, **extra)
+        if self.thinking:
+            max_tokens *= 8  # room for reasoning before the answer
+        else:
+            extra["extra_body"] = {"thinking": {"type": "disabled"}}
+        response = self.client.chat.completions.create(model=self.model, messages=messages, temperature=0,
+                                                       max_tokens=max_tokens, **extra)
         usage = getattr(response, "usage", None)
         call = LLMCall(purpose, getattr(response, "model", None) or self.model,
                        int((time.monotonic() - started) * 1000),
                        getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
-        return response.choices[0].message.content or "", call
+        choice = response.choices[0]
+        content = (choice.message.content or "").strip()
+        if not content:
+            reason = getattr(choice, "finish_reason", None)
+            raise LLMError(f"The {purpose} reply was empty" +
+                           (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
+        return content, call
 
     def plan(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
         user = f"{_context(state, history)}\n\nOperator request:\n{task}"

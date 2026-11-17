@@ -110,3 +110,19 @@ def _wait_prompt(session, kind, timeout=5):
             return prompt
         time.sleep(0.01)
     raise AssertionError(f"No {kind} prompt")
+
+
+def test_thinking_is_disabled_by_default():
+    llm = FakeLLM("tk(1);")
+    Planner(llm, model="m", thinking=False).plan("take off", {"flying": False}, [])
+    assert llm.requests[0]["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert llm.requests[0]["max_tokens"] == 400
+
+
+def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):
+    session = FlightSession(sim_drone, planner=Planner(FakeLLM(""), model="m", thinking=False))
+    session.submit("fly")
+    wait_idle(session)
+    run = session.snapshot()["run"]
+    assert run["result"] == "failed" and "reply was empty" in run["summary"]
+    session.close()
