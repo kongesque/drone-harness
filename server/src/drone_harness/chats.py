@@ -100,6 +100,17 @@ class ChatStore:
         with self._lock:
             return self._db.execute("UPDATE chats SET title = ? WHERE id = ?", (title, chat_id)).rowcount > 0
 
+    def retitle(self, chat_id: str, title: str, *, replacing: str) -> bool:
+        """Rename a chat only if it still has the name it was created with (`replacing`), so a
+        name someone chose in the meantime is never overwritten. Returns whether it changed."""
+        title = _clean_title(title)
+        old = _clean_title(replacing) or "Untitled mission"
+        if not title:
+            return False
+        with self._lock:
+            return self._db.execute("UPDATE chats SET title = ? WHERE id = ? AND title = ?",
+                                    (title, chat_id, old)).rowcount > 0
+
     def delete(self, chat_id: str) -> bool:
         with self._lock:
             return self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,)).rowcount > 0

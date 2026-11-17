@@ -147,9 +147,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class WebApp:
-    def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None):
+    def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
+                 name_missions: bool = False):
         self._session = None
         self.store = store              # saved missions; None keeps nothing
+        self.name_missions = name_missions  # the planner's LLM names each new saved mission
         self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
@@ -170,7 +172,9 @@ class WebApp:
         self._session = session
         # Baseline episodes are not missions anyone typed, so they are not saved as chats.
         saving = self.store if getattr(self, "benchmark", None) is None else None
-        self.bridge = ContractBridge(session, saving)
+        planner = session.planner
+        titler = planner.title if self.name_missions and saving is not None and planner is not None else None
+        self.bridge = ContractBridge(session, saving, titler=titler)
         if old is not None:
             old.close()
 

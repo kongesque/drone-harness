@@ -140,3 +140,60 @@ def test_chat_endpoints(sim_drone, tmp_path):
         assert get("/api/ui/chats/missing")[0] == 404
     finally:
         app.shutdown()
+
+
+def test_retitle_never_overwrites_a_chosen_name(store):
+    chat = store.create("Take off, fly a 1 metre square, then land.", "sim")
+    assert store.retitle(chat, "Square flight", replacing="Take off, fly a 1 metre square, then land.")
+    assert store.get(chat)["title"] == "Square flight"
+    store.rename(chat, "My square")
+    assert not store.retitle(chat, "Another name", replacing="Take off, fly a 1 metre square, then land.")
+    assert store.get(chat)["title"] == "My square"
+    assert not store.retitle(chat, "   ", replacing="My square")
+
+
+def wait_for(bridge, kind, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = [e for e in bridge.events_after(0) if e["type"] == kind]
+        if found:
+            return found
+        time.sleep(0.02)
+    return []
+
+
+def test_a_new_mission_is_named_in_the_background(sim_drone, store):
+    session = FlightSession(sim_drone)
+    asked = []
+    bridge = ContractBridge(session, store, titler=lambda request: asked.append(request) or "Short hop")
+    try:
+        fly(bridge, "/dsl tk(1);ld;", 1)
+        [titled] = wait_for(bridge, "chat.titled")
+        assert asked == ["/dsl tk(1);ld;"]
+        assert titled["chatId"] == bridge.chat_id and titled["title"] == "Short hop"
+        assert store.list()[0]["title"] == "Short hop"
+        # A live notice only: the saved mission's own log does not carry it.
+        assert all(e["type"] != "chat.titled" for e in store.get(bridge.chat_id)["events"])
+        # The next run in the same mission does not rename it again.
+        fly(bridge, "/dsl tk(1);ld;", 2)
+        assert asked == ["/dsl tk(1);ld;"]
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_naming_failure_keeps_the_request_as_the_name(sim_drone, store):
+    session = FlightSession(sim_drone)
+
+    def broken(request):
+        raise RuntimeError("no network")
+
+    bridge = ContractBridge(session, store, titler=broken)
+    try:
+        fly(bridge, "/dsl tk(1);ld;", 1)
+        time.sleep(0.2)
+        assert not wait_for(bridge, "chat.titled", timeout=0.2)
+        assert store.list()[0]["title"] == "/dsl tk(1);ld;"
+    finally:
+        session.close()
+        bridge.close()

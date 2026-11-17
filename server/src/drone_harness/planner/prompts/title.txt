@@ -1,0 +1,12 @@
+Name a drone mission for a list of saved missions, from the operator's first request.
+
+Reply with the name only: 2 to 5 words, sentence case, no quotes, no trailing punctuation.
+Describe what the drone does, not how (no units unless they are the point).
+
+Examples:
+Request: Take off, fly a 1 metre square, then land.
+Square flight
+Request: Take off, fly forward 2 metres, turn around, fly back, and land.
+Out and back
+Request: /dsl tk(1);mf(1);hv(1);ld;
+Short forward hop

@@ -210,6 +210,16 @@ export interface SystemNoticeEvent extends Base {
   runId?: RunId
 }
 
+/**
+ * The server named a saved mission (with the planner's LLM, from its first request), shortly
+ * after the mission started. A live notice for the mission list: it is not part of saved logs.
+ */
+export interface ChatTitledEvent extends Base {
+  type: 'chat.titled'
+  chatId: string
+  title: string
+}
+
 // ---- Run scope
 
 export interface RunStartedEvent extends Base {
@@ -417,6 +427,7 @@ export type UiEvent =
   | PreflightCheckEvent
   | SafetyStateEvent
   | SystemNoticeEvent
+  | ChatTitledEvent
   | RunStartedEvent
   | LlmCallStartedEvent
   | LlmCallFinishedEvent

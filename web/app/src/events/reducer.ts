@@ -408,6 +408,10 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         preflight: { ...advanced.preflight, [event.check]: { state: event.state, detail: event.detail } },
       }
 
+    // For the mission list (see the live store), not the mission itself.
+    case 'chat.titled':
+      return advanced
+
     case 'safety.state':
       return {
         ...advanced,

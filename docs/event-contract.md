@@ -20,6 +20,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor) |
 | Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
+| Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
 | Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
 | Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |

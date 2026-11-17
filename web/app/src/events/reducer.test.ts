@@ -348,3 +348,11 @@ it('retains simulator world poses and still accepts old truth samples', () => {
   })
   expect(old.runs[runId].truth.at(-1)?.xCm).toBeUndefined()
 })
+
+describe('chat.titled', () => {
+  it('only advances the sequence: the name is for the mission list, not the mission', () => {
+    const before = reduceAll(loadFixture('partial-rotation.llm-replan'))
+    const after = reduce(before, { type: 'chat.titled', seq: before.lastSeq + 1, t: before.now, chatId: 'c1', title: 'Square flight' })
+    expect(after).toEqual({ ...before, lastSeq: before.lastSeq + 1 })
+  })
+})

@@ -90,6 +90,17 @@ def parse_draft(raw: str) -> Draft:
     return Draft("plan", line)
 
 
+TITLE_LENGTH = 48
+
+
+def clean_title(raw: str) -> str:
+    """A model's mission name as one tidy line: no quotes, markdown, or trailing punctuation."""
+    line = next((part for part in raw.strip().splitlines() if part.strip()), "")
+    line = re.sub(r"^(?:title|name)\s*:\s*", "", line.strip(), flags=re.I)
+    line = " ".join(line.strip(" \t`*_\"'“”‘’").split()).rstrip(".!?:;,")
+    return line[:TITLE_LENGTH].rstrip()
+
+
 def _context(state: dict, history: list[dict]) -> str:
     return (f"Current state:\n{json.dumps(state, indent=1)}\n\n"
             f"Conversation history (oldest first):\n{json.dumps(history[-12:], indent=1)}")
@@ -142,6 +153,15 @@ class Planner:
         draft = parse_draft(raw)
         draft.call = call
         return draft
+
+    def title(self, request: str) -> str:
+        """A short name for a mission, from its first request (for the list of saved missions)."""
+        raw, _ = self._complete("title", [{"role": "system", "content": _prompt("title", self.envelope)},
+                                          {"role": "user", "content": f"Request: {request}"}], max_tokens=24)
+        name = clean_title(raw)
+        if not name:
+            raise LLMError("The title reply was empty")
+        return name
 
     def review(self, task: str, dsl: str, state: dict, history: list[dict]) -> Review:
         user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\nPlan to review:\n{dsl}"

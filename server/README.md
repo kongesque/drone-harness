@@ -206,7 +206,10 @@ Each mission (a chat: the runs since the UI's last New mission, `chat.new`) is s
 in a local SQLite database, `runtime/chats.sqlite3`, as it happens. Its contract
 events are renumbered from 1 and timed from the mission's start, so the UI can show a
 saved mission from its log; the planner's conversation history is saved with
-it. `chat.new` also clears that history, so a new mission starts fresh. `chat.rename`
+it. A new mission is listed under its first request until the planner's LLM names it (2 to 5
+words, in the background); the server then sends `chat.titled`. A name the user chose is
+never overwritten, and with no API key the request stays the name.
+`chat.new` also clears that history, so a new mission starts fresh. `chat.rename`
 and `chat.delete` rename and permanently delete one (not while it is flying).
 Baseline episodes are not saved. To start over, stop the server and delete the file.
 

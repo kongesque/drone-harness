@@ -4,6 +4,7 @@ import pytest
 
 from conftest import FakeLLM, ok_review
 from drone_harness.planner import Planner, parse_draft
+from drone_harness.planner.llm import clean_title
 from drone_harness.mission import FlightSession
 
 
@@ -145,3 +146,21 @@ def test_land_interrupts_a_long_move(sim_drone):
     assert run["result"] == "cancelled" and run["steps"][1]["status"] == "cancelled"
     assert not sim_drone.flying and "stop" in sim_drone.tello.log
     session.close()
+
+
+@pytest.mark.parametrize("raw, name", [
+    ("Square flight", "Square flight"),
+    ('"Square flight."', "Square flight"),
+    ("Title: **Out and back**\n", "Out and back"),
+    ("\n  Return   home  \nextra line", "Return home"),
+])
+def test_clean_title(raw, name):
+    assert clean_title(raw) == name
+
+
+def test_planner_names_a_mission():
+    llm = FakeLLM("“Square flight.”")
+    assert Planner(llm, model="m").title("Take off, fly a 1 metre square, then land.") == "Square flight"
+    request = llm.requests[0]
+    assert request["max_tokens"] == 24
+    assert "Take off, fly a 1 metre square" in request["messages"][1]["content"]

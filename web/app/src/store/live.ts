@@ -80,7 +80,12 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
     connection = new LiveConnection({
       sink: missionSink,
       onStatus: (status) => set({ status }),
-      onBatch: hideBacklog,
+      onBatch: (batch) => {
+        hideBacklog()
+        // The server named a saved mission: show the name in the sidebar and top bar. The list
+        // is fetched again rather than patched, since the server's copy wins over an old event.
+        if (batch.some((event) => event.type === 'chat.titled')) void useChatsStore.getState().refresh()
+      },
     })
     set({ active: true, since: options?.fresh ? HIDE_ALL : 0 })
     connection.start()

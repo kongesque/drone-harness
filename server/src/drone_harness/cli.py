@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
-        app = WebApp(session, port=args.port, store=store)
+        app = WebApp(session, port=args.port, store=store, name_missions=True)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

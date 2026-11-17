@@ -25,6 +25,8 @@ last `chat.new`) with its events, so the UI can list and reopen past missions.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from dataclasses import dataclass, field
 import itertools
 import math
@@ -174,9 +176,12 @@ _CHAT_SESSION_EVENTS = ("safety.state", "system.notice")
 
 
 class ContractBridge:
-    def __init__(self, session: FlightSession, store: ChatStore | None = None):
+    def __init__(self, session: FlightSession, store: ChatStore | None = None, *,
+                 titler: Callable[[str], str] | None = None):
         self.session = session
         self.store = store
+        # Names a new saved mission from its first request (the planner's LLM), in the background.
+        self.titler = titler
         self._chat: _Chat | None = None
         self._session_event: dict | None = None
         self.drone = session.drone
@@ -263,7 +268,7 @@ class ContractBridge:
         except Exception:  # a full disk must not stop a flight; the chat just misses events
             pass
 
-    def _open_chat(self, title: str) -> _Chat | None:
+    def _open_chat(self, title: str, *, name_it: bool = False) -> _Chat | None:
         if self.store is None:
             return None
         try:
@@ -274,7 +279,21 @@ class ContractBridge:
         except Exception:
             return None
         self._chat = chat
+        if name_it and self.titler is not None:
+            threading.Thread(target=self._name_chat, args=(chat.id, title), name="chat-title", daemon=True).start()
         return chat
+
+    def _name_chat(self, chat_id: str, request: str):
+        """Ask for a short name and use it, unless the mission was renamed or deleted meanwhile.
+        Until then the mission is listed under its request. Any failure keeps that name."""
+        try:
+            title = self.titler(request)
+            if self._stop.is_set() or not self.store.retitle(chat_id, title, replacing=request):
+                return
+            title = self.store.get(chat_id)["title"]
+        except Exception:
+            return
+        self._emit("chat.titled", chatId=chat_id, title=title)
 
     def _save_history(self):
         if self._chat is not None and self.store is not None:
@@ -350,7 +369,7 @@ class ContractBridge:
             planner = self.session.planner
             model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
             self._save_history()  # what the previous run added
-            chat = self._chat or self._open_chat(e["instruction"])
+            chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
             if chat is not None:
                 chat.runs.add(run.id)
             self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",
