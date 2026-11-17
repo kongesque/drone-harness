@@ -88,6 +88,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="Run one verified DSL demo, then exit")
     parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
+    parser.add_argument("--interactive", action="store_true", help="Enter reviewed natural-language missions in the local 3D viewer")
     parser.add_argument("--baseline", action="store_true", help="Run all 375 evaluation episodes with a web preview")
     parser.add_argument("--mode", choices=("one_shot", "full"), help="Evaluation architecture; full enables state, history, and recovery replans")
     parser.add_argument("--profile", choices=("full", "focused", "reviewed", "connection"), help="Full suite or a frozen regression workload")
@@ -96,8 +97,10 @@ def main():
     parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")
     parser.add_argument("--no-browser", action="store_true", help="Start the viewer without opening a browser")
     args = parser.parse_args()
-    if sum((args.demo, args.agent, args.baseline)) > 1:
-        parser.error("Choose only one of --demo, --agent, or --baseline.")
+    if sum((args.demo, args.agent, args.baseline, args.interactive)) > 1:
+        parser.error("Choose one of --demo, --agent, --baseline, or --interactive.")
+    if args.interactive:
+        args.view = True
     if args.baseline:
         args.view = True
     if args.resume and not args.baseline:
@@ -109,7 +112,7 @@ def main():
             parser.error("--plan-review requires --mode full")
         args.mode = "full"
 
-    if args.agent or args.baseline:
+    if args.agent or args.baseline or args.interactive:
         from dotenv import load_dotenv
         load_dotenv(ROOT / ".env")
         from talk_to_fly.llm.provider import create_client
@@ -156,7 +159,7 @@ def main():
             (RUNTIME / "sitl.pid").write_text(str(simulator.pid))
             if args.view:
                 from flight_viewer import FlightViewer, PRESETS
-                viewer = FlightViewer(agent=args.agent or args.baseline)
+                viewer = FlightViewer(agent=args.agent or args.baseline or args.interactive)
                 print(f"3D viewer: {viewer.url}", flush=True)
                 if not args.no_browser:
                     webbrowser.open(viewer.url)
@@ -175,6 +178,10 @@ def main():
             wait_ready(drone, simulator)
             if viewer:
                 viewer.ready()
+            if args.interactive:
+                from interactive import run_interactive
+                run_interactive(viewer, drone)
+                return 0
             if args.baseline:
                 from baseline import run_baseline
                 location = drone.vehicle.location.global_relative_frame

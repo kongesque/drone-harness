@@ -71,6 +71,19 @@ class HTTPContracts(unittest.TestCase):
             response = connection.getresponse()
             return response.status, response.read()
 
+    def test_interactive_commands_require_mode_freshness_origin_and_idle_agent(self):
+        self.assertEqual(self.request('/api/mission', {'text':'Hover'})[0], 409)
+        self.viewer.telemetry.state.update(interactive=True, ready=True)
+        self.assertEqual(self.request('/api/mission', {'text':'Hover'})[0], 409)
+        self.viewer.telemetry.update(position(-350000000, 1490000000))
+        self.viewer.telemetry.last_heartbeat = time.monotonic()
+        self.assertEqual(self.request('/api/mission', {'text':'Hover'}, origin=False)[0], 403)
+        self.assertEqual(self.request('/api/mission', {'text':' '})[0], 400)
+        self.viewer.telemetry.state['armed'] = True
+        self.assertEqual(self.request('/api/mission', {'text':' Land '})[0], 202)
+        self.assertEqual(self.viewer.commands.get_nowait(), {'text':'Land'})
+        self.assertEqual(self.request('/api/mission', {'text':'Hover'})[0], 409)
+
     def test_controls_require_readiness_and_reject_duplicate_flights(self):
         self.assertEqual(self.request("/api/command", {"command": "tiny"})[0], 409)
         self.viewer.telemetry.state["ready"] = True

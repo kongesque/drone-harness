@@ -123,6 +123,29 @@ class ViewerHandler(BaseHTTPRequestHandler):
         origins = {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}
         if not self.valid_host() or self.headers.get("Origin") not in origins:
             return self.reply(403, {"error": "Use the local viewer to start a flight"})
+        if self.path == "/api/mission":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
+                    raise ValueError("Expected JSON")
+                payload = json.loads(self.rfile.read(length))
+                text = payload.get("text")
+                if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
+                    raise ValueError("Invalid text")
+            except (ValueError, TypeError, AttributeError):
+                return self.reply(400, {"error": "Enter a command of 1–1000 characters"})
+            with self.viewer.telemetry.lock:
+                state = self.viewer.telemetry.snapshot()
+                if not state.get("interactive"):
+                    return self.reply(409, {"error": "Start interactive simulation first"})
+                if not state["ready"] or not state["fresh"] or not state["connected"] or state["busy"]:
+                    return self.reply(409, {"error": "Wait for live telemetry and an idle agent"})
+                try:
+                    self.viewer.commands.put_nowait({"text": text.strip()})
+                except queue.Full:
+                    return self.reply(409, {"error": "A command is already queued"})
+                self.viewer.telemetry.state.update(busy=True, mission="Working on your command", result=None)
+            return self.reply(202, {"accepted": text.strip()})
         if self.path == "/api/clarification":
             try:
                 length = int(self.headers.get("Content-Length", 0))
@@ -168,7 +191,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 state["benchmark"] = {**benchmark, "cancel_requested": True}
                 return self.reply(202, {"accepted": command})
             completed_baseline_stop = command == "stop" and benchmark and benchmark["status"] != "running"
-            if (state["agent"] and not completed_baseline_stop) or not state["ready"] or state["busy"]:
+            if state.get("interactive") and command != "stop":
+                return self.reply(409, {"error": "Enter a flight command in interactive mode"})
+            if (state["agent"] and not completed_baseline_stop and not state.get("interactive")) or not state["ready"] or state["busy"]:
                 return self.reply(409, {"error": "Wait until the simulator is ready and idle"})
             if command != "stop" and (state["armed"] or not self.viewer.telemetry.snapshot()["fresh"]):
                 return self.reply(409, {"error": "Wait for fresh telemetry and a landed vehicle"})

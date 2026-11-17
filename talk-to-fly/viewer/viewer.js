@@ -163,8 +163,10 @@ function connection(text, tone = '') { $('connection').textContent = text; $('co
 function updateControls() {
   const canFly = data?.ready && data?.fresh && data?.connected && !data?.busy && !data?.armed && !data?.agent && !pending && !stopped;
   document.querySelectorAll('[data-command]').forEach((button) => { button.disabled = !canFly; });
+  $('mission-input').disabled = !data?.interactive || data?.busy || pending;
+  $('mission-send').disabled = !data?.interactive || !data?.ready || !data?.fresh || !data?.connected || data?.busy || pending;
   const benchmark = data?.benchmark;
-  $('stop').disabled = !data?.ready || data?.busy || (data?.agent && !benchmark) || pending || stopped;
+  $('stop').disabled = !data?.ready || data?.busy || (data?.agent && !benchmark && !data?.interactive) || pending || stopped;
   $('cancel-baseline').disabled = !benchmark || benchmark.status !== 'running' || benchmark.cancel_requested || pending;
 }
 async function submit(command) {
@@ -181,6 +183,16 @@ async function submit(command) {
   finally { pending = false; updateControls(); }
 }
 document.querySelectorAll('[data-command]').forEach((button) => { button.onclick = () => submit(button.dataset.command); });
+$('mission-form').onsubmit = async (event) => {
+  event.preventDefault(); pending = true; updateControls();
+  try {
+    const response = await fetch('/api/mission', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:$('mission-input').value})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not start mission');
+    $('mission-feedback').textContent = 'Command accepted. Follow the plan and steps in Agent activity.';
+  } catch (error) { $('mission-feedback').textContent = error.message; }
+  finally { pending = false; updateControls(); }
+};
 $('stop').onclick = () => submit('stop');
 $('cancel-baseline').onclick = () => submit('cancel_baseline');
 function updateBenchmark(benchmark) {
@@ -246,7 +258,7 @@ function updateActivity(activity, benchmark) {
   $('agent-events').replaceChildren(...(activity?.events || []).slice().reverse().map((event) => {
     const item = document.createElement('li'); item.dataset.kind = event.kind;
     const time = document.createElement('time'); time.textContent = new Date(event.time * 1000).toLocaleTimeString([], {hour12:false});
-    const text = document.createElement('span'); text.textContent = event.summary;
+    const text = document.createElement('span'); text.textContent = data?.interactive && event.kind === 'steps_finished' ? 'Flight steps finished.' : event.summary;
     item.append(time, text);
     return item;
   }));
@@ -301,7 +313,17 @@ async function poll() {
       data.result === false ? 'A flight check failed. Inspect the simulation log before trying again.' : 'Simulator ready. Choose a flight to see it in motion.';
     $('telemetry-health').textContent = fresh ? 'Live · 5 Hz display' : 'Waiting for fresh data';
     updateBenchmark(data.benchmark);
-    updateActivity(data.activity, data.benchmark);
+    $('mission-form').hidden = !data.interactive;
+    if (data.interactive) {
+      if (!benchmarkSeen) { follow(true); benchmarkSeen = true; }
+      document.querySelector('.presets').hidden = true;
+      document.querySelector('aside .panel-title h2').textContent = 'Interactive flight';
+      document.querySelector('.aside-intro').textContent = 'Give the agent a flight command. Plans are reviewed and each step is checked in the local simulator.';
+      $('mission').textContent = data.mission;
+      $('mission-detail').textContent = data.busy ? 'The agent is working on your command.' : 'Ready for your next command. Current flight state and conversation history are retained.';
+    }
+    document.querySelector('.agent-task .eyebrow').textContent = data.interactive ? 'YOUR COMMAND' : 'TEST PROMPT';
+    updateActivity(data.activity, data.benchmark || (data.interactive ? {status:'running',current:{index:data.interactive_index,command:data.interactive_task || 'Enter your first flight command.'}} : null));
     updateClarification(data.clarification);
     // Expose the actual mesh phases for browser diagnostics, sampled with telemetry.
     renderer.domElement.dataset.rotorAngles = JSON.stringify(propellers.map((pivot) => pivot.rotation.z));

@@ -58,6 +58,21 @@ Enter tasks and confirm plans in Terminal. The browser follows the flight;
 its preset controls are disabled while the terminal agent owns the vehicle.
 Use **Stop simulator** when idle, or Ctrl+C in Terminal, to end the session.
 The viewer runs entirely locally and uses the included Three.js 0.187.0 renderer.
+
+For natural-language commands directly in the browser, open
+**Interactive Flight.command**, or run:
+
+```sh
+./'Interactive Flight.command'
+```
+
+Enter a command in **Flight command** and choose **Fly in simulator**. The web
+view shows the request, reviewed plan, verified steps, decision summaries, and
+live 3D telemetry. Subsequent commands retain conversation history and read the
+current simulated flight state. Clarification questions accept your answer in
+the same page. This mode only accepts local SITL, and uses the configured
+DeepSeek API. Its mission records are separate from benchmark scores under
+`runtime/interactive-runs/`. Use **Stop simulator** when idle to land and exit.
 Its drone visual uses the Tello GLB from
 [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim/tree/main/tello_sim/entities),
 enlarged to the previous display size for visibility. Asset provenance and the
@@ -115,6 +130,13 @@ remaining two sides of a partial square. It keeps their frozen grading rules:
 
 ```sh
 ./'Run Full Evaluation.command' --profile reviewed --plan-review
+```
+
+To repeat only the two scenarios interrupted by API hostname-resolution errors
+in the completed 373/375 run, five times each in a separate ten-flight batch:
+
+```sh
+./'Run Full Evaluation.command' --profile connection --plan-review
 ```
 
 The revised runtime validates commands outside quoted text, keeps planner drafts

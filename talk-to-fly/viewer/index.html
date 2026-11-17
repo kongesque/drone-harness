@@ -42,6 +42,12 @@
     <aside>
       <div class="panel-title"><h2>Flight control</h2><span id="armed" class="badge">DISARMED</span></div>
       <p class="aside-intro">Choose a short flight. The simulated drone will land when it finishes.</p>
+      <form id="mission-form" class="agent-task" hidden>
+        <label for="mission-input">Flight command</label>
+        <textarea id="mission-input" rows="3" maxlength="1000" required placeholder="Take off to 2 meters, hover for 3 seconds, then land."></textarea>
+        <button id="mission-send" type="submit">Fly in simulator</button>
+        <p id="mission-feedback" role="status">Enter a command to start a simulated flight.</p>
+      </form>
       <section id="benchmark-panel" class="benchmark-panel" hidden>
         <span id="benchmark-label" class="eyebrow">ONE-SHOT BASELINE · 75 SCENARIOS × 5</span>
         <h3 id="benchmark-count" aria-live="polite">0 / 375 complete</h3>
