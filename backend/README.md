@@ -129,25 +129,28 @@ against that contract.
 ## Folder layout
 
 ```text
-backend/
+backend/                     Python package `drone_harness` (installed from this folder)
   Start Simulator.command    Start with the built-in simulator
-  Start RoboMaster TT.command Start with the real drone
+  Start RoboMaster TT.command  Start with the real drone
   pyproject.toml             Package and dependencies
-  drone_harness/
-    __main__.py              Command line entry point
-    server.py                Local HTTP server for the web UI
-    session.py               Plan → review → approve → fly loop, events
-    drone/driver.py          RoboMaster TT driver on djitellopy
-    drone/simulator.py       In-process TT emulator (same SDK commands)
-    flight/dsl.py            DSL parser, skills, flight-area check
-    flight/executor.py       Step execution and telemetry checks
-    agent/planner.py         LLM planning and plan review
-    agent/prompts/           Planner and reviewer prompts
-    web/                     Web UI, Three.js, and the Tello 3D model
+  __main__.py                Command line entry point
+  server.py                  Local HTTP server for the web UI
+  session.py                 Plan → review → approve → fly loop, events
+  drone/driver.py            RoboMaster TT driver on djitellopy
+  drone/simulator.py         In-process TT emulator (same SDK commands)
+  flight/dsl.py              DSL parser, skills, flight-area check
+  flight/executor.py         Step execution and telemetry checks
+  agent/planner.py           LLM planning and plan review
+  agent/prompts/             Planner and reviewer prompts
+  web/                       Web UI, Three.js, and the Tello 3D model
   tests/                     pytest suite (simulator and stub LLM, no network)
   docs/talk-to-fly-paper.pdf Original Talk-to-Fly paper
   runtime/                   Per-run JSON records (local, ignored)
 ```
+
+The source files sit directly in `backend/`; `pyproject.toml` maps them to the
+import name `drone_harness`, so install the folder (`uv pip install -e .`) before
+running `python -m drone_harness`. The launchers do this on first run.
 
 ## Tests
 
@@ -172,5 +175,5 @@ and need no drone.
 The flight DSL, planner design, and paper (`docs/talk-to-fly-paper.pdf`) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
-(Apache 2.0, see `drone_harness/web/models/`). Three.js r187 is MIT
-(`drone_harness/web/lib/`).
+(Apache 2.0, see `web/models/`). Three.js r187 is MIT
+(`web/lib/`).

@@ -1,3 +1,3 @@
 # Keep the vendored Three.js renderer unchanged.
-drone_harness/web/lib/*.js whitespace=-space-before-tab
+web/lib/*.js whitespace=-space-before-tab
 *.glb binary

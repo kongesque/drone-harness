@@ -19,8 +19,10 @@ drone-harness = "drone_harness.__main__:main"
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-include = ["drone_harness*"]
+# The package sources sit directly in backend/; install them as `drone_harness`.
+[tool.setuptools]
+package-dir = { "drone_harness" = "." }
+packages = ["drone_harness", "drone_harness.agent", "drone_harness.drone", "drone_harness.flight"]
 
 [tool.setuptools.package-data]
 drone_harness = ["web/*", "web/lib/*", "web/models/*", "agent/prompts/*.txt"]

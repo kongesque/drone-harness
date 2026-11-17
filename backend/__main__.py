@@ -8,7 +8,7 @@ import sys
 import threading
 import webbrowser
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent  # backend/: .env and runtime/ live here
 
 
 def main(argv: list[str] | None = None) -> int:
