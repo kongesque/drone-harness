@@ -7,9 +7,8 @@ import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
 import { isPreflightReady } from '@/events'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
-import { describeFixtures } from '@/sources/fixtures'
 import { useMissionStore } from '@/store/mission'
-import { openRecording, useLiveStore } from '@/store/live'
+import { useLiveStore } from '@/store/live'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
 function PassedSummary() {
@@ -87,7 +86,6 @@ function QuickFlights() {
 }
 
 function Start() {
-  const scenarios = describeFixtures()
   const live = useLiveStore((state) => state.active)
   const llm = useMissionStore((state) => state.mission.session?.llm)
   const placeholder =
@@ -104,24 +102,6 @@ function Start() {
 
       {live && <QuickFlights />}
 
-      <section aria-labelledby="scenarios-heading" className="space-y-2">
-        <h2 id="scenarios-heading" className="px-1 text-xs text-muted-foreground">
-          {live ? 'Recorded runs (replay, leaves the live session)' : 'Recorded runs'}
-        </h2>
-        <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
-          {scenarios.map((scenario) => (
-            <li key={scenario.name}>
-              <button type="button" onClick={() => openRecording(scenario.name, { autoplay: true })} className={ROW}>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{scenario.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{scenario.instruction}</span>
-                </span>
-                <Chevron />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
     </>
   )
 }
@@ -129,9 +109,10 @@ function Start() {
 /**
  * The page behind "New mission". First the pre-flight gate (nothing can start until every check
  * has passed, which the checklist itself says); once every check has passed, one
- * instruction box in the middle with the recorded scenarios as quick starts. It sits in the
- * conversation column, vertically centered when there is room and scrolling when there is not.
- * Starting a scenario plays it, and the live session panel opens by itself when the run starts.
+ * instruction box in the middle, with the flight server's quick flights under it when live.
+ * Recorded runs are in the sidebar, not here. It sits in the conversation column, vertically
+ * centered when there is room and scrolling when there is not. The live session panel opens by
+ * itself when a run starts.
  */
 export function NewMissionPage() {
   const ready = useMissionStore((state) => !PREFLIGHT_REQUIRED || isPreflightReady(state.mission))

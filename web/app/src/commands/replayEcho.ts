@@ -48,7 +48,7 @@ export function createReplayEcho(): CommandChannel {
           if (!name) {
             return {
               accepted: false,
-              reason: 'No live drone is connected. Pick a scenario below to replay a recorded run.',
+              reason: 'No live drone is connected. Pick a recorded run under Recent in the sidebar to replay it.',
             }
           }
           usePlayerStore.getState().load(name, { autoplay: true })

@@ -360,7 +360,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 "New mission" in the rail opens a start page and clears the open mission. It is one column with nothing extra:
 
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
-- **Scenarios** underneath: the recorded runs, each with its title and the instruction it was given, read from the recordings themselves. Choosing one starts it and plays it. Since no live drone is connected, a caption says so.
+- **Quick flights** underneath, only when the flight server is live: its presets (take off and land, forward and back, a square), which fly without an LLM key. Recorded runs are not listed here; they are under Recent in the sidebar.
 - The replay bar, the live session panel, and the safety controls are hidden or disabled until a run exists. The live panel opens by itself when a run starts, and closes again on "New mission".
 
 **The instruction box** sends a `run.start` request, and during a run the same box sends `user.message` to steer it. Enter sends and Shift+Enter adds a line. If the request is declined, the text stays and the reason shows underneath. With the replay stand-in, an instruction that matches a recording starts it (case, punctuation, and "90°" versus "90 degrees" are ignored; the LLM-replan recording wins a tie). Anything else says that no live drone is connected, and a steering message says the run is a recording.
