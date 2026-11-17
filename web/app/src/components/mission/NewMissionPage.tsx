@@ -55,7 +55,7 @@ const QUICK_FLIGHTS = [
 ] as const
 
 const ROW =
-  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none'
+  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none'
 
 function Chevron() {
   return (
@@ -68,6 +68,9 @@ function Chevron() {
 
 function QuickFlights() {
   const [reason, setReason] = useState<string | null>(null)
+  // Shown from the first frame when a server answered; usable once its stream is connected
+  // (a moment later), so the page never grows and jumps when they appear.
+  const live = useLiveStore((state) => state.active)
   const modelId = useLayoutStore((state) => state.modelId)
   const flightMode = useLayoutStore((state) => state.flightMode)
   // The same request the message box sends for a typed instruction, with its model and mode.
@@ -89,7 +92,7 @@ function QuickFlights() {
       <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
         {QUICK_FLIGHTS.map((flight) => (
           <li key={flight.id}>
-            <button type="button" onClick={() => void fly(flight.prompt)} className={ROW}>
+            <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{flight.title}</span>
                 {/* The prompt itself, word for word: what the LLM will be asked. */}
@@ -110,7 +113,7 @@ function QuickFlights() {
 }
 
 function Start() {
-  const live = useLiveStore((state) => state.active)
+  const available = useLiveStore((state) => state.available === true)
   const offline = useLiveStore((state) => state.available === false)
   const flightMode = useLayoutStore((state) => state.flightMode)
 
@@ -126,7 +129,7 @@ function Start() {
         </p>
       </div>
 
-      {live && <QuickFlights />}
+      {available && <QuickFlights />}
 
     </>
   )
