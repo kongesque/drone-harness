@@ -90,7 +90,7 @@ def main():
     parser.add_argument("--agent", action="store_true", help="Run the DeepSeek natural-language agent (requires API key)")
     parser.add_argument("--baseline", action="store_true", help="Run all 375 evaluation episodes with a web preview")
     parser.add_argument("--mode", choices=("one_shot", "full"), help="Evaluation architecture; full enables state, history, and recovery replans")
-    parser.add_argument("--profile", choices=("full", "focused", "reviewed"), help="Full suite or a frozen regression workload")
+    parser.add_argument("--profile", choices=("full", "focused", "reviewed", "connection"), help="Full suite or a frozen regression workload")
     parser.add_argument("--plan-review", action="store_true", help="Enable full-mode plan review and web clarification")
     parser.add_argument("--resume", action="store_true", help="Resume the most recent baseline from completed result records")
     parser.add_argument("--view", action="store_true", help="Show live flight telemetry in a local 3D viewer")

@@ -21,6 +21,8 @@ FOCUSED_IDS = {
 REVIEWED_IDS = {"compound_forward3_right2_back3_left2_land",
                 "complex_04_ground_two_ago_rectangle_repeat", "complex_06_ground_complete_partial_square"}
 
+CONNECTION_IDS = {"complex_07_air_complete_partial_square", "complex_08_ground_prev_circle_opposite"}
+
 
 class HostSuspended(RuntimeError):
     pass
@@ -54,13 +56,13 @@ def build_suite(mode="one_shot", profile="full"):
             episodes.append({**source.get("defaults", {}), **episode})
     if len(episodes) != 75 or len({e["id"] for e in episodes}) != 75:
         raise ValueError("Expected 75 unique episodes from the pinned upstream suites")
-    if profile in ("focused", "reviewed"):
-        selected = FOCUSED_IDS if profile == "focused" else REVIEWED_IDS
+    if profile in ("focused", "reviewed", "connection"):
+        selected = {"focused": FOCUSED_IDS, "reviewed": REVIEWED_IDS, "connection": CONNECTION_IDS}[profile]
         episodes = [episode for episode in episodes if episode["id"] in selected]
         if len(episodes) != len(selected):
             raise ValueError("Missing frozen regression scenarios")
     elif profile != "full":
-        raise ValueError("Choose full, focused, or reviewed workload")
+        raise ValueError("Choose full, focused, reviewed, or connection workload")
     return {"name": "deepseek_full_agentic" if mode == "full" else "deepseek_one_shot_full", "episodes": episodes}
 
 
@@ -226,7 +228,7 @@ def load_checkpoint(folder, model, origin=None, *, mode=None):
             mode is not None and mode != config["ablation"]):
         raise ValueError("Resume requires the original architecture and model")
     suite = json.loads((folder / "suite.json").read_text())
-    scenario_count = {"focused": 6, "reviewed": 3}.get(config.get("profile"), 75)
+    scenario_count = {"focused": 6, "reviewed": 3, "connection": 2}.get(config.get("profile"), 75)
     if len(suite["episodes"]) != scenario_count or config.get("repetitions") != 5:
         raise ValueError("Resume requires the saved five-repetition workload")
     records = []

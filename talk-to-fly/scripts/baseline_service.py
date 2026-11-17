@@ -100,7 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resume", action="store_true", help="Continue the last baseline without repeating completed trials")
     parser.add_argument("--mode", choices=("one_shot", "full"), help="Start a full agentic or one-shot benchmark")
-    parser.add_argument("--profile", choices=("full", "focused", "reviewed"))
+    parser.add_argument("--profile", choices=("full", "focused", "reviewed", "connection"))
     parser.add_argument("--plan-review", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--foreground", action="store_true", help="Run directly for debugging instead of detaching")

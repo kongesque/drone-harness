@@ -112,6 +112,14 @@ class ReviewedRegressions(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unmatched parentheses'):
             compile_dsl_steps('l("unfinished);', drone)
 
+    def test_connection_profile_preserves_both_original_scenarios(self):
+        original = {e["id"]: e for e in build_suite("full")["episodes"]}
+        selected = build_suite("full", "connection")["episodes"]
+        self.assertEqual(len(selected) * 5, 10)
+        self.assertEqual({e["id"] for e in selected}, {"complex_07_air_complete_partial_square", "complex_08_ground_prev_circle_opposite"})
+        for episode in selected:
+            self.assertEqual(episode, original[episode["id"]])
+
     def test_reviewed_profile_preserves_all_three_original_oracles(self):
         original = {e['id']: e for e in build_suite('full')['episodes']}
         selected = build_suite('full', 'reviewed')['episodes']
