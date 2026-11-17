@@ -548,20 +548,6 @@ footer b {
 }
 
 [hidden] { display: none !important; }
-.benchmark-panel {
-  padding: 20px 18px;
-  border: 1px solid #415a50;
-  border-radius: 7px;
-  background: #172620;
-}
-.benchmark-panel h3 { font-size: 23px; margin: 15px 0; }
-.benchmark-panel progress { width: 100%; height: 7px; accent-color: #a5e5cc; }
-.benchmark-panel p { font-size: 10px; color: #a5b9ad; line-height: 1.7; }
-.benchmark-totals { display: flex; gap: 32px; margin: 16px 0; font-size: 10px; color: #9bb4a7; }
-.benchmark-totals strong { display: block; color: #d5ecdf; font-size: 24px; font-weight: 500; margin-bottom: 4px; }
-.benchmark-downloads { display: flex; gap: 18px; margin: 18px 0; font-size: 10px; }
-.benchmark-downloads a { color: #a5e5cc; }
-
 .has-activity main {
   grid-template-columns: minmax(0, 1fr) 300px 280px;
   grid-template-areas: "workspace activity controls";
@@ -581,9 +567,9 @@ footer b {
 .agent-panel .panel-title { gap: 8px; }
 .agent-task { margin: 18px 0; padding: 14px 12px; border: 1px solid #3a5051; border-left: 2px solid #a5e5cc; border-radius: 5px; background: #1a2928; }
 .agent-task p { margin: 8px 0 0; color: #dce9e3; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
-#clarification-form label, #mission-form label { font-size: 12px; color: #e4c28e; }
-#clarification-answer, #mission-input { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid #52645b; border-radius: 4px; background: #10191e; color: #e5e9f0; font: inherit; font-size: 12px; }
-#clarification-send, #mission-send { margin-top: 8px; padding: 8px 12px; border: 1px solid #628572; border-radius: 4px; background: #263d31; color: #bdebd4; font-size: 11px; }
+#prompt-form label, #mission-form label { font-size: 12px; color: #e4c28e; }
+#prompt-answer, #mission-input { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid #52645b; border-radius: 4px; background: #10191e; color: #e5e9f0; font: inherit; font-size: 12px; }
+#prompt-send, #prompt-reject, #mission-send { margin-top: 8px; padding: 8px 12px; border: 1px solid #628572; border-radius: 4px; background: #263d31; color: #bdebd4; font-size: 11px; }
 .agent-summary { color: #cfddd7; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .agent-context, .agent-caption { font-size: 10px; line-height: 1.7; color: #879b9c; }
 .agent-plan { border: 1px solid #34434a; border-radius: 6px; background: #10191e; }
@@ -597,12 +583,13 @@ footer b {
 .agent-steps code { overflow-wrap: anywhere; color: #c7d8df; }
 .step-status { margin-left: auto; font-size: 9px; color: #788c98; }
 .agent-steps [data-status=running] { background: #21372e; border-radius: 4px; }
-.agent-steps [data-status=running] .step-status, .agent-steps [data-status=passed] .step-status { color: #a5e5cc; }
-.agent-steps [data-status=failed] .step-status { color: #e5aa8e; }
+.agent-steps [data-status=running] .step-status, .agent-steps [data-status=verified] .step-status { color: #a5e5cc; }
+.agent-steps [data-status=unverified] .step-status { color: #b8c9a0; }
+.agent-steps [data-status=failed] .step-status, .agent-steps [data-status=deviated] .step-status, .agent-steps [data-status=cancelled] .step-status { color: #e5aa8e; }
 .agent-events { max-height: 225px; }
 .agent-events li { display: grid; grid-template-columns: 49px 1fr; gap: 8px; padding: 10px 0; border-top: 1px solid #29363e; font-size: 10px; line-height: 1.7; color: #a6b6c2; overflow-wrap: anywhere; }
 .agent-events time { color: #68828a; font-variant-numeric: tabular-nums; font-size: 9px; }
-.agent-events [data-kind=replan], .agent-events [data-kind=local_recovery] { color: #e1be8d; }
+.agent-events [data-kind='plan.rejected'], .agent-events [data-kind='plan.revised'], .agent-events [data-kind='system.notice'], .agent-events [data-kind='safety.state'] { color: #e1be8d; }
 @media (max-width: 1250px) {
   .has-activity main { grid-template-columns: minmax(0, 1fr) 280px; grid-template-areas: "workspace controls" "activity activity"; }
 }
@@ -611,3 +598,17 @@ footer b {
   .agent-panel { margin-top: 24px; }
   .agent-events { max-height: 280px; }
 }
+
+#mission-input, #prompt-answer { resize: vertical; }
+#mission-feedback:empty, #prompt-feedback:empty { display: none; }
+#mission-feedback, #prompt-feedback { font-size: 11px; color: #e4c28e; }
+#prompt-plan { margin: 10px 0 0; padding: 9px; border: 1px solid #52645b; border-radius: 4px; background: #10191e; color: #d0e5db; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt-actions { display: flex; gap: 8px; }
+#prompt-reject { border-color: #806055; background: #33231f; color: #e3b0a0; }
+.agent-summary:empty { display: none; }
+.simulation.real { color: #e8c38c; }
+.simulation.real i { background: #e8c38c; }
+.safety { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.stop.land:not(:disabled) { color: #d5ecdf; border-color: #628572; background: #1c2a27; }
+.stop.emergency:not(:disabled) { color: #f2c2a9; border-color: #91694e; background: #382820; }
+.stop.emergency:not(:disabled):hover { background: #4a2d22; }

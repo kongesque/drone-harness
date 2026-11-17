@@ -398,7 +398,7 @@ class FlightSession:
         self.events.emit("plan.created", runId=run.id, dsl=dsl, tasks=[s.rendered for s in steps],
                          summary=f"Plan: {dsl}")
         if self.require_approval and source != "preset":
-            answer = self._ask(run, "approval", "Approve this plan to fly it.", plan=dsl)
+            answer = self._ask(run, "approval", "Nothing flies until you approve.", plan=dsl)
             if not answer or not answer.get("approve"):
                 self._finish(run, "cancelled", "Plan not approved; nothing was flown.")
                 return
@@ -421,7 +421,8 @@ class FlightSession:
         done = [r.step.rendered for r in report.results if r.ok]
         if report.success:
             unverified = sum(r.status == "unverified" for r in report.results)
-            note = f" {unverified} horizontal move(s) confirmed by the drone but not measured." if unverified else ""
+            note = (f" The drone confirmed {unverified} horizontal move{'s' if unverified > 1 else ''}; "
+                    "the TT cannot measure horizontal distance." if unverified else "")
             summary = ("Done. The drone is hovering and ready for your next command." if self.drone.flying
                        else "Done. The drone has landed.") + note
             self._finish(run, "completed", summary)

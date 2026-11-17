@@ -1,0 +1,83 @@
+"""Start Talk-to-Fly with its local web UI: `python -m talk_to_fly [--drone]`."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import signal
+import sys
+import threading
+import webbrowser
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="talk-to-fly", description=__doc__)
+    parser.add_argument("--drone", action="store_true",
+                        help="Fly the real RoboMaster TT (join its Wi-Fi first). Default: built-in simulator")
+    parser.add_argument("--host", default="192.168.10.1", help="Drone IP address (default %(default)s)")
+    parser.add_argument("--port", type=int, default=8766, help="Web UI port (default %(default)s)")
+    parser.add_argument("--no-browser", action="store_true", help="Do not open the web UI automatically")
+    approval = parser.add_mutually_exclusive_group()
+    approval.add_argument("--approve", dest="approve", action="store_true", default=None,
+                          help="Ask before flying each plan (default with --drone)")
+    approval.add_argument("--no-approve", dest="approve", action="store_false",
+                          help="Fly checked plans without asking (default in the simulator)")
+    parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
+    parser.add_argument("--max-height", type=float, default=2.5, help="Height limit in metres (default %(default)s)")
+    parser.add_argument("--max-radius", type=float, default=5.0,
+                        help="Distance limit from takeoff in metres (default %(default)s)")
+    parser.add_argument("--speed", type=int, default=50, help="Horizontal speed in cm/s, 10–100 (default %(default)s)")
+    args = parser.parse_args(argv)
+    if not 10 <= args.speed <= 100:
+        parser.error("--speed must be 10–100 cm/s")
+
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    from talk_to_fly.agent import Planner, api_key, create_client
+    from talk_to_fly.drone import DroneError, TelloDriver
+    from talk_to_fly.flight import Envelope
+    from talk_to_fly.server import WebApp
+    from talk_to_fly.session import FlightSession
+
+    kind = "tt" if args.drone else "sim"
+    envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)
+    planner = Planner(create_client(), envelope=envelope) if api_key() else None
+    if planner is None:
+        print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
+
+    print("Connecting to the RoboMaster TT…" if kind == "tt" else "Starting the built-in TT simulator…", flush=True)
+    drone = TelloDriver.open(kind, host=args.host, speed_cm_s=args.speed)
+    try:
+        drone.connect()
+    except DroneError as exc:
+        print(f"{exc}\nJoin the drone's Wi-Fi (RMTT-xxxxxx) and allow Local Network access for this terminal.",
+              file=sys.stderr)
+        return 1
+    print(f"Connected. Battery {drone.battery()}%.", flush=True)
+
+    session = FlightSession(drone, planner=planner, envelope=envelope,
+                            require_approval=args.approve if args.approve is not None else kind == "tt",
+                            review=not args.no_review, runtime_dir=ROOT / "runtime")
+    try:
+        app = WebApp(session, port=args.port)
+    except OSError as exc:
+        session.close()
+        print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)
+        return 1
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=app.shutdown, daemon=True).start())
+    print(f"Web UI: {app.url}  (Ctrl+C lands and quits)", flush=True)
+    if not args.no_browser:
+        webbrowser.open(app.url)
+    try:
+        app.serve_forever()
+    except KeyboardInterrupt:
+        print("\nLanding and shutting down…", flush=True)
+        app.shutdown()
+    print("Stopped.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

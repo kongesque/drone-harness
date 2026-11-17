@@ -62,6 +62,12 @@ def _wrap(deg: float) -> float:
     return (deg + 180) % 360 - 180
 
 
+def _deg(value: float) -> int:
+    """Whole degrees in (-180, 180] for messages, so -180 and 180 read the same."""
+    whole = round(value) % 360
+    return whole - 360 if whole > 180 else whole
+
+
 def _height(drone: TelloDriver) -> float:
     value = drone.height()
     if value is None:
@@ -113,7 +119,7 @@ def _turn(drone: TelloDriver, step: Step, signed: float) -> StepResult:
         observed = _yaw(drone)
         residual = _wrap(target - observed)
     status = "verified" if abs(residual) <= YAW_TOLERANCE_DEG else "deviated"
-    return StepResult(step, status, f"Heading {observed:.0f}° (target {target:.0f}°)",
+    return StepResult(step, status, f"Heading {_deg(observed)}° (target {_deg(target)}°)",
                       {"yaw_deg": round(target, 1), "tolerance_deg": YAW_TOLERANCE_DEG},
                       {"yaw_deg": round(observed, 1), "residual_deg": round(residual, 1)}, corrected)
 
@@ -124,10 +130,12 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         emit("message.agent", text=a[0])
         return StepResult(step, "verified", f"Logged: {a[0]}")
     if n == "tk":
-        if not drone.flying:
+        took_off = not drone.flying
+        if took_off:
             drone.takeoff()
+        _climb(drone, a[0] - _height(drone))  # the TT takes off to about 0.8 m
         result = _check_height(drone, step, a[0])
-        result.reason = ("Took off. " if not result.corrected else "Took off and adjusted height. ") + result.reason
+        result.reason = ("Took off. " if took_off else "Already flying. ") + result.reason
         return result
     if n in ("ld", "rtl"):
         if n == "rtl":
