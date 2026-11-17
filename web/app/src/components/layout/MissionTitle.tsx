@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { OUTCOME_LABEL, STRATEGY_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
 import { useChatsStore, useRenameMission } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
@@ -8,15 +16,26 @@ import { newMission, useShownChatId, useVisibleRunIds } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { DeleteMissionDialog, MissionMenuContent, RenameField } from './MissionActions'
 
+function scrollToRun(runId: string) {
+  document.getElementById(`run-${runId}`)?.scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    block: 'start',
+  })
+}
+
+const CHEVRON_BOX =
+  'grid size-8 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground'
+
 /**
- * The mission's name in the top bar. A saved mission has a chevron beside it that opens the same
- * options as its ⋯ in the sidebar: Rename, in place here, and Delete. A recording, or a mission
- * on a server that saves nothing, shows just its name.
+ * The mission's name in the top bar, always with a chevron beside it. A saved mission's chevron
+ * opens the same options as its ⋯ in the sidebar: Rename, in place here, and Delete. Any other
+ * mission (a recording, or one the server has not saved) lists its runs, to scroll to one.
  */
 export function MissionTitle() {
   const runIds = useVisibleRunIds()
   const chatId = useShownChatId()
   const chat = useChatsStore((state) => (chatId ? state.chats.find((item) => item.id === chatId) : undefined))
+  const runs = useMissionStore((state) => state.mission.runs)
   const fallback = useMissionStore((state) => missionTitle(state.mission, runIds[0]))
   const title = chat?.title ?? fallback
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
@@ -58,7 +77,7 @@ export function MissionTitle() {
               <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
               <span
                 aria-hidden
-                className="grid size-8 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground"
+                className={CHEVRON_BOX}
               >
                 <ChevronDown className="size-4" />
               </span>
@@ -76,9 +95,42 @@ export function MissionTitle() {
           />
         </DropdownMenu>
       ) : (
-        <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]" title={title}>
-          {title}
-        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Runs in ${title}`}
+              className="group flex h-9 min-w-0 items-center gap-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
+              <span aria-hidden className={CHEVRON_BOX}>
+                <ChevronDown className="size-4" />
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sideOffset={6} className="w-72">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Runs in this mission</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {runIds.length === 0 ? (
+              <DropdownMenuItem disabled>No runs yet</DropdownMenuItem>
+            ) : (
+              runIds.map((runId, index) => {
+                const run = runs[runId]
+                if (!run) return null
+                return (
+                  <DropdownMenuItem key={runId} onSelect={() => scrollToRun(runId)} className="justify-between gap-3">
+                    <span>
+                      Run {index + 1} · {STRATEGY_LABEL[run.strategy]}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {run.finished ? OUTCOME_LABEL[run.finished.outcome] : 'in progress'}
+                    </span>
+                  </DropdownMenuItem>
+                )
+              })
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {reason && (
         <span role="status" className="truncate text-xs text-text-secondary">
