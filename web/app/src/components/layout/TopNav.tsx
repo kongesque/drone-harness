@@ -6,25 +6,20 @@ import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
-import { useMissionStore } from '@/store/mission'
 import { DroneStatus } from './DroneStatus'
 import { IconButton } from './IconButton'
 import { MissionTitle } from './MissionTitle'
 
-function ModeBadge() {
-  const mode = useMissionStore((state) => state.mission.session?.mode)
-  if (!mode) return null
-  // REAL is amber so the two modes can never be mistaken for each other.
-  return <Chip tone={mode === 'real' ? 'warn' : 'neutral'}>{mode.toUpperCase()}</Chip>
-}
-
-/** Live from the flight server, or a replay. A lost connection says so, since stop requests cannot get through. */
-function SourceBadge() {
+/**
+ * Only when the live connection to the flight server is lost: stop requests cannot get through
+ * then, so it must be visible. Mode and source are otherwise not shown here (REAL mode has its
+ * amber edge across the top of the window).
+ */
+function ConnectionWarning() {
   const live = useLiveStore((state) => state.active)
   const status = useLiveStore((state) => state.status)
-  if (!live) return <Chip tone="neutral">REPLAY</Chip>
-  if (status === 'open') return <Chip tone="neutral">LIVE</Chip>
-  return <Chip tone="warn">{status === 'closed' ? 'DISCONNECTED' : 'RECONNECTING'}</Chip>
+  if (!live || status === 'open' || status === 'connecting') return null
+  return <Chip tone="warn">{status === 'closed' ? 'Disconnected' : 'Reconnecting'}</Chip>
 }
 
 /**
@@ -49,8 +44,7 @@ export function TopNav() {
       >
         <MissionTitle />
         <DroneStatus />
-        <ModeBadge />
-        <SourceBadge />
+        <ConnectionWarning />
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
