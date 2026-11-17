@@ -103,8 +103,7 @@ The local `source_snapshot/manifest.json` records all ten monitored runtime
 sources plus the binary hash. `gate-passed.json` checks original oracles,
 recorded execution and landing, real reviews, heading error, all five explicit
 side counts, stable source hashes, and the untouched completed 375-run files.
-The next full benchmark is a new experiment; no new full-suite success rate
-is claimed yet.
+The next full benchmark is a separate experiment; its completed results follow.
 
 ## New full benchmark
 
@@ -117,3 +116,34 @@ the chat, with live prompts, plans, steps, and 3D telemetry at
 <http://127.0.0.1:8766/>. The preview was checked in the browser during flight 2.
 An idle-sleep assertion is tied to the supervisor's lifetime; the lid must stay
 open. System sleep settings are unchanged.
+
+## Completed full benchmark
+
+Run `20261117_005101` completed all 375 trials in 17,685.1 seconds (about
+4 hours 55 minutes): **373 / 375 passed (99.47%)**.
+
+| Category | Passed | Failed |
+| --- | ---: | ---: |
+| Simple | 125 / 125 | 0 |
+| Compound | 125 / 125 | 0 |
+| Complex | 123 / 125 | 2 |
+
+Trials 132 (`complex_07_air_complete_partial_square`) and 133
+(`complex_08_ground_prev_circle_opposite`) failed during the initial planner
+request. Both append-only traces retain `APIConnectionError` caused by
+`ConnectError`: `[Errno 8] nodename nor servname provided, or not known`.
+Neither returned a plan or executed a mission skill. Both cleaned up and landed
+successfully. The evidence establishes hostname-resolution failures in the
+request path, not a model reasoning failure or a confirmed DeepSeek server
+outage. Each scenario passed its other four repetitions.
+
+All ten monitored runtime sources still match the pre-run snapshot. All nine
+completed remaining-side missions executed exactly two horizontal movements;
+the tenth was the connection failure at trial 132. No excessive-side review
+revision was recorded. This count audit is bounded and does not prove general
+semantic correctness for all 375 tasks.
+
+The raw result remains 373/375. The next diagnostic step is to repeat the two
+connection-interrupted cases in a separate run, then consider bounded network
+retry handling. Successful retries must not overwrite these failed attempts or
+turn this original result into a 375/375 claim.
