@@ -13,7 +13,7 @@ This folder preserves the reference documentation and manifest. The original `sc
 - **[DESIGN-NOTES.md](DESIGN-NOTES.md)** — screenshot measurements, reusable components, and suggested implementation order.
 - **[manifest.json](manifest.json)** — machine-readable IDs, relative paths, groups, transitions, dimensions, and SHA-256 hashes.
 - **[screenshots/](screenshots/)** — unchanged full-resolution JPEGs with stable numbered filenames.
-- **[AGENTS.md](AGENTS.md)** — short entry point for coding agents.
+- **AGENTS.md** — short entry point for coding agents (now a section of the [repository AGENTS.md](../../AGENTS.md)).
 
 ## Useful starting references
 

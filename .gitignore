@@ -15,7 +15,7 @@ dist-ssr/
 .env.*
 !.env.example
 
-# Python backend (not started yet)
+# Python (server/)
 __pycache__/
 *.py[cod]
 .venv/

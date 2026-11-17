@@ -1,11 +1,58 @@
-# Agent entry point
+# Agent guide: Drone Harness
 
-This folder contains the user's visual reference pack for recreating Grok Bot's web UI.
+LLM-agent drone control for the DJI RoboMaster TT: a Python flight server and a
+React web UI. Read [README.md](README.md) first.
 
-1. Read `README.md`, then use `STATE-MAP.md` to choose the relevant screen group.
-2. Read `DESIGN-NOTES.md` for layout/component guidance. Inspect the actual JPEGs before implementing a component.
-3. Use `manifest.json` for state IDs, relative image paths, dimensions, entry actions, and offline limitations. Open targeted screenshots instead of loading all 36 at once.
-4. Preserve the original JPEGs and their stable filenames. Put implementation files in the destination requested by the user.
-5. For visual comparisons, use a browser viewport of 1440 × 900. Reproduce the visible structure, spacing, colors, typography, and interaction states with reusable components.
-6. The pack uses dummy data. Cloud loading indicators and unavailable-setting messages are not evidence of the intended steady state. Do not infer backend behavior or unseen screens from them.
-7. The most useful baseline files are `01-main-window`, `05-new-bot-ready`, `11-avatar-editor`, `21-settings-general`, and `30-connect-apps` under `screenshots/`.
+## Layout
+
+| Path | What it is | Guide |
+|---|---|---|
+| `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API, built-in flight console | [server/README.md](server/README.md) |
+| `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
+| `docs/` | Proposal, design decisions, event contract, hardware context, papers, UI reference notes | |
+| `references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
+
+The server and the React app are not wired together yet. Both follow
+[docs/event-contract.md](docs/event-contract.md); keep event names aligned with it.
+
+## Server (`server/`)
+
+- Standard src layout: code in `src/drone_harness/`, tests in `tests/`, launchers in `scripts/`.
+- Packages: `drone/` (TT driver, simulator), `flight/` (DSL, flight-area check,
+  executor), `planner/` (LLM planning and review, prompts), `mission.py` (plan →
+  review → approve → fly loop and events), `api/` (HTTP server and `static/` console UI),
+  `cli.py` (entry point).
+- Setup and tests, from `server/`:
+
+  ```bash
+  uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
+  .venv/bin/python -m pytest
+  ```
+
+- Tests use the simulator and a stub LLM: no network and no drone. Keep it that way.
+- Never fly the real drone (`--drone`) unless the user asks. Safety limits live in
+  `flight/dsl.py` (`Envelope`) and are enforced before flight; do not weaken them silently.
+- Secrets live in `server/.env` (ignored). Never print or commit the API key.
+- `server/src/drone_harness/api/static/lib/` (Three.js) and `static/models/` (Tello model)
+  are vendored third-party files; keep them unchanged.
+
+## Web (`web/`)
+
+See [web/AGENTS.md](web/AGENTS.md). Use Node 24 and pnpm 10.28.2 from `web/app/`.
+
+## UI reference notes (`docs/ui-reference/`)
+
+These notes describe an original Grok Bot web UI screenshot pack (36 states at
+1440 × 900). The JPEGs and gallery are not in this checkout.
+
+1. Start with `docs/ui-reference/README.md`, then `STATE-MAP.md` to choose a screen group.
+2. `DESIGN-NOTES.md` has layout and component guidance; `manifest.json` has state IDs,
+   image paths, dimensions, entry actions, and offline limitations.
+3. Compare visuals at a 1440 × 900 viewport.
+4. The pack uses dummy data. Loading indicators and unavailable-setting messages are not
+   evidence of intended behavior; do not infer backend behavior or unseen screens from them.
+
+## Conventions
+
+- Commit messages: plain imperative summary and body. Do not add Co-Authored-By or other
+  AI attribution lines.

@@ -1,3 +1,0 @@
-# Keep the vendored Three.js renderer unchanged.
-web/lib/*.js whitespace=-space-before-tab
-*.glb binary

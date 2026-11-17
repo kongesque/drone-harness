@@ -25,13 +25,13 @@ def create_client(*, timeout: float = 60.0):
 
     key = api_key()
     if not key:
-        raise ValueError("Set DEEPSEEK_API_KEY in backend/.env to plan from natural language.")
+        raise ValueError("Set DEEPSEEK_API_KEY in server/.env to plan from natural language.")
     return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
                   timeout=timeout, max_retries=1)
 
 
 def _prompt(name: str, envelope: Envelope) -> str:
-    text = files("drone_harness.agent").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
+    text = files("drone_harness.planner").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
     values = {"skills": skills_for_prompt(), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
               "max_hover": int(envelope.max_hover_s)}

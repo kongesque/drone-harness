@@ -17,9 +17,9 @@ from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
 
-from drone_harness.session import Busy, FlightSession
+from drone_harness.mission import Busy, FlightSession
 
-WEB = Path(__file__).resolve().parent / "web"
+WEB = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
          ".glb": "model/gltf-binary"}
 STATIC = {"/": "index.html", **{f"/{p.relative_to(WEB).as_posix()}": p.relative_to(WEB).as_posix()

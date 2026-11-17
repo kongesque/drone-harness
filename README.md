@@ -1,8 +1,13 @@
 # Drone Harness
 
-A browser UI for an LLM-agent drone control demo. The current app replays local event fixtures, including mission plans, telemetry, corrections, pre-flight checks, and simulated safety controls. A RoboMaster TT backend lives in [backend/](backend/README.md) with its own web UI; it is not wired to this app yet.
+LLM-agent drone control for the DJI RoboMaster TT. Two parts:
 
-## Start the dev server
+- **[server/](server/README.md)**: the Python flight server. It plans flights from natural language, checks them against a flight area, and flies the TT (or a built-in simulator) step by step. It has its own flight console at http://127.0.0.1:8766.
+- **[web/](web/README.md)**: the React UI. It currently replays recorded event fixtures and is not yet connected to the server.
+
+To try the server, run `server/scripts/start-sim.command`; see the [server README](server/README.md).
+
+## Start the web UI
 
 Requirements: **Node.js 24** (pinned in `web/app/.node-version`) and **pnpm 10.28.2**.
 
@@ -21,15 +26,17 @@ No environment variables, API keys, or backend server are needed for the replay 
 ## Folder layout
 
 ```text
+AGENTS.md               Guide for coding agents (CLAUDE.md imports it)
 docs/
   proposal.md           Project proposal
   design-decisions.md   Architecture and UI decisions
   event-contract.md     Shared event and command contract
+  hardware-context.md   RoboMaster TT capabilities and limits
+  papers/               Reference papers (Talk-to-Fly)
   ui-reference/         Original UI reference notes and manifest
 references/
   robomaster-tt-toolkit/ DJI RoboMaster TT toolkit reference code and docs
-backend/                Python backend: natural-language flight for the RoboMaster TT,
-                        with a simulator and its own web UI (not yet wired to web/app)
+server/                 Python flight server (src/drone_harness), tests, launch scripts
 web/
   app/                  React + TypeScript + Vite application
     src/                UI, event handling, stores, and tests
@@ -44,7 +51,7 @@ The reference notes describe an original screenshot pack; its JPEGs and gallery 
 
 The [RoboMaster TT Toolkit](https://github.com/kongesque/robomaster-tt-toolkit) is kept as a trimmed [local reference](references/robomaster-tt-toolkit/README.md), from commit `623bdc1`. It includes the core toolkit, numbered examples, requirements, and hardware docs. Setup scripts, nested Git metadata, and older standalone samples are omitted. See the upstream repository for environment setup instructions.
 
-## Development commands
+## Web development commands
 
 Run from `web/app/`:
 

@@ -1,4 +1,4 @@
-"""Start Drone Harness with its local web UI: `python -m drone_harness [--drone]`."""
+"""Command line entry point: `python -m drone_harness [--drone]` or `drone-harness`."""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,13 @@ import sys
 import threading
 import webbrowser
 
-ROOT = Path(__file__).resolve().parent  # backend/: .env and runtime/ live here
+def _project_dir() -> Path:
+    """server/ when run from a source checkout (holds .env and runtime/), else the current folder."""
+    candidate = Path(__file__).resolve().parents[2]
+    return candidate if (candidate / "pyproject.toml").is_file() else Path.cwd()
+
+
+ROOT = _project_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,11 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from drone_harness.agent import Planner, api_key, create_client
+    from drone_harness.planner import Planner, api_key, create_client
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.flight import Envelope
-    from drone_harness.server import WebApp
-    from drone_harness.session import FlightSession
+    from drone_harness.api.server import WebApp
+    from drone_harness.mission import FlightSession
 
     kind = "tt" if args.drone else "sim"
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)

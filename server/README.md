@@ -1,4 +1,4 @@
-# Drone Harness backend (RoboMaster TT)
+# Drone Harness flight server
 
 Natural-language flight for the DJI RoboMaster TT (Tello Talent), based on
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly). Type a request
@@ -18,10 +18,10 @@ It is not yet connected to the React app in `../web/`.
 
 Requirements: macOS or Linux, Python 3.10+, and [uv](https://docs.astral.sh/uv/).
 
-Double-click **Start Simulator.command**, or from this folder:
+Double-click **scripts/start-sim.command** in Finder, or from this folder:
 
 ```bash
-./"Start Simulator.command"
+./scripts/start-sim.command
 ```
 
 The first run creates `.venv/` and installs the package. The UI opens at
@@ -45,7 +45,7 @@ Then set `DEEPSEEK_API_KEY` in `.env` and restart.
    join its Wi-Fi (`RMTT-xxxxxx`).
 2. On macOS, allow your terminal under **Privacy & Security → Local Network**.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
-4. Double-click **Start RoboMaster TT.command** (or run `.venv/bin/python -m drone_harness --drone`).
+4. Run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
 
 With the real drone every plan waits for **Approve and fly**. **Land now** stops
 after the current step and lands; **Emergency stop** cuts the motors at once (the
@@ -107,7 +107,7 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 Headings are relative to the takeoff heading: the TT has no compass, so the
 planner asks when a request uses north, south, east, or west.
 
-## Backend API
+## HTTP API
 
 The server listens on `127.0.0.1` only and accepts POSTs from its own page.
 
@@ -129,28 +129,27 @@ against that contract.
 ## Folder layout
 
 ```text
-backend/                     Python package `drone_harness` (installed from this folder)
-  Start Simulator.command    Start with the built-in simulator
-  Start RoboMaster TT.command  Start with the real drone
-  pyproject.toml             Package and dependencies
-  __main__.py                Command line entry point
-  server.py                  Local HTTP server for the web UI
-  session.py                 Plan → review → approve → fly loop, events
-  drone/driver.py            RoboMaster TT driver on djitellopy
-  drone/simulator.py         In-process TT emulator (same SDK commands)
-  flight/dsl.py              DSL parser, skills, flight-area check
-  flight/executor.py         Step execution and telemetry checks
-  agent/planner.py           LLM planning and plan review
-  agent/prompts/             Planner and reviewer prompts
-  web/                       Web UI, Three.js, and the Tello 3D model
-  tests/                     pytest suite (simulator and stub LLM, no network)
-  docs/talk-to-fly-paper.pdf Original Talk-to-Fly paper
-  runtime/                   Per-run JSON records (local, ignored)
+server/
+  README.md
+  pyproject.toml               Package, dependencies, `drone-harness` command
+  .env.example                 DeepSeek settings template (copy to .env)
+  scripts/
+    start-sim.command          Start with the built-in simulator
+    start-drone.command        Start with the real drone
+  src/drone_harness/
+    cli.py                     Command line entry point
+    mission.py                 Plan → review → approve → fly loop, events
+    api/server.py              Local HTTP API
+    api/static/                Flight console UI, Three.js, Tello 3D model
+    drone/driver.py            RoboMaster TT driver on djitellopy
+    drone/simulator.py         In-process TT emulator (same SDK commands)
+    flight/dsl.py              DSL parser, skills, flight-area check
+    flight/executor.py         Step execution and telemetry checks
+    planner/llm.py             LLM planning and plan review
+    planner/prompts/           Planner and reviewer prompts
+  tests/                       pytest suite (simulator and stub LLM, no network)
+  runtime/                     Per-run JSON records (local, ignored)
 ```
-
-The source files sit directly in `backend/`; `pyproject.toml` maps them to the
-import name `drone_harness`, so install the folder (`uv pip install -e .`) before
-running `python -m drone_harness`. The launchers do this on first run.
 
 ## Tests
 
@@ -172,8 +171,8 @@ and need no drone.
 
 ## Credits
 
-The flight DSL, planner design, and paper (`docs/talk-to-fly-paper.pdf`) come from
+The flight DSL, planner design, and paper ([docs/papers/talk-to-fly.pdf](../docs/papers/talk-to-fly.pdf)) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
-(Apache 2.0, see `web/models/`). Three.js r187 is MIT
-(`web/lib/`).
+(Apache 2.0, see `src/drone_harness/api/static/models/`). Three.js r187 is MIT
+(`src/drone_harness/api/static/lib/`).
