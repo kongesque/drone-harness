@@ -12,6 +12,7 @@ import { TopNav } from '@/components/layout/TopNav'
 import { NewMissionPage } from '@/components/mission/NewMissionPage'
 import { SearchDialog } from '@/components/search/SearchDialog'
 import { SettingsDialog } from '@/components/settings/SettingsDialog'
+import { ChatSkeleton, ComposerSkeleton } from '@/components/run/ChatSkeleton'
 import { RunThread } from '@/components/run/RunThread'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useEscapeHold } from '@/hooks/useEscapeHold'
@@ -56,8 +57,21 @@ function MissionView({ loading }: { loading: boolean }) {
     return id ? state.mission.runs[id]?.phase : undefined
   })
   const live = useLiveStore((state) => state.active)
-  // While a saved mission loads the page stays empty: nothing placeholder-like flashes first.
-  if (loading) return <div className="min-h-0 flex-1" aria-busy="true" />
+  // While a saved mission loads, skeletons stand in for the thread and the box.
+  if (loading) {
+    return (
+      <>
+        <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <div className="mx-auto w-full max-w-[760px] px-4 pt-4 pb-8 sm:px-6">
+            <ChatSkeleton />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
+          <ComposerSkeleton />
+        </div>
+      </>
+    )
+  }
   return (
     <>
       {!live && (
