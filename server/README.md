@@ -188,6 +188,8 @@ but these payloads are the console's own. The React UI uses the endpoints below.
 | `GET /api/ui/stream` | Contract events as Server-Sent Events, id `<session>:<seq>`. Resumes from `Last-Event-ID`; an id from an earlier server session starts over at `session.started` |
 | `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
+| `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
+| `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 
 What the bridge adds:
 
@@ -203,6 +205,16 @@ How requests map: `run.start` submits the instruction (or a preset named by
 `scenarioId`); `user.message` answers the planner's question, or starts a follow-up when
 idle; `plan.approve` approves; `safety.stop` holds (cancel the run and hover; new runs
 wait for `safety.release`), lands, or kills the motors.
+
+### Saved missions
+
+Each mission (a chat: the runs since the UI's last New mission, `chat.new`) is saved
+in a local SQLite database, `runtime/chats.sqlite3`, as it happens. Its contract
+events are renumbered from 1 and timed from the mission's start, so a saved mission
+replays in the UI like a recording; the planner's conversation history is saved with
+it. `chat.new` also clears that history, so a new mission starts fresh. `chat.rename`
+and `chat.delete` rename and permanently delete one (not while it is flying).
+Baseline episodes are not saved. To start over, stop the server and delete the file.
 
 Record a simulator flight as a replay fixture for the UI with
 `.venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl`.
@@ -221,6 +233,7 @@ server/
   src/drone_harness/
     cli.py                     Command line entry point
     mission.py                 Plan → review → approve → fly loop, events
+    chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)
     api/server.py              Local HTTP API
     api/bridge.py              Event-contract bridge for the React UI
     api/static/                Flight console UI, Three.js, Tello 3D model

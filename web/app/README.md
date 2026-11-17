@@ -4,6 +4,8 @@ The browser UI for the LLM-agent UAV control demo. It is a **view plus safety co
 
 Status: **live with the flight server, replay without**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it replays recorded runs, with stand-ins for the backend. Opening a recording leaves the live session; New mission returns to it. `?replay` in the address forces replay.
 
+The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished as a replay, and each has a ⋯ menu to rename or delete it. Without a server, Recent lists the recorded runs.
+
 ## Stack
 
 React 19, TypeScript, Vite, Tailwind v4, shadcn/ui (Radix) with lucide icons, Zustand, Vitest, Oxlint, pnpm. System fonts only and no runtime network fetches, so the UI works offline.
@@ -45,9 +47,10 @@ src/
   events/         event types, parser, reducer, selectors (no React)
   commands/       UI-to-backend request channel: live.ts (POST to the flight server), and the replay stand-in
   sources/        EventSink interface, fixtures.ts (load logs), player.ts (replay: play, pause, speed, seek),
-                  live.ts (the flight server's Server-Sent Events stream)
+                  live.ts (the flight server's Server-Sent Events stream), chats.ts (saved missions)
   store/          mission.ts (MissionState in Zustand), player.ts (replay controls and ticker),
-                  live.ts (live or replay, and which live runs the thread shows)
+                  live.ts (live or replay, and which live runs the thread shows),
+                  chats.ts (the saved missions listed in the sidebar)
   components/
     ui/           shadcn components (generated; add with the CLI)
     dev/          temporary replay bar (a dev harness; also the future "replay a recorded flight" control)

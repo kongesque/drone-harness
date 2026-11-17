@@ -49,6 +49,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
 | `preflight.confirm` | Human confirmation of "area clear" |
 | `stream.resume` | Ask for events after a given `seq` |
+| `chat.new` | Start a new mission: later runs go into a new saved chat, and the planner forgets the old conversation |
+| `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 
 ## Derived in the UI (not sent)
 
