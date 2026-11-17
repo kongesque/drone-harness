@@ -64,7 +64,8 @@ export function ChatRow({
                 type="button"
                 aria-label={`Options for ${chat.title}`}
                 className={cn(
-                  'absolute right-1 grid size-7 place-items-center rounded-md text-text-secondary transition-opacity duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  // A lighter square of its own, so it reads as a button on the highlighted row.
+                  'absolute right-1 grid size-7 place-items-center rounded-md bg-foreground/10 text-foreground transition-[opacity,background-color] duration-[120ms] ease-out hover:bg-foreground/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:bg-foreground/15',
                   // Always reachable by keyboard and touch; on a mouse it shows on hover.
                   current || menuOpen
                     ? 'opacity-100'
