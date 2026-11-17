@@ -44,27 +44,41 @@ export function MissionTitle() {
 
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]" title={reason ?? title}>
-        {title}
-      </span>
-      {chat && (
+      {chat ? (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          {/* The name and the chevron are one trigger, so the menu can span them. The chevron keeps
+              a square of its own. */}
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={`Options for ${chat.title}`}
-              className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent/60 text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:bg-accent data-[state=open]:text-foreground"
+              title={reason ?? title}
+              className="group flex h-9 min-w-0 items-center gap-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <ChevronDown className="size-4" aria-hidden />
+              <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
+              <span
+                aria-hidden
+                className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent/60 text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground"
+              >
+                <ChevronDown className="size-4" />
+              </span>
             </button>
           </DropdownMenuTrigger>
+          {/* As wide as the name and chevron, right edges lined up with the chevron; a short name
+              gets a little extra width to the left so the items still fit. */}
           <MissionMenuContent
-            align="start"
+            align="end"
+            sideOffset={6}
+            className="w-(--radix-dropdown-menu-trigger-width) min-w-40"
             close={() => setMenuOpen(false)}
             onRename={() => setEditing(true)}
             onDelete={() => setConfirming(true)}
           />
         </DropdownMenu>
+      ) : (
+        <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]" title={title}>
+          {title}
+        </span>
       )}
       {reason && (
         <span role="status" className="truncate text-xs text-text-secondary">
