@@ -112,6 +112,7 @@ function App() {
           return
         }
         // No flight server: there is nothing saved to open, so `/c/<id>` falls back to the replay.
+        useChatsStore.setState({ opening: null })
         if (window.location.pathname !== '/') window.history.replaceState(null, '', '/')
         const { fixture, load } = usePlayerStore.getState()
         if (fixture === null && FIXTURE_NAMES.length > 0) {

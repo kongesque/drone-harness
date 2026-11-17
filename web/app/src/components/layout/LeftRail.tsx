@@ -40,6 +40,8 @@ export function LeftRail() {
   const shownChat = useShownChatId()
   const selectedChat = opening ?? shownChat
   const showChats = available === true && loaded && saving
+  // Until the server has answered, the list is skeleton rows, not the recorded runs it would swap out.
+  const listPending = available === null || (available === true && !loaded)
   const openError = useChatsStore((state) => state.openError)
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
   const setSettingsOpen = useLayoutStore((state) => state.setSettingsOpen)
@@ -115,7 +117,13 @@ export function LeftRail() {
             )}
           >
             <ul className="min-h-0 space-y-0.5 overflow-hidden">
-              {showChats
+              {listPending
+                ? ['w-2/3', 'w-1/2', 'w-3/5'].map((width) => (
+                    <li key={width} className="flex h-9 items-center px-3" aria-hidden>
+                      <div className={cn('h-3.5 rounded-md bg-muted motion-safe:animate-pulse', width)} />
+                    </li>
+                  ))
+                : showChats
                 ? chats.map((chat) => (
                     <ChatRow
                       key={chat.id}

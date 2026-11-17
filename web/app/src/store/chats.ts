@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { sendCommand, type SendResult } from '@/commands/channel'
 import { createLiveChannel } from '@/commands/live'
+import { parseRoute } from '@/lib/routes'
 import { fetchChats, type ChatSummary } from '@/sources/chats'
 import { useMissionStore } from './mission'
 
@@ -35,10 +36,20 @@ async function request(message: Parameters<typeof sendCommand>[0]): Promise<Send
   return (await server.send(message)) ?? { accepted: true }
 }
 
+function initialOpening(): string | null {
+  try {
+    const route = parseRoute(window.location.pathname)
+    return route.kind === 'chat' ? route.id : null
+  } catch {
+    return null
+  }
+}
+
 export const useChatsStore = create<ChatsStore>()((set, get) => ({
   loaded: false,
   saving: false,
-  opening: null,
+  // Loading `/c/<id>` starts out opening that mission, so the first paint is its skeleton.
+  opening: initialOpening(),
   openError: null,
   current: null,
   chats: [],
@@ -47,7 +58,8 @@ export const useChatsStore = create<ChatsStore>()((set, get) => ({
       const list = await fetchChats()
       set({ loaded: true, ...list })
     } catch {
-      // Keep the last list; the server may be restarting.
+      // Keep the last list; the server may be restarting. Stop waiting for a first answer.
+      set((state) => (state.loaded ? state : { loaded: true }))
     }
   },
   rename: async (id, title) => {
