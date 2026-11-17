@@ -16,9 +16,10 @@ export function RightPanel() {
   const wanted = useLayoutStore((state) => state.rightOpen)
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
-  // Closed while a mission loads, so the last one's data is not shown beside its skeleton.
   const opening = useChatsStore((state) => state.opening !== null)
   const open = wanted && hasMission && !opening
+  // Keep the chat column steady while loading, with the previous mission's panel hidden.
+  const reserveSpace = wanted && opening && !compact
   return (
     <>
       {compact && open && <div className="absolute inset-0 z-10 bg-overlay" onClick={() => setOpen(false)} aria-hidden />}
@@ -28,11 +29,12 @@ export function RightPanel() {
         className={cn(
           'shrink-0 overflow-hidden bg-background',
           compact && 'absolute inset-y-0 right-0 z-20',
-          open ? 'w-[22rem] max-w-[calc(100vw-3rem)] border-l-[0.5px] border-border' : 'w-0',
+          open || reserveSpace ? 'w-[22rem] max-w-[calc(100vw-3rem)] border-l-[0.5px] border-border' : 'w-0',
+          reserveSpace && 'invisible',
           compact && open && 'shadow-2xl',
         )}
       >
-        <div className="h-full w-full">
+        <div className={cn('h-full w-full', reserveSpace && 'hidden')}>
           <StatePanel />
         </div>
       </aside>

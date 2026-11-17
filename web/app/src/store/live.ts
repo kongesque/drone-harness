@@ -162,7 +162,7 @@ export async function openChat(id: string): Promise<string | null> {
   const live = useLiveStore.getState()
   const chats = useChatsStore
   chats.setState({ opening: id, openError: null })
-  // Never leave the skeleton up for good, whatever goes wrong.
+  // Always clear the loading state, whatever goes wrong.
   const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
   const done = () => {
     clearTimeout(giveUp)

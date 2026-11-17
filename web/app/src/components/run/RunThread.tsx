@@ -2,7 +2,8 @@ import { ArrowDown } from 'lucide-react'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
 import { useVisibleRunIds } from '@/store/live'
-import { ChatSkeleton } from './ChatSkeleton'
+import { ChatLoading } from './ChatLoading'
+import { cn } from '@/lib/utils'
 import { RunCard } from './RunCard'
 
 function UserMessage({ runId }: { runId: string }) {
@@ -28,9 +29,9 @@ export function RunThread() {
       {/* The scrollbar gutter is reserved on both sides, so the column sits at the same place, centered
             under the replay bar and over the message box, whether or not the thread is tall enough to scroll. */}
       <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-        <div ref={contentRef} className="@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6">
+        <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6', runIds.length === 0 && 'h-full')}>
           {runIds.length === 0 ? (
-            <ChatSkeleton />
+            <ChatLoading />
           ) : (
             runIds.map((runId, index) => (
               <div key={runId} className="flex flex-col gap-4">
