@@ -9,7 +9,7 @@ flies it one step at a time while live telemetry checks each step.
 It runs on the Tello SDK 3.0 through [djitellopy](https://github.com/damiafuentes/DJITelloPy),
 the same library as the [toolkit reference](../docs/references/robomaster-tt-toolkit/README.md).
 A built-in simulator speaks the same SDK commands, so everything works without
-the drone. The bundled web UI shows a live 3D view, the plan, each step's
+the drone. The React web UI shows a live 3D view, the plan, each step's
 result, and safety controls.
 
 The React app in `../web/` drives the same server live through the [event contract](../docs/event-contract.md); see [For the React UI](#for-the-react-ui).
@@ -24,8 +24,10 @@ Double-click **scripts/start-sim.command** in Finder, or from this folder:
 ./scripts/start-sim.command
 ```
 
-The first run creates `.venv/` and installs the package. The UI opens at
-**http://127.0.0.1:8766**. Try a preset, or type a plan directly:
+The first run creates `.venv/` and installs the package. The HTTP API listens at
+**http://127.0.0.1:8766**; it does not serve a web page or open a browser.
+Start the [React UI](../README.md#start-the-web-ui) separately and open
+**http://127.0.0.1:5173**. Try a quick flight, or type a plan directly:
 
 ```text
 /dsl tk(1);sq(1);ld;
@@ -53,12 +55,12 @@ get a larger token budget but take several seconds longer.
 
 With the real drone every plan waits for **Approve and fly**. **Land now** interrupts the current move with the SDK `stop` command (the drone
 hovers at once) and then lands; **Emergency stop** cuts the motors at once (the
-drone falls). Ctrl+C in Terminal, or **Land and end session**, lands before exiting.
+drone falls). Ctrl+C in Terminal lands before exiting.
 
 ## Options
 
 ```text
-python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766] [--no-browser]
+python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
                       [--approve | --no-approve] [--no-review]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
@@ -154,29 +156,20 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
-- The console shows progress and follows the current episode. **Stop baseline and
-  land** stops after the current episode.
+- The terminal reports progress and the React UI follows the current episode.
+  Hold or Land in the UI cancels the baseline and lands; Ctrl+C lands and exits.
 - Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
   `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
   and 10 Hz ground-truth samples per episode).
 
 ## HTTP API
 
-The server listens on `127.0.0.1` only and accepts POSTs from its own page.
-
-| Request | Purpose |
-|---|---|
-| `GET /api/state` | Telemetry, current run, pending question or approval, recent log |
-| `GET /api/events?after=N` | Ordered events (`seq`, `t`, `type`, ...) |
-| `POST /api/mission` `{"text"}` | Natural-language request, or `/dsl <plan>` |
-| `POST /api/preset` `{"name"}` | `hop`, `forward_back`, or `square` |
-| `POST /api/reply` `{"id", "text"}` or `{"id", "approve"}` | Answer a question or approve a plan |
-| `POST /api/safety` `{"action"}` | `land` or `emergency` |
-| `POST /api/shutdown` | Land if needed and stop |
-
-Event types reuse names from [the event contract](../docs/event-contract.md)
-(`run.started`, `plan.created`, `task.started`, `verify.result`, `run.finished`, ...),
-but these payloads are the console's own. The React UI uses the endpoints below.
+The server listens on `127.0.0.1` only. POSTs require a matching local Host and
+Origin; the React UI's Vite proxy forwards same-origin requests accordingly.
+Only the `/api/ui/*` endpoints below are served. The former bundled console,
+static-file routes, and `/api/state`, `/api/events`, `/api/mission`, `/api/preset`,
+`/api/reply`, `/api/safety`, and `/api/shutdown` routes have been removed.
+Use Ctrl+C in Terminal to land and stop the server.
 
 ### For the React UI
 
@@ -236,7 +229,7 @@ server/
     chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)
     api/server.py              Local HTTP API
     api/bridge.py              Event-contract bridge for the React UI
-    api/static/                Flight console UI, Three.js, Tello 3D model
+    api/static/                Preserved third-party assets; model imported by the React UI
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)
     flight/dsl.py              DSL parser, skills, flight-area check
@@ -271,5 +264,6 @@ and need no drone.
 The flight DSL, planner design, and paper ([docs/papers/talk-to-fly.pdf](../docs/papers/talk-to-fly.pdf)) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
-(Apache 2.0, see `src/drone_harness/api/static/models/`). Three.js r187 is MIT
-(`src/drone_harness/api/static/lib/`).
+(Apache 2.0, see `src/drone_harness/api/static/models/`). The preserved Three.js r187 reference files are MIT
+(`src/drone_harness/api/static/lib/`). These assets are not served or packaged by
+the flight server; the React build imports the Tello model from this checkout.

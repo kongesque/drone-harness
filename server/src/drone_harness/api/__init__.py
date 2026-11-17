@@ -1,4 +1,4 @@
-"""Local HTTP API and the bundled flight console UI (static/)."""
+"""Local HTTP API and event-contract bridge for the React UI."""
 from .server import WebApp
 
 __all__ = ["WebApp"]

@@ -38,7 +38,7 @@ def test_session_plans_reviews_and_flies(sim_drone):
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("Take off and go forward a metre")
     wait_idle(session)
-    run = session.snapshot()["run"]
+    run = session.run.to_dict()
     assert run["result"] == "completed"
     assert [s["status"] for s in run["steps"]] == ["verified", "unverified"]
     assert sim_drone.flying
@@ -52,7 +52,7 @@ def test_rejected_plan_is_replanned_with_feedback(sim_drone):
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("fly forward a lot")
     wait_idle(session)
-    assert session.snapshot()["run"]["plan"] == "tk(1);mf(4);"
+    assert session.run.to_dict()["plan"] == "tk(1);mf(4);"
     assert "rejected" in llm.requests[1]["messages"][1]["content"]
     session.close()
 
@@ -67,7 +67,7 @@ def test_question_then_answer_then_approval(sim_drone):
     assert prompt["plan"] == "tk(1.5);"
     session.reply(prompt["id"], approve=True)
     wait_idle(session)
-    assert session.snapshot()["run"]["result"] == "completed"
+    assert session.run.to_dict()["result"] == "completed"
     assert sim_drone.height() == pytest.approx(1.5, abs=0.2)
     session.close()
 
@@ -77,7 +77,7 @@ def test_rejecting_approval_flies_nothing(sim_drone):
     session.submit("/dsl tk(1);")
     session.reply(_wait_prompt(session, "approval")["id"], approve=False)
     wait_idle(session)
-    assert session.snapshot()["run"]["result"] == "cancelled"
+    assert session.run.to_dict()["result"] == "cancelled"
     assert not sim_drone.flying
     session.close()
 
@@ -90,7 +90,7 @@ def test_land_cancels_and_lands(sim_drone):
         time.sleep(0.01)
     session.land()
     wait_idle(session)
-    assert session.snapshot()["run"]["result"] == "cancelled"
+    assert session.run.to_dict()["result"] == "cancelled"
     assert not sim_drone.flying
     session.close()
 
@@ -105,7 +105,7 @@ def test_natural_language_needs_api_key(sim_drone):
 def _wait_prompt(session, kind, timeout=5):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        prompt = session.snapshot()["prompt"]
+        prompt = dict(session.prompt) if session.prompt else None
         if prompt and prompt["kind"] == kind:
             return prompt
         time.sleep(0.01)
@@ -123,7 +123,7 @@ def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):
     session = FlightSession(sim_drone, planner=Planner(FakeLLM(""), model="m", thinking=False))
     session.submit("fly")
     wait_idle(session)
-    run = session.snapshot()["run"]
+    run = session.run.to_dict()
     assert run["result"] == "failed" and "reply was empty" in run["summary"]
     session.close()
 
@@ -134,14 +134,14 @@ def test_land_interrupts_a_long_move(sim_drone):
     session.submit("/dsl tk(1);mf(5);")
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and not any(
-            s["status"] == "running" and s["command"] == "mf(5);" for s in (session.snapshot()["run"] or {}).get("steps", [])):
+            s["status"] == "running" and s["command"] == "mf(5);" for s in (session.run.steps if session.run else [])):
         time.sleep(0.01)
     time.sleep(0.1)
     started = time.monotonic()
     session.land()
     wait_idle(session)
     assert time.monotonic() - started < 0.4  # the 10.6 s (0.53 s scaled) move was cut short
-    run = session.snapshot()["run"]
+    run = session.run.to_dict()
     assert run["result"] == "cancelled" and run["steps"][1]["status"] == "cancelled"
     assert not sim_drone.flying and "stop" in sim_drone.tello.log
     session.close()

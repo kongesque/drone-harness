@@ -7,7 +7,7 @@ React web UI. Read [README.md](README.md) first.
 
 | Path | What it is | Guide |
 |---|---|---|
-| `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API, built-in flight console | [server/README.md](server/README.md) |
+| `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API for the React UI | [server/README.md](server/README.md) |
 | `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
 | `docs/` | Proposal, design decisions, event contract, hardware context, papers, UI reference notes, TT toolkit reference | |
 | `docs/references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
@@ -22,7 +22,7 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 - Standard src layout: code in `src/drone_harness/`, tests in `tests/`, launchers in `scripts/`.
 - Packages: `drone/` (TT driver, simulator), `flight/` (DSL, flight-area check,
   executor), `planner/` (LLM planning and review, prompts), `mission.py` (plan →
-  review → approve → fly loop and events), `api/` (HTTP server and `static/` console UI),
+  review → approve → fly loop and events), `api/` (HTTP server and React event bridge),
   `cli.py` (entry point).
 - Setup and tests, from `server/`:
 

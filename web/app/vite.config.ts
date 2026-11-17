@@ -32,7 +32,7 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       // Shared JSONL event logs live outside app/ so the backend can use them too.
       '@fixtures': fileURLToPath(new URL('../fixtures', import.meta.url)),
-      // The Tello model the flight server's console uses, loaded from there rather than copied.
+      // The preserved Tello model asset, imported directly from the source checkout.
       '@tello-model': TELLO_MODELS,
     },
   },

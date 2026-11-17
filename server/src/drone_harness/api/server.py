@@ -1,14 +1,4 @@
-"""Loopback-only HTTP server for the bundled web UI.
-
-GET  /api/state            UI snapshot (telemetry, run, prompt, recent log)
-GET  /api/events?after=N   Ordered session events after sequence N
-POST /api/mission          {"text": "..."}             natural language, or "/dsl <plan>"
-POST /api/preset           {"name": "square"}
-POST /api/reply            {"id": 1, "text": "..."} or {"id": 1, "approve": true}
-POST /api/safety           {"action": "land" | "emergency"}
-POST /api/shutdown         land if needed and stop the server
-
-The React UI (web/app) uses the event contract in docs/event-contract.md instead:
+"""Loopback-only HTTP API for the React UI (web/app).
 
 GET  /api/ui/events?after=N   Contract events after sequence N, and the last seq, as JSON
 GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
@@ -16,29 +6,20 @@ GET  /api/ui/stream           The same events as Server-Sent Events. Resumes fro
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
-
-During a baseline run, /api/state adds a "benchmark" progress block and follows
-the current episode; "land" stops the baseline after landing.
 """
 from __future__ import annotations
 
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
 
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.chats import ChatStore
-from drone_harness.mission import Busy, FlightSession
+from drone_harness.mission import FlightSession
 
-WEB = Path(__file__).resolve().parent / "static"
 STREAM_HEARTBEAT_S = 15.0
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-         ".glb": "model/gltf-binary"}
-STATIC = {"/": "index.html", **{f"/{p.relative_to(WEB).as_posix()}": p.relative_to(WEB).as_posix()
-                                for p in WEB.rglob("*") if p.suffix in TYPES}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -72,18 +53,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_host():
             return self._json(403, {"error": "Local UI only"})
         url = urlparse(self.path)
-        session = self.app.session
-        if url.path == "/api/state":
-            state = session.snapshot()
-            if self.app.benchmark is not None:
-                state["benchmark"] = self.app.benchmark.snapshot()
-            return self._json(200, state)
-        if url.path == "/api/events":
-            try:
-                after = int(parse_qs(url.query).get("after", ["0"])[0])
-            except ValueError:
-                return self._json(400, {"error": "after must be an integer"})
-            return self._json(200, {"events": session.events_after(after)})
         if url.path == "/api/ui/events":
             try:
                 after = int(parse_qs(url.query).get("after", ["0"])[0])
@@ -103,11 +72,7 @@ class Handler(BaseHTTPRequestHandler):
             if chat is None:
                 return self._json(404, {"error": "No such mission"})
             return self._json(200, chat)
-        name = STATIC.get(url.path)
-        if name is None:
-            return self._json(404, {"error": "Not found"})
-        path = WEB / name
-        self._send(200, path.read_bytes(), TYPES[path.suffix])
+        return self._json(404, {"error": "Not found"})
 
     def _stream(self, query: dict):
         """Server-Sent Events: one contract event per message, with id "<session>:<seq>"."""
@@ -162,48 +127,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self._json(400, {"error": "Expected a small JSON object"})
-        session = self.app.session
-        benchmark = self.app.benchmark
-        if benchmark is not None and benchmark.running and self.path in ("/api/mission", "/api/preset", "/api/reply"):
-            return self._json(409, {"error": "A baseline is running. Stop it first."})
         if self.path == "/api/ui/command":
             return self._command(body)
-        try:
-            if self.path == "/api/mission":
-                text = body.get("text")
-                if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
-                    return self._json(400, {"error": "Enter a command of 1–1000 characters"})
-                session.submit(text)
-            elif self.path == "/api/preset":
-                session.run_preset(str(body.get("name")))
-            elif self.path == "/api/reply":
-                approve = body.get("approve")
-                text = body.get("text")
-                if not isinstance(body.get("id"), int) or (approve is not None and not isinstance(approve, bool)) \
-                        or (text is not None and (not isinstance(text, str) or len(text) > 1000)):
-                    return self._json(400, {"error": "Invalid reply"})
-                session.reply(body["id"], text=text, approve=approve)
-            elif self.path == "/api/safety":
-                action = body.get("action")
-                if action == "land":
-                    if benchmark is not None and benchmark.running:
-                        benchmark.cancel()
-                    else:
-                        session.land()
-                elif action == "emergency":
-                    session.emergency()
-                else:
-                    return self._json(400, {"error": "Unknown safety action"})
-            elif self.path == "/api/shutdown":
-                threading.Thread(target=self.app.shutdown, daemon=True).start()
-            else:
-                return self._json(404, {"error": "Not found"})
-        except KeyError:
-            return self._json(400, {"error": "Unknown preset"})
-        except (Busy, ValueError) as exc:
-            return self._json(409, {"error": str(exc)})
-        return self._json(202, {"accepted": True})
-
+        return self._json(404, {"error": "Not found"})
 
     def _command(self, message: dict):
         kind = message.get("type")

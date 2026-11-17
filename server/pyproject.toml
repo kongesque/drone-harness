@@ -1,7 +1,7 @@
 [project]
 name = "drone-harness-server"
 version = "0.2.0"
-description = "Natural-language flight for the DJI RoboMaster TT, with a local web UI and simulator"
+description = "Natural-language flight for the DJI RoboMaster TT, with a local HTTP API and simulator"
 requires-python = ">=3.10"
 dependencies = [
     "djitellopy==2.5.0",
@@ -23,7 +23,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-drone_harness = ["api/static/*", "api/static/lib/*", "api/static/models/*", "planner/prompts/*.txt", "eval/scenarios/*.json", "eval/scenarios/full/*.json"]
+drone_harness = ["planner/prompts/*.txt", "eval/scenarios/*.json", "eval/scenarios/full/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

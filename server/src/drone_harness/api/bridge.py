@@ -1,6 +1,6 @@
 """Bridge from a FlightSession to the React UI's event contract.
 
-The flight session keeps its own event log for the bundled console. This module
+The flight session keeps an internal event log. This module
 translates that log, as it happens, into the events and requests defined in
 `docs/event-contract.md` (field shapes in `web/app/src/events/types.ts`), so the
 React app can drive the simulator or the TT live.

@@ -34,32 +34,50 @@ def call(app, path, body=None, origin=True, host=None):
         return error.code, json.loads(error.read())
 
 
-def test_serves_ui_and_state(app):
-    assert call(app, "/")[0] == 200
-    status, state = call(app, "/api/state")
-    assert status == 200 and state["mode"] == "sim" and state["llm"] is False
+@pytest.mark.parametrize("path", [
+    "/", "/index.html", "/style.css", "/viewer.js", "/lib/three.module.js", "/models/tello.glb",
+    "/api/state", "/api/events?after=0",
+])
+def test_legacy_ui_and_read_routes_are_removed(app, path):
+    assert call(app, path) == (404, {"error": "Not found"})
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/mission", {"text": "/dsl tk(1);ld;"}),
+    ("/api/preset", {"name": "hop"}),
+    ("/api/reply", {"id": 1, "approve": True}),
+    ("/api/safety", {"action": "land"}),
+    ("/api/shutdown", {}),
+])
+def test_legacy_command_routes_are_removed(app, path, body):
+    assert call(app, path, body) == (404, {"error": "Not found"})
+    assert not app.session.busy and not app.stopped.is_set()
 
 
 def test_rejects_foreign_host_and_origin(app):
-    assert call(app, "/api/state", host="evil.example")[0] == 403
-    assert call(app, "/api/preset", {"name": "hop"}, origin=False)[0] == 403
+    assert call(app, "/api/ui/events", host="evil.example")[0] == 403
+    assert call(app, "/api/ui/command", {"type": "run.start", "scenarioId": "hop"}, origin=False)[0] == 403
 
 
 def test_dsl_mission_flies_and_events_stream(app):
-    assert call(app, "/api/mission", {"text": "/dsl tk(1);ld;"})[0] == 202
+    assert call(app, "/api/ui/command", {"type": "run.start", "instruction": "/dsl tk(1);ld;"})[0] == 202
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        run = call(app, "/api/state")[1]["run"]
-        if run and run["result"]:
+        events = call(app, "/api/ui/events?after=0")[1]["events"]
+        finished = next((e for e in events if e["type"] == "run.finished"), None)
+        if finished:
             break
         time.sleep(0.05)
-    assert run["result"] == "completed"
-    events = call(app, "/api/events?after=0")[1]["events"]
+    assert finished and finished["outcome"] == "success"
     assert [e["seq"] for e in events] == sorted(e["seq"] for e in events)
-    assert {"run.started", "plan.created", "verify.result", "run.finished"} <= {e["type"] for e in events}
-    assert call(app, "/api/events?after=" + str(events[-1]["seq"]))[1]["events"] == []
+    assert {"session.started", "run.started", "plan.created", "verify.result", "run.finished"} <= {e["type"] for e in events}
+    assert call(app, "/api/ui/events?after=not-a-number")[0] == 400
+    # Stop sampling before checking that the cursor excludes all earlier events.
+    app.bridge.close()
+    last_seq = call(app, "/api/ui/events")[1]["lastSeq"]
+    assert call(app, "/api/ui/events?after=" + str(last_seq))[1]["events"] == []
 
 
 def test_natural_language_without_key_is_refused(app):
-    status, body = call(app, "/api/mission", {"text": "fly a square"})
-    assert status == 409 and "DEEPSEEK_API_KEY" in body["error"]
+    status, body = call(app, "/api/ui/command", {"type": "run.start", "instruction": "fly a square"})
+    assert status == 409 and "DEEPSEEK_API_KEY" in body["reason"]

@@ -8,8 +8,7 @@ import { PAD_POSE, scenePose, trailPoints, type ScenePose } from '@/lib/simPose'
 import { useMissionStore } from '@/store/mission'
 
 /**
- * The simulated TT in 3D, in the drone camera's 4:3 box. Adapted from the flight server's console
- * (server/src/drone_harness/api/static/viewer.js): ground, grid, takeoff pad, heading labels, the
+ * The simulated TT in 3D, in the drone camera's 4:3 box: ground, grid, takeoff pad, heading labels, the
  * Tello model with counter-rotating rotors, the flown trail, and a tether down to the ground.
  *
  * It follows the latest run's telemetry through a store subscription, so samples never re-render

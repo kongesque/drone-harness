@@ -6,7 +6,6 @@ from pathlib import Path
 import signal
 import sys
 import threading
-import webbrowser
 
 def _project_dir() -> Path:
     """server/ when run from a source checkout (holds .env and runtime/), else the current folder."""
@@ -22,8 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--drone", action="store_true",
                         help="Fly the real RoboMaster TT (join its Wi-Fi first). Default: built-in simulator")
     parser.add_argument("--host", default="192.168.10.1", help="Drone IP address (default %(default)s)")
-    parser.add_argument("--port", type=int, default=8766, help="Web UI port (default %(default)s)")
-    parser.add_argument("--no-browser", action="store_true", help="Do not open the web UI automatically")
+    parser.add_argument("--port", type=int, default=8766, help="HTTP API port (default %(default)s)")
     approval = parser.add_mutually_exclusive_group()
     approval.add_argument("--approve", dest="approve", action="store_true", default=None,
                           help="Ask before flying each plan (default with --drone)")
@@ -114,7 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)
         return 1
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=app.shutdown, daemon=True).start())
-    print(f"Web UI: {app.url}  (Ctrl+C lands and quits)", flush=True)
+    print(f"HTTP API: {app.url}  (Ctrl+C lands and quits)", flush=True)
+    print("Start the React UI separately; see web/README.md.", flush=True)
     if args.baseline:
         if planner is None:
             app.shutdown()
@@ -141,8 +140,6 @@ def main(argv: list[str] | None = None) -> int:
               f"episodes ({args.suite} suite, {runner.progress['mode']}, flight area {args.max_height} m high, "
               f"{args.max_radius} m out). Results: {runner.folder}", flush=True)
         threading.Thread(target=run_baseline, name="baseline", daemon=True).start()
-    if not args.no_browser:
-        webbrowser.open(app.url)
     try:
         app.serve_forever()
     except KeyboardInterrupt:

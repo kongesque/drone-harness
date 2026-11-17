@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Start Drone Harness with the built-in RoboMaster TT simulator and open the flight console.
+# Start Drone Harness with the built-in RoboMaster TT simulator and its HTTP API.
 set -eu
 cd -- "${0:A:h:h}"  # server/
 if [[ ! -x .venv/bin/python ]]; then

@@ -1,9 +1,8 @@
 """One flight session: plan, review, approve, fly, and report, with an event log.
 
-The session owns all mission state and safety decisions; a UI only reads
-`snapshot()` / `events_after()` and sends requests. Event type names follow
-`docs/event-contract.md` at the repository root so a future UI bridge can map
-them, but the payloads are not yet validated against that contract.
+The session owns all mission state and safety decisions. The API bridge
+translates its internal event log into the React UI's event contract in
+`docs/event-contract.md` at the repository root.
 """
 from __future__ import annotations
 
@@ -12,7 +11,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import itertools
 import json
-import math
 from pathlib import Path
 import queue
 import threading
@@ -89,19 +87,6 @@ class EventLog:
         with self._lock:
             return [e for e in self._events if e["seq"] > seq]
 
-    def recent(self, count: int) -> list[dict]:
-        with self._lock:
-            return list(self._events)[-count:]
-
-
-def _describe(event: dict) -> str:
-    kind = event["type"]
-    if kind == "task.started":
-        return f"Step {event['index'] + 1}: {event['command']}"
-    if kind == "verify.result":
-        return f"{event['command']} {event['status']}: {event['reason']}"
-    return event.get("summary") or event.get("text") or kind
-
 
 class FlightSession:
     def __init__(self, drone: TelloDriver, *, planner=None, envelope: Envelope | None = None,
@@ -130,7 +115,6 @@ class FlightSession:
         self._prompt_ids = itertools.count(1)
         self._call_ids = itertools.count(1)
         self._holding = False
-        self._telemetry: dict = {}
         self._land_requested = False
         self.folder = None
         if runtime_dir is not None:
@@ -222,37 +206,13 @@ class FlightSession:
         self._worker.join(timeout=30)
         self.drone.close()
 
-    # ---- state for a UI ------------------------------------------------------
+    # ---- session state ------------------------------------------------------
     @property
     def busy(self) -> bool:
         return self._busy
 
     def events_after(self, seq: int) -> list[dict]:
         return self.events.after(seq)
-
-    def snapshot(self) -> dict:
-        t = dict(self._telemetry) or self.drone.telemetry()
-        yaw = t.get("yaw") or 0.0
-        with self._lock:
-            prompt = dict(self.prompt) if self.prompt else None
-            run = self.run.to_dict() if self.run else None
-        return {
-            "mode": self.drone.kind, "connected": t.get("connected", False), "fresh": t.get("fresh", False),
-            "flying": t.get("flying", False), "battery": t.get("battery"), "height": t.get("z"),
-            "yaw": t.get("yaw"), "speed": t.get("speed"), "tof": t.get("tof_m"),
-            "temperature": t.get("temperature_c"), "flight_time": t.get("flight_time_s"),
-            "expansion": t.get("expansion"),
-            # Viewer frame: x = right of takeoff heading, y = up, z = backward.
-            "position": [t.get("y", 0.0), t.get("z", 0.0), -t.get("x", 0.0)],
-            "attitude": [math.radians(t.get("roll", 0)), math.radians(t.get("pitch", 0)), math.radians(yaw)],
-            "trail": [[y, z, -x] for x, y, z in list(self.drone.trail)],
-            "busy": self._busy, "llm": self.planner is not None, "require_approval": self.require_approval,
-            "limits": vars(self.envelope), "presets": {k: v[0] for k, v in PRESETS.items()},
-            "run": run, "prompt": prompt,
-            "log": [{"seq": e["seq"], "time": e["time"], "type": e["type"], "summary": _describe(e)}
-                    for e in self.events.recent(40) if e["type"] != "telemetry.sample"],
-            "last_seq": (self.events.recent(1) or [{"seq": 0}])[0]["seq"],
-        }
 
     # ---- internals -----------------------------------------------------------
     def _enqueue(self, text: str, source: str, dsl: str | None):
@@ -281,7 +241,7 @@ class FlightSession:
     def _sample(self):
         while not self._stop.wait(0.1):
             try:
-                self._telemetry = self.drone.telemetry()
+                self.drone.telemetry()
             except Exception:
                 continue
             while self.drone.notices:

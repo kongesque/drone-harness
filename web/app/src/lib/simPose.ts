@@ -2,8 +2,7 @@ import type { TelemetryPoint } from '@/events'
 
 /**
  * Telemetry to the simulation view's scene, in metres and radians. The scene is Y-up, with the
- * takeoff heading along -Z and right along +X, the same frame as the flight server's console
- * (server/src/drone_harness/api/static/viewer.js). Kept free of Three.js so it can be tested.
+ * takeoff heading along -Z and right along +X. Kept free of Three.js so it can be tested.
  */
 export interface ScenePose {
   x: number
