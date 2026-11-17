@@ -58,7 +58,8 @@ src/
     composer/     the message box: starts or steers a run, and the / drone commands menu
     mission/      the New mission page (instruction box and scenarios)
     run/          the Run view: thread, run card, task rows, callouts, status line, report
-    state/        live session panel: camera placeholder, metric tiles, flight recorder (SVG)
+    state/        live session panel: the camera box (a 3D view of the simulated TT in SIM mode,
+                  Three.js, loaded on demand), metric tiles, flight recorder (SVG)
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
     preflight/    the pre-flight checklist
     compare/                                                      [planned]
