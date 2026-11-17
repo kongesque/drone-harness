@@ -12,7 +12,7 @@ A built-in simulator speaks the same SDK commands, so everything works without
 the drone. The bundled web UI shows a live 3D view, the plan, each step's
 result, and safety controls.
 
-It is not yet connected to the React app in `../web/`.
+The React app in `../web/` drives the same server live through the [event contract](../docs/event-contract.md); see [For the React UI](#for-the-react-ui).
 
 ## Quick start
 
@@ -175,9 +175,37 @@ The server listens on `127.0.0.1` only and accepts POSTs from its own page.
 | `POST /api/shutdown` | Land if needed and stop |
 
 Event types reuse names from [the event contract](../docs/event-contract.md)
-(`run.started`, `plan.created`, `task.started`, `verify.result`, `run.finished`, ...)
-so a later bridge to the React app can map them. Payloads are not yet validated
-against that contract.
+(`run.started`, `plan.created`, `task.started`, `verify.result`, `run.finished`, ...),
+but these payloads are the console's own. The React UI uses the endpoints below.
+
+### For the React UI
+
+`api/bridge.py` translates the session's events, as they happen, into the
+[event contract](../docs/event-contract.md) (shapes in `web/app/src/events/types.ts`).
+
+| Request | Purpose |
+|---|---|
+| `GET /api/ui/stream` | Contract events as Server-Sent Events, id `<session>:<seq>`. Resumes from `Last-Event-ID`; an id from an earlier server session starts over at `session.started` |
+| `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
+| `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
+
+What the bridge adds:
+
+- `session.started`, link states, and pre-flight checks when the server starts.
+- Task ids, actions, and expectations (target, tolerance, baseline) from the compiled plan
+  and the drone state when each step starts. The strategy is `rule_based` with a retry cap
+  of 1: the executor's one residual correction is reported as `correction.chosen`.
+- `telemetry.sample` at 5 Hz while a run is active or the drone flies, and, in the
+  simulator only, `truth.sample` and a ground-truth verdict on each run: did the drone end
+  where the plan says (within 0.3 m, 0.2 m in height, 10° in heading)?
+
+How requests map: `run.start` submits the instruction (or a preset named by
+`scenarioId`); `user.message` answers the planner's question, or starts a follow-up when
+idle; `plan.approve` approves; `safety.stop` holds (cancel the run and hover; new runs
+wait for `safety.release`), lands, or kills the motors.
+
+Record a simulator flight as a replay fixture for the UI with
+`.venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl`.
 
 ## Folder layout
 
@@ -189,10 +217,12 @@ server/
   scripts/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone
+    record_fixture.py          Record a simulator flight as a UI replay fixture
   src/drone_harness/
     cli.py                     Command line entry point
     mission.py                 Plan → review → approve → fly loop, events
     api/server.py              Local HTTP API
+    api/bridge.py              Event-contract bridge for the React UI
     api/static/                Flight console UI, Three.js, Tello 3D model
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)

@@ -3,9 +3,22 @@
 LLM-agent drone control for the DJI RoboMaster TT. Two parts:
 
 - **[server/](server/README.md)**: the Python flight server. It plans flights from natural language, checks them against a flight area, and flies the TT (or a built-in simulator) step by step. It has its own flight console at http://127.0.0.1:8766.
-- **[web/](web/README.md)**: the React UI. It currently replays recorded event fixtures and is not yet connected to the server.
+- **[web/](web/README.md)**: the React UI. It drives the flight server live when one is running, and replays recorded event fixtures otherwise.
 
 To try the server, run `server/scripts/start-sim.command`; see the [server README](server/README.md).
+
+## Fly the simulator from the web UI
+
+Start the flight server with the simulator, without its own console opening:
+
+```bash
+cd server
+./scripts/start-sim.command --no-browser
+```
+
+Then, in a second terminal, start the web UI (below) and open **http://127.0.0.1:5173**. The Vite dev server proxies `/api` to the flight server on port 8766, so the UI finds it and goes live: the top bar says **SIM** and **LIVE**. Type an instruction (needs `DEEPSEEK_API_KEY` in `server/.env`), send a plan such as `/dsl tk(1);sq(1);ld;`, or pick a quick flight. `/hover`, `/resume`, `/land`, `/kill`, and Esc go to the server.
+
+To point the UI at a server on another port, set `FLIGHT_SERVER_URL=http://127.0.0.1:8777` before `pnpm dev`. Add `?replay` to the address to stay on recorded runs with a server running.
 
 ## Start the web UI
 
@@ -21,7 +34,7 @@ pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 
 Open **http://127.0.0.1:5173**. Vite reloads the app when you edit source files. Stop the server with **Ctrl+C**.
 
-No environment variables, API keys, or backend server are needed for the replay demo. Dependencies must be installed once before running offline. If port 5173 is already in use, stop the existing process or change `--port` and open the corresponding URL.
+Without a flight server the UI replays recorded runs and needs no environment variables, API keys, or backend. Dependencies must be installed once before running offline. If port 5173 is already in use, stop the existing process or change `--port` and open the corresponding URL.
 
 ## Folder layout
 

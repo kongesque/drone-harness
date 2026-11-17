@@ -351,7 +351,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 
 **The trade-off, stated plainly.** A typed command takes longer than a click, and the controls are no longer on screen all the time. In an emergency the fast paths are **Esc** (Hold) and the **physical stop button**, which does not depend on the UI at all. Typing `/` also needs the message box, which exists during a run and after pre-flight, but not on the pre-flight screen (the drone is not flying there).
 
-**Replay stand-in.** There is no backend yet, so requests go to a stand-in (`web/app/src/commands/replayEcho.ts`). A stop request pauses the recording, an acknowledging `safety.state` event comes back after 250 ms, and resuming plays the recording again. The acknowledgement uses a half-step sequence number so it never collides with the recorded events. It is deleted when the live socket exists.
+**Replay stand-in.** With the flight server running, requests go to it (`web/app/src/commands/live.ts`). Without one, they go to a stand-in (`web/app/src/commands/replayEcho.ts`). A stop request pauses the recording, an acknowledging `safety.state` event comes back after 250 ms, and resuming plays the recording again. The acknowledgement uses a half-step sequence number so it never collides with the recorded events. On the flight server, hold cancels the run and hovers; resume clears the hold but does not continue the cancelled plan.
 
 **Not built:** an error boundary. An uncaught render error currently blanks the page, so the physical stop button remains the real safeguard.
 

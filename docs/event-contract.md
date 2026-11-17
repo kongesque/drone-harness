@@ -9,6 +9,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 - **Session-scoped** events have no `runId`. **Run-scoped** events carry `runId`. Telemetry is run-scoped because each run has its own drone (three in the sim Compare view).
 - A `session.started` event resets the UI's state. It is always the first event.
 - Fixtures and live streams use the same format, so a recorded run replays identically.
+- The flight server (`server/src/drone_harness/api/bridge.py`) serves the stream as Server-Sent Events at `/api/ui/stream`, with ids `<session>:<seq>` so a reconnect resumes, and takes requests at `POST /api/ui/command`. See the [server README](../server/README.md#for-the-react-ui).
 
 ## Server to UI events
 
@@ -67,6 +68,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 - `safety.release` semantics (what resumes after a hold) are assumed.
 - `move` actions (forward and back) are in the vocabulary but their verification is always `unverified`.
-- `limits` carries only altitude and battery for now. Add fields as the safety layer grows.
-- The backend's real telemetry rate is unknown. The fixtures use 5 Hz.
+- `limits` carries altitude, battery, and (optionally) the flight radius. Add fields as the safety layer grows.
+- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
+- The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.
 - Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

@@ -12,8 +12,10 @@ React web UI. Read [README.md](README.md) first.
 | `docs/` | Proposal, design decisions, event contract, hardware context, papers, UI reference notes, TT toolkit reference | |
 | `docs/references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
 
-The server and the React app are not wired together yet. Both follow
-[docs/event-contract.md](docs/event-contract.md); keep event names aligned with it.
+The React app drives the server live through `server/src/drone_harness/api/bridge.py`,
+which translates the flight session's events into [docs/event-contract.md](docs/event-contract.md)
+and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shapes live in
+`web/app/src/events/types.ts`; change the contract there, in the bridge, and in the doc together.
 
 ## Server (`server/`)
 

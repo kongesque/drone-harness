@@ -2,7 +2,7 @@
 
 The browser UI for the LLM-agent UAV control demo. It is a **view plus safety control**: it renders an event stream, sends the typed instruction, and carries the Hold / Land / Kill controls. It holds no mission state and no safety authority. Design decisions live in [`../docs/design-decisions.md`](../../docs/design-decisions.md).
 
-Status: **interactive replay demo**. The UI includes mission threads, telemetry, pre-flight checks, settings, and simulated safety controls. A live backend is not implemented yet.
+Status: **live with the flight server, replay without**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it replays recorded runs, with stand-ins for the backend. Opening a recording leaves the live session; New mission returns to it. `?replay` in the address forces replay.
 
 ## Stack
 
@@ -19,6 +19,8 @@ pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinned in `.node-version`) and pnpm 10.28.2. No API keys or backend are needed for fixture replay.
+
+To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command --no-browser`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
 ## Commands
 
@@ -41,10 +43,11 @@ Node: use a supported version (`^22.12 || ^24 || >=26`). `.node-version` pins 24
 ```
 src/
   events/         event types, parser, reducer, selectors (no React)
-  commands/       UI-to-backend request channel, and the replay stand-in for it
-  sources/        EventSink interface, fixtures.ts (load logs), player.ts (replay: play, pause, speed, seek)
-                  live socket                                     [planned]
-  store/          mission.ts (MissionState in Zustand), player.ts (replay controls and ticker)
+  commands/       UI-to-backend request channel: live.ts (POST to the flight server), and the replay stand-in
+  sources/        EventSink interface, fixtures.ts (load logs), player.ts (replay: play, pause, speed, seek),
+                  live.ts (the flight server's Server-Sent Events stream)
+  store/          mission.ts (MissionState in Zustand), player.ts (replay controls and ticker),
+                  live.ts (live or replay, and which live runs the thread shows)
   components/
     ui/           shadcn components (generated; add with the CLI)
     dev/          temporary replay bar (a dev harness; also the future "replay a recorded flight" control)
@@ -60,13 +63,14 @@ src/
   index.css       design tokens and theme styles and Tailwind setup
 ```
 
-Fixtures (JSONL event logs shared with the future backend) live in `../fixtures/`. The event contract is in [`../docs/event-contract.md`](../../docs/event-contract.md).
+Fixtures (JSONL event logs, one recorded from the flight server's simulator) live in `../fixtures/`. The event contract is in [`../docs/event-contract.md`](../../docs/event-contract.md).
 
 ## Data flow
 
 ```
-fixtures/*.jsonl ─► FixturePlayer ─► EventSink ─► mission store (reducer) ─► components
-(later: live socket ───────────────┘)
+fixtures/*.jsonl ─► FixturePlayer ─────┐
+flight server /api/ui/stream ─► LiveConnection ─► EventSink ─► mission store (reducer) ─► components
+requests: components ─► sendCommand ─► live channel (POST /api/ui/command) or replay stand-in
 ```
 
 Every event source writes to the same `EventSink`, so components cannot tell a replay from a live stream. Components subscribe to narrow slices (for example `s => s.mission.runs[id].tasks`). The reducer shares unchanged branches, so telemetry samples re-render only the components that read telemetry.
