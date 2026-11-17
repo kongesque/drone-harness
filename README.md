@@ -1,6 +1,6 @@
 # Drone Harness
 
-A browser UI for an LLM-agent drone control demo. The current app replays local event fixtures, including mission plans, telemetry, corrections, pre-flight checks, and simulated safety controls. A live drone backend is not implemented yet.
+A browser UI for an LLM-agent drone control demo. The current app replays local event fixtures, including mission plans, telemetry, corrections, pre-flight checks, and simulated safety controls. A RoboMaster TT backend lives in [talk-to-fly/](talk-to-fly/README.md) with its own web UI; it is not wired to this app yet.
 
 ## Start the dev server
 
@@ -28,6 +28,8 @@ docs/
   ui-reference/         Original UI reference notes and manifest
 references/
   robomaster-tt-toolkit/ DJI RoboMaster TT toolkit reference code and docs
+talk-to-fly/            Python backend: natural-language flight for the RoboMaster TT,
+                        with a simulator and its own web UI (not yet wired to web/app)
 web/
   app/                  React + TypeScript + Vite application
     src/                UI, event handling, stores, and tests

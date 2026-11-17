@@ -1,0 +1,319 @@
+"""Thread-safe RoboMaster TT driver on the Tello SDK (djitellopy).
+
+All flight commands go through `TelloDriver`, which:
+
+- serialises SDK commands (the drone answers one command at a time),
+- uses one attempt per motion command so a slow reply never repeats a move,
+- keeps the drone alive while it hovers between missions (it lands itself after
+  15 s without a command),
+- tracks a pose estimate. The TT has no GPS: height and yaw come from its live
+  state packets, while horizontal position is dead-reckoned from completed
+  moves and is interpolated during a move for display.
+"""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import math
+import threading
+import time
+
+DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
+FLIPS = ("f", "b", "l", "r")
+MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
+
+
+class DroneError(RuntimeError):
+    """A command was rejected, timed out, or is not allowed in the current state."""
+
+
+@dataclass
+class _Motion:
+    start: tuple[float, float]
+    end: tuple[float, float]
+    t0: float
+    duration: float
+
+
+class TelloDriver:
+    def __init__(self, tello, *, kind: str, speed_cm_s: int = 50, keepalive_s: float = 5.0,
+                 land_battery: int = 10):
+        self.tello = tello
+        self.kind = kind                      # "sim" or "tt"
+        self.speed_cm_s = speed_cm_s
+        self.keepalive_s = keepalive_s
+        self.land_battery = land_battery
+        self.expansion = False
+        self._lock = threading.Lock()
+        self._state_lock = threading.RLock()
+        self._x = self._y = 0.0               # metres; x forward at takeoff heading, y right
+        self._motion: _Motion | None = None
+        self._yaw_ref: float | None = None
+        self._flying = False
+        self._connected = False
+        self._last_command = time.monotonic()
+        self._last_state: dict = {}
+        self._last_state_change = 0.0
+        self._stop = threading.Event()
+        self._keepalive: threading.Thread | None = None
+        self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
+        self.notices: deque[str] = deque(maxlen=20)
+
+    # ---- construction --------------------------------------------------------
+    @classmethod
+    def open(cls, kind: str, *, host: str = "192.168.10.1", time_scale: float = 1.0, **options):
+        if kind == "sim":
+            from .simulator import SimTello
+            return cls(SimTello(time_scale=time_scale), kind="sim", **options)
+        if kind == "tt":
+            from djitellopy import Tello  # imported lazily: it pulls in PyAV and NumPy
+            return cls(Tello(host=host, retry_count=1), kind="tt", **options)
+        raise ValueError(f"Unknown drone kind: {kind}")
+
+    def connect(self):
+        try:
+            self.tello.connect()
+        except Exception as exc:
+            raise DroneError(f"Could not reach the drone: {exc}") from exc
+        self._command(f"speed {self.speed_cm_s}")
+        self._connected = True
+        self._yaw_ref = float(self.tello.get_yaw())
+        try:
+            reply = self._send("EXT version?", timeout=2)
+            self.expansion = "error" not in reply.lower() and "abort" not in reply.lower()
+        except Exception:
+            self.expansion = False
+        self.led(0, 0, 255)
+        self._keepalive = threading.Thread(target=self._keepalive_loop, name="tello-keepalive", daemon=True)
+        self._keepalive.start()
+
+    def close(self):
+        self._stop.set()
+        try:
+            if self.flying:
+                self.land()
+        except DroneError as exc:
+            self.notices.append(f"Landing on shutdown failed: {exc}")
+        self.led(0, 0, 0)
+        try:
+            self.tello.end()
+        except Exception:
+            pass
+        if self._keepalive:
+            self._keepalive.join(timeout=2)
+
+    # ---- low-level SDK access -----------------------------------------------
+    def _flush(self):
+        # A late reply left in djitellopy's queue would be read as the next answer.
+        own = getattr(self.tello, "get_own_udp_object", None)
+        if own:
+            own()["responses"].clear()
+
+    def _send(self, command: str, timeout: float = 7) -> str:
+        """Send one command and return the raw reply (caller holds no lock)."""
+        with self._lock:
+            self._flush()
+            try:
+                return str(self.tello.send_command_with_return(command, timeout=timeout))
+            finally:
+                self._last_command = time.monotonic()
+
+    def _command(self, command: str, timeout: float = 7):
+        with self._lock:
+            self._flush()
+            try:
+                self.tello.send_control_command(command, timeout=timeout)
+            except Exception as exc:
+                raise DroneError(f"{command}: {exc}") from exc
+            finally:
+                self._last_command = time.monotonic()
+
+    def raw(self, command: str, timeout: float = 7) -> str:
+        """Send a raw SDK command (diagnostics). Motion commands bypass pose tracking."""
+        return self._send(command, timeout=timeout)
+
+    # ---- flight commands -----------------------------------------------------
+    @property
+    def flying(self) -> bool:
+        return self._flying
+
+    def takeoff(self):
+        if self._flying:
+            raise DroneError("Already flying")
+        battery = self.battery()
+        if battery is not None and battery < 20:
+            raise DroneError(f"Battery {battery}% is too low to take off (needs 20%)")
+        with self._state_lock:
+            self._x = self._y = 0.0
+            self.trail.clear()
+        self._yaw_ref = float(self.tello.get_yaw())
+        self._command("takeoff", timeout=20)
+        self._flying = True
+        self.led(0, 255, 0)
+
+    def land(self):
+        if not self._flying:
+            raise DroneError("Not flying")
+        self._command("land", timeout=15)
+        self._flying = False
+        self.led(0, 0, 255)
+
+    def emergency(self):
+        """Stop the motors immediately. The drone falls. Bypasses the command lock."""
+        try:
+            self.tello.send_command_without_return("emergency")
+        finally:
+            self._flying = False
+            with self._state_lock:
+                self._motion = None
+
+    def move(self, direction: str, meters: float):
+        if direction not in DIRECTIONS:
+            raise DroneError(f"Unknown direction {direction}")
+        if not MIN_MOVE_M <= meters <= MAX_MOVE_M:
+            raise DroneError(f"Move distance {meters:.2f} m is outside the TT range 0.2–5 m")
+        self._require_flying()
+        cm = int(round(meters * 100))
+        forward = {"forward": 1, "back": -1}.get(direction, 0) * meters
+        right = {"right": 1, "left": -1}.get(direction, 0) * meters
+        speed = self.speed_cm_s if direction not in ("up", "down") else 60
+        self._run_motion(f"{direction} {cm}", forward, right, timeout=5 + 2 * cm / speed,
+                         expected=0.6 + cm / speed)
+
+    def rotate(self, degrees: float):
+        """Rotate in place; positive is clockwise."""
+        magnitude = int(round(abs(degrees)))
+        if not 1 <= magnitude <= 360:
+            raise DroneError(f"Rotation {degrees:.0f}° is outside the TT range 1–360°")
+        self._require_flying()
+        self._command(f"{'cw' if degrees > 0 else 'ccw'} {magnitude}", timeout=5 + magnitude / 30)
+
+    def go(self, forward: float, right: float, up: float):
+        """Fly in a straight line relative to the current position and heading (metres)."""
+        cm = [int(round(v * 100)) for v in (forward, right, up)]
+        if not all(-500 <= v <= 500 for v in cm) or all(-20 <= v <= 20 for v in cm):
+            raise DroneError("go needs each axis within ±5 m and at least one axis beyond ±0.2 m")
+        self._require_flying()
+        distance = math.dist((0, 0, 0), cm)
+        # SDK frame: x forward, y left, z up.
+        self._run_motion(f"go {cm[0]} {-cm[1]} {cm[2]} {self.speed_cm_s}", forward, right,
+                         timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
+
+    def flip(self, direction: str):
+        if direction not in FLIPS:
+            raise DroneError("Flip direction must be f, b, l, or r")
+        self._require_flying()
+        battery = self.battery()
+        if battery is not None and battery < 50:
+            raise DroneError(f"Flips need more than 50% battery (now {battery}%)")
+        self._command(f"flip {direction}", timeout=10)
+
+    def hover(self, seconds: float, cancel: threading.Event | None = None):
+        self._require_flying()
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                raise DroneError("Hover cancelled")
+            time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+        self._require_flying()
+
+    def led(self, r: int, g: int, b: int):
+        """Set the TT expansion module's top LED (ignored without the module)."""
+        if not self.expansion:
+            return
+        try:
+            self._send(f"EXT led {r} {g} {b}", timeout=2)
+        except Exception:
+            pass
+
+    def _require_flying(self):
+        if not self._flying:
+            raise DroneError("The drone is not flying. Take off first.")
+
+    def _run_motion(self, command: str, forward: float, right: float, *, timeout: float, expected: float):
+        yaw = math.radians(self.yaw() or 0.0)
+        with self._state_lock:
+            start = (self._x, self._y)
+            end = (start[0] + forward * math.cos(yaw) - right * math.sin(yaw),
+                   start[1] + forward * math.sin(yaw) + right * math.cos(yaw))
+            self._motion = _Motion(start, end, time.monotonic(), expected)
+        try:
+            self._command(command, timeout=timeout)
+        except DroneError:
+            with self._state_lock:
+                self._motion = None  # position unknown along the path; keep the start estimate
+            raise
+        with self._state_lock:
+            self._x, self._y = end
+            self._motion = None
+
+    # ---- state ---------------------------------------------------------------
+    def _state(self) -> dict:
+        try:
+            state = dict(self.tello.get_current_state())
+        except Exception:
+            state = {}
+        if state and state != self._last_state:
+            self._last_state = state
+            self._last_state_change = time.monotonic()
+        return state
+
+    def battery(self) -> int | None:
+        value = self._state().get("bat")
+        return int(value) if value is not None else None
+
+    def height(self) -> float | None:
+        value = self._state().get("h")
+        return value / 100 if value is not None else None
+
+    def yaw(self) -> float | None:
+        """Heading in degrees clockwise from the takeoff heading, -180..180."""
+        value = self._state().get("yaw")
+        if value is None or self._yaw_ref is None:
+            return None
+        return (float(value) - self._yaw_ref + 180) % 360 - 180
+
+    def position(self) -> tuple[float, float]:
+        with self._state_lock:
+            motion = self._motion
+            if motion is None:
+                return self._x, self._y
+            f = min(1.0, (time.monotonic() - motion.t0) / max(motion.duration, 0.1))
+            return (motion.start[0] + (motion.end[0] - motion.start[0]) * f,
+                    motion.start[1] + (motion.end[1] - motion.start[1]) * f)
+
+    def telemetry(self) -> dict:
+        state = self._state()
+        fresh = self._connected and time.monotonic() - self._last_state_change < 2.0
+        x, y = self.position()
+        z = state.get("h", 0) / 100 if state else 0.0
+        if self._flying and (not self.trail or math.dist(self.trail[-1], (x, y, z)) > 0.03):
+            self.trail.append((x, y, z))
+        speed = math.sqrt(sum(float(state.get(k, 0)) ** 2 for k in ("vgx", "vgy", "vgz"))) / 10
+        if self._motion is not None:
+            speed = max(speed, self.speed_cm_s / 100)
+        return {
+            "connected": self._connected, "fresh": fresh, "flying": self._flying,
+            "x": x, "y": y, "z": z, "yaw": self.yaw(),
+            "roll": float(state.get("roll", 0)), "pitch": float(state.get("pitch", 0)),
+            "battery": state.get("bat"), "tof_m": state.get("tof", 0) / 100 if state else None,
+            "temperature_c": (state.get("templ", 0) + state.get("temph", 0)) / 2 if state else None,
+            "flight_time_s": state.get("time"), "speed": speed, "expansion": self.expansion,
+        }
+
+    # ---- background ----------------------------------------------------------
+    def _keepalive_loop(self):
+        while not self._stop.wait(min(0.5, self.keepalive_s / 2)):
+            if not self._flying or self._lock.locked():
+                continue
+            if time.monotonic() - self._last_command < self.keepalive_s:
+                continue
+            try:
+                battery = self.battery()
+                if battery is not None and battery <= self.land_battery:
+                    self.notices.append(f"Battery {battery}%: landing automatically")
+                    self.land()
+                    continue
+                self._send("battery?", timeout=3)
+            except Exception as exc:
+                self.notices.append(f"Keepalive failed: {exc}")

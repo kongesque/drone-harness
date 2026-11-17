@@ -1,0 +1,112 @@
+import time
+
+import pytest
+
+from conftest import FakeLLM, ok_review
+from talk_to_fly.agent import Planner, parse_draft
+from talk_to_fly.session import FlightSession
+
+
+@pytest.mark.parametrize("raw, kind, text", [
+    ("tk(1);mf(1);", "plan", "tk(1);mf(1);"),
+    ("```\ntk(1);sq(1);\n```", "plan", "tk(1);sq(1);"),
+    ('l("How far?");', "question", "How far?"),
+    ("advice: Which way?", "question", "Which way?"),
+])
+def test_parse_draft(raw, kind, text):
+    draft = parse_draft(raw)
+    assert (draft.kind, draft.text) == (kind, text)
+
+
+def test_prompt_lists_tt_skills_and_limits():
+    llm = FakeLLM("tk(1);")
+    Planner(llm, model="m").plan("take off", {"flying": False}, [])
+    system = llm.requests[0]["messages"][0]["content"]
+    assert "`sq(side (metres))`" in system and "2.5 m" in system and "{skills}" not in system
+
+
+def wait_idle(session, timeout=10):
+    deadline = time.monotonic() + timeout
+    time.sleep(0.05)
+    while session.busy and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not session.busy
+
+
+def test_session_plans_reviews_and_flies(sim_drone):
+    llm = FakeLLM("tk(1);mf(1);", ok_review())
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
+    session.submit("Take off and go forward a metre")
+    wait_idle(session)
+    run = session.snapshot()["run"]
+    assert run["result"] == "completed"
+    assert [s["status"] for s in run["steps"]] == ["verified", "unverified"]
+    assert sim_drone.flying
+    types = [e["type"] for e in session.events_after(0)]
+    assert types.index("plan.created") < types.index("plan.approved") < types.index("task.started")
+    session.close()
+
+
+def test_rejected_plan_is_replanned_with_feedback(sim_drone):
+    llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);", ok_review())
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
+    session.submit("fly forward a lot")
+    wait_idle(session)
+    assert session.snapshot()["run"]["plan"] == "tk(1);mf(4);"
+    assert "rejected" in llm.requests[1]["messages"][1]["content"]
+    session.close()
+
+
+def test_question_then_answer_then_approval(sim_drone):
+    llm = FakeLLM('l("How high?");', "tk(1.5);", ok_review())
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
+    session.submit("take off")
+    prompt = _wait_prompt(session, "question")
+    session.reply(prompt["id"], text="1.5 metres")
+    prompt = _wait_prompt(session, "approval")
+    assert prompt["plan"] == "tk(1.5);"
+    session.reply(prompt["id"], approve=True)
+    wait_idle(session)
+    assert session.snapshot()["run"]["result"] == "completed"
+    assert sim_drone.height() == pytest.approx(1.5, abs=0.2)
+    session.close()
+
+
+def test_rejecting_approval_flies_nothing(sim_drone):
+    session = FlightSession(sim_drone, require_approval=True)
+    session.submit("/dsl tk(1);")
+    session.reply(_wait_prompt(session, "approval")["id"], approve=False)
+    wait_idle(session)
+    assert session.snapshot()["run"]["result"] == "cancelled"
+    assert not sim_drone.flying
+    session.close()
+
+
+def test_land_cancels_and_lands(sim_drone):
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);hv(30);")
+    deadline = time.monotonic() + 5
+    while not sim_drone.flying and time.monotonic() < deadline:
+        time.sleep(0.01)
+    session.land()
+    wait_idle(session)
+    assert session.snapshot()["run"]["result"] == "cancelled"
+    assert not sim_drone.flying
+    session.close()
+
+
+def test_natural_language_needs_api_key(sim_drone):
+    session = FlightSession(sim_drone)
+    with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
+        session.submit("fly")
+    session.close()
+
+
+def _wait_prompt(session, kind, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        prompt = session.snapshot()["prompt"]
+        if prompt and prompt["kind"] == kind:
+            return prompt
+        time.sleep(0.01)
+    raise AssertionError(f"No {kind} prompt")
