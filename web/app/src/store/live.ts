@@ -4,15 +4,16 @@ import { fetchChat } from '@/sources/chats'
 import { create } from 'zustand'
 import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
+import { useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
 import { usePlayerStore } from './player'
 
 /**
- * Which source drives the UI: the live flight server, or recorded replays.
+ * Which source drives the UI: the live flight server, or a saved mission shown as it finished.
  *
  * On start the app asks whether a flight server answers (through the Vite proxy). If one does,
  * the UI goes live: the mission store follows the server's event stream and requests go to the
- * server. Opening a recorded run switches to replay; "New mission" switches back.
+ * server. Opening an earlier saved mission shows its saved log; "New mission" switches back.
  *
  * The server keeps one conversation per session, so live runs accumulate. "New mission" hides
  * the runs before it (`since`) instead of deleting them; the server still remembers them.
@@ -20,7 +21,7 @@ import { usePlayerStore } from './player'
 export interface LiveStore {
   /** null while the first check is in flight. */
   available: boolean | null
-  /** The UI follows the live stream (not a replay). */
+  /** The UI follows the live stream (not a saved log). */
   active: boolean
   status: LiveStatus
   /** Runs before this index belong to an earlier mission and are not shown. */
@@ -49,7 +50,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
   status: 'closed',
   since: 0,
   detect: async () => {
-    const available = forcedReplay() ? false : await probeLiveServer()
+    const available = await probeLiveServer()
     set({ available })
     return available
   },
@@ -94,17 +95,8 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
   },
 }))
 
-/** `?replay` in the address keeps the UI on recorded runs even with a server running. */
-function forcedReplay(): boolean {
-  try {
-    return new URLSearchParams(window.location.search).has('replay')
-  } catch {
-    return false
-  }
-}
-
 /**
- * The runs the conversation shows: all of a replay, or the live runs of the current mission.
+ * The runs the conversation shows: all of a saved log, or the live runs of the current mission.
  * Selected as a joined string so a telemetry sample does not hand out a new array.
  */
 export function useVisibleRunIds(): string[] {
@@ -113,7 +105,7 @@ export function useVisibleRunIds(): string[] {
   return useMemo(() => (key === '' ? [] : key.split('\n')), [key])
 }
 
-/** A mission is open: a recording is loaded, or the live session has a run since New mission. */
+/** A mission is open: a saved log is loaded, or the live session has a run since New mission. */
 export function useHasMission(): boolean {
   const replay = usePlayerStore((state) => state.fixture !== null)
   const live = useLiveStore((state) => state.active)
@@ -121,7 +113,7 @@ export function useHasMission(): boolean {
   return live ? visible.length > 0 : replay
 }
 
-/** The saved mission on screen: the live one's chat, or the saved one being replayed. */
+/** The saved mission on screen: the live one's chat, or the saved one being shown. */
 export function useShownChatId(): string | undefined {
   const fixture = usePlayerStore((state) => state.fixture)
   const live = useLiveStore((state) => state.active)
@@ -131,14 +123,8 @@ export function useShownChatId(): string | undefined {
   return fixture?.startsWith('chat:') ? fixture.slice(5) : undefined
 }
 
-/** Opens a recorded run: leaves the live stream first, so the two never write the store at once. */
-export function openRecording(name: string, options?: { autoplay?: boolean }): void {
-  useLiveStore.getState().disconnect()
-  usePlayerStore.getState().load(name, options)
-}
-
 /**
- * "New mission": live when a server is there, otherwise the replay's empty page. Live, the server
+ * "New mission": live when a server is there, otherwise the empty page. Live, the server
  * is told too, so the next run opens a new saved chat and the planner forgets the old mission.
  */
 export function newMission(): void {
@@ -146,7 +132,7 @@ export function newMission(): void {
   if (live.available) {
     if (live.active) live.startMission()
     else live.connect({ fresh: true })
-    // Straight to the server: the app's request channel may still be the replay stand-in here.
+    // Straight to the server: the app's request channel may not be registered yet here.
     void startNewChat()
   } else {
     usePlayerStore.getState().unload()
@@ -155,13 +141,17 @@ export function newMission(): void {
 
 /**
  * Opens a saved mission. The one the server is still adding to opens live, so you can keep
- * flying it; an earlier one opens as a replay of what was saved. Resolves with a reason when
+ * flying it; an earlier one opens as it was saved, finished. Resolves with a reason when
  * it could not be opened.
  */
 export async function openChat(id: string): Promise<string | null> {
   const live = useLiveStore.getState()
   const chats = useChatsStore
   chats.setState({ opening: id, openError: null })
+  // Its run will open the live panel; hold the panel's space while it loads (see RightPanel), so
+  // the conversation appears in place instead of shifting sideways when the panel opens.
+  const layout = useLayoutStore.getState()
+  if (layout.autoOpenLivePanel) layout.setRightOpen(true)
   // Always clear the loading state, whatever goes wrong.
   const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
   const done = () => {

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { CORRECTION_LABEL, FAILURE_LABEL, SAFETY_RULE_LABEL } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
+import { useEntrance } from './entrance'
 import { TASK_INDENT } from './taskIndent'
 
 /**
@@ -16,8 +17,9 @@ interface TaskProps {
 }
 
 function Callout({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200')
   return (
-    <div className={cn(TASK_INDENT, 'space-y-0.5 py-1 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200')}>
+    <div className={cn(TASK_INDENT, 'space-y-0.5 py-1', entrance)}>
       <p className="leading-6 font-medium">{title}</p>
       {children}
     </div>

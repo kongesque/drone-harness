@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { DEFAULT_MODEL_ID, MODELS } from '@/lib/models'
+import { parseRoute } from '@/lib/routes'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
 
@@ -72,9 +73,22 @@ export interface LayoutStore {
 
 const remembered = loadRemembered()
 
+/**
+ * Refreshing a saved mission (`/c/<id>`) opens its run, which opens the live panel (unless the
+ * setting is off). Starting with the panel's space held means the loading circle and then the
+ * conversation sit where they will stay, instead of the column jumping sideways when it opens.
+ */
+function opensOnAChat(): boolean {
+  try {
+    return remembered.autoOpenLivePanel && parseRoute(window.location.pathname).kind === 'chat'
+  } catch {
+    return false
+  }
+}
+
 export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   leftOpen: remembered.leftOpen,
-  rightOpen: false,
+  rightOpen: opensOnAChat(),
   autoOpenLivePanel: remembered.autoOpenLivePanel,
   modelId: remembered.modelId,
   flightMode: 'sim',

@@ -204,8 +204,8 @@ wait for `safety.release`), lands, or kills the motors.
 
 Each mission (a chat: the runs since the UI's last New mission, `chat.new`) is saved
 in a local SQLite database, `runtime/chats.sqlite3`, as it happens. Its contract
-events are renumbered from 1 and timed from the mission's start, so a saved mission
-replays in the UI like a recording; the planner's conversation history is saved with
+events are renumbered from 1 and timed from the mission's start, so the UI can show a
+saved mission from its log; the planner's conversation history is saved with
 it. `chat.new` also clears that history, so a new mission starts fresh. `chat.rename`
 and `chat.delete` rename and permanently delete one (not while it is flying).
 Baseline episodes are not saved. To start over, stop the server and delete the file.

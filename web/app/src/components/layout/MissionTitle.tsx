@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
   DropdownMenu,
@@ -8,14 +8,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { OUTCOME_LABEL, STRATEGY_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
+import { cn } from '@/lib/utils'
 import { useChatsStore, useRenameMission } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
 import { useShownChatId, useVisibleRunIds } from '@/store/live'
 import { goHome } from '@/store/navigation'
 import { useMissionStore } from '@/store/mission'
-import { DeleteMissionDialog, MissionMenuContent, RenameField } from './MissionActions'
+import { DeleteMissionDialog, MissionMenuContent, RENAME_FIELD, RenameField } from './MissionActions'
 
 function scrollToRun(runId: string) {
   document.getElementById(`run-${runId}`)?.scrollIntoView({
@@ -24,13 +26,33 @@ function scrollToRun(runId: string) {
   })
 }
 
-const CHEVRON_BOX =
-  'grid size-8 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground'
+/** How wide the name may get, in the bar and while it is being edited. */
+const NAME_LIMIT = 'max-w-[9rem] sm:max-w-[18rem]'
+/**
+ * The name: a 36 px box with 10 px of side padding. It is the same box whether it is plain text,
+ * a button, or the field you rename it in, so the letters never move between those.
+ */
+const NAME = cn('h-9 truncate rounded-row px-2.5 leading-9 font-medium', NAME_LIMIT)
+
+/** A 36 px square like the icon buttons beside it (drone status, the sidebar toggle). */
+const CHEVRON_BOX = cn(
+  'grid size-9 shrink-0 place-items-center rounded-row text-text-secondary',
+  HOVER_TRANSITION,
+)
+const CHEVRON_BUTTON = cn(
+  CHEVRON_BOX,
+  'hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
+  FOCUS_RING,
+)
+/** For a mission that cannot be renamed, the name and the chevron are one trigger. */
+const TRIGGER = cn('group flex min-w-0 items-center gap-1 rounded-row text-left', FOCUS_RING)
 
 /**
- * The mission's name in the top bar, always with a chevron beside it. A saved mission's chevron
- * opens the same options as its ⋯ in the sidebar: Rename, in place here, and Delete. Any other
- * mission (a recording, or one the server has not saved) lists its runs, to scroll to one.
+ * The mission's name in the top bar, always with a chevron beside it. A saved mission's name is
+ * renamed in place: click it (it shows a text cursor) and it becomes a field in the same spot that
+ * grows with the text, with the chevron and drone status hidden until you finish. Its chevron
+ * opens the same options as its ⋯ in the sidebar: Rename and Delete. Any other mission (a
+ * recording, or one the server has not saved) lists its runs, to scroll to one.
  */
 export function MissionTitle() {
   const runIds = useVisibleRunIds()
@@ -55,9 +77,26 @@ export function MissionTitle() {
     setReason(await rename(value))
   }
 
-  // While a mission loads its name is already known from the list; nothing else is yet.
+  // When the rename ends, focus goes back to the name, so the keyboard picks up where it was.
+  const nameButton = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (wasEditing.current && !editing) nameButton.current?.focus()
+    wasEditing.current = editing
+  }, [editing])
+
+  // While a mission loads its name is already known from the list; nothing else is yet. It keeps
+  // the exact shape it will have (the name and the chevron's square), just inert, so nothing in
+  // the bar moves when the mission arrives. TopNav keeps it hidden until the name is known.
   if (opening) {
-    return <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{openingTitle ?? ''}</span>
+    return (
+      <div className="flex min-w-0 items-center gap-1" aria-busy="true">
+        <span className={NAME}>{openingTitle ?? ''}</span>
+        <span aria-hidden className={CHEVRON_BOX}>
+          <ChevronDown className="size-4" />
+        </span>
+      </div>
+    )
   }
 
   if (editing && chat) {
@@ -66,60 +105,63 @@ export function MissionTitle() {
         title={chat.title}
         onDone={(value) => void saveName(value)}
         onCancel={() => setEditing(false)}
-        className="h-8 w-[min(18rem,40vw)] font-medium"
+        fit={NAME_LIMIT}
+        // Same padding and weight as the name, so the letters stay put.
+        className={cn(RENAME_FIELD, 'min-w-16 px-2.5 font-medium')}
       />
     )
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 items-center gap-1">
       {chat ? (
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          {/* The name and the chevron are one trigger, so the menu can span them. The chevron keeps
-              a square of its own. */}
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Options for ${chat.title}`}
-              title={reason ?? title}
-              className="group flex h-9 min-w-0 items-center gap-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
-              <span
-                aria-hidden
-                className={CHEVRON_BOX}
-              >
-                <ChevronDown className="size-4" />
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-          {/* As wide as the name and chevron, right edges lined up with the chevron; a short name
-              gets a little extra width to the left so the items still fit. */}
-          <MissionMenuContent
-            align="end"
-            sideOffset={6}
-            className="w-(--radix-dropdown-menu-trigger-width) min-w-40"
-            close={() => setMenuOpen(false)}
-            onRename={() => setEditing(true)}
-            onDelete={() => setConfirming(true)}
-          />
-        </DropdownMenu>
+        <>
+          <button
+            ref={nameButton}
+            type="button"
+            aria-label={`Rename ${chat.title}`}
+            title={reason ?? title}
+            onClick={() => setEditing(true)}
+            className={cn(NAME, 'cursor-text text-left hover:bg-accent', HOVER_TRANSITION, FOCUS_RING)}
+          >
+            {title}
+          </button>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label={`Options for ${chat.title}`} className={CHEVRON_BUTTON}>
+                <ChevronDown className="size-4" aria-hidden />
+              </button>
+            </DropdownMenuTrigger>
+            {/* Just under the chevron, right edges lined up. */}
+            <MissionMenuContent
+              align="end"
+              onRename={() => setEditing(true)}
+              onDelete={() => setConfirming(true)}
+            />
+          </DropdownMenu>
+        </>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={`Runs in ${title}`}
-              className="group flex h-9 min-w-0 items-center gap-1.5 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className={TRIGGER}
             >
-              <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
-              <span aria-hidden className={CHEVRON_BOX}>
+              <span className={NAME}>{title}</span>
+              <span
+                aria-hidden
+                className={cn(
+                  CHEVRON_BOX,
+                  'group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground',
+                )}
+              >
                 <ChevronDown className="size-4" />
               </span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={6} className="w-72">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Runs in this mission</DropdownMenuLabel>
+          <DropdownMenuContent align="start" className="w-72">
+            <DropdownMenuLabel>Runs in this mission</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {runIds.length === 0 ? (
               <DropdownMenuItem disabled>No runs yet</DropdownMenuItem>

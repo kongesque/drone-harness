@@ -25,8 +25,13 @@ export function useStickToBottom() {
       stuck.current = near
       setAtBottom(near)
     }
+    // The first call comes with the first layout, before anything is painted: an opened mission
+    // starts at its latest message rather than visibly scrolling down to it. Growth after that
+    // (a run going on) glides.
+    let first = true
     const observer = new ResizeObserver(() => {
-      if (stuck.current) scroller.scrollTo({ top: scroller.scrollHeight, behavior: behavior() })
+      if (stuck.current) scroller.scrollTo({ top: scroller.scrollHeight, behavior: first ? 'instant' : behavior() })
+      first = false
     })
 
     scroller.addEventListener('scroll', onScroll, { passive: true })

@@ -1,13 +1,13 @@
 import { visibleRunIds } from '@/lib/status'
 import { chatPath, parseRoute } from '@/lib/routes'
 import { useChatsStore } from './chats'
-import { newMission, openChat, openRecording, useLiveStore } from './live'
+import { newMission, openChat, useLiveStore } from './live'
 import { useMissionStore } from './mission'
 import { usePlayerStore } from './player'
 
 /**
  * The address bar follows the open mission, like a chat app: `/` is New mission and `/c/<id>` is a
- * saved mission. Choosing a mission, New mission, or a recording changes the address (and Back
+ * saved mission. Choosing a mission or New mission changes the address (and Back
  * and Forward work); a new live mission takes its address when the server opens its chat; and
  * loading `/c/<id>` opens that mission.
  */
@@ -26,11 +26,6 @@ export function goToChat(id: string): Promise<string | null> {
 export function goHome(): void {
   push('/')
   newMission()
-}
-
-export function goToRecording(name: string, options?: { autoplay?: boolean }): void {
-  push('/')
-  openRecording(name, options)
 }
 
 /** Opens a saved mission; if it cannot be opened, says why in the sidebar and goes home. */

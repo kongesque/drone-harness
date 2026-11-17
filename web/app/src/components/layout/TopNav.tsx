@@ -3,6 +3,7 @@ import { SafetyStatus } from '@/components/safety/SafetyStatus'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
+import { useChatsStore } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
 import { DroneStatus } from './DroneStatus'
 import { IconButton } from './IconButton'
@@ -17,6 +18,12 @@ export function TopNav() {
   const rail = useRail()
   const rightOpen = useLayoutStore((state) => state.rightOpen)
   const toggleRight = useLayoutStore((state) => state.toggleRight)
+  // On a refresh the bar is drawn before the mission list has answered. Until the mission's name
+  // is known the title and drone status stay hidden (their space kept), then appear in place,
+  // rather than showing an empty title and a drone icon that jumps right when the name arrives.
+  const nameKnown = useChatsStore(
+    (state) => state.opening === null || state.chats.some((chat) => chat.id === state.opening) || state.loaded,
+  )
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
@@ -24,12 +31,16 @@ export function TopNav() {
           toggle, which the app shell keeps in that corner. */}
       <div
         className={cn(
-          'flex min-w-0 items-center gap-1',
+          'group/nav flex min-w-0 items-center gap-1',
           rail.open && !rail.overlay ? 'pl-0' : 'pl-10',
+          !nameKnown && 'invisible',
         )}
       >
         <MissionTitle />
-        <DroneStatus />
+        {/* Out of the way while the name is being edited, so the field has the bar to itself. */}
+        <span className="contents group-has-[[data-renaming]]/nav:hidden">
+          <DroneStatus />
+        </span>
       </div>
 
       <div className="flex shrink-0 items-center gap-2">

@@ -1,5 +1,6 @@
 import type { PointerEvent } from 'react'
 import type { CommandMatch, SlashCommand } from '@/lib/commands'
+import { FLOATING_SURFACE, MENU_ITEM } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
 
 /** Handlers for the press-and-hold on a command that cannot be undone (see useHoldToConfirm). */
@@ -52,7 +53,10 @@ export function SlashMenu({
       role="listbox"
       aria-label="Drone commands"
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute right-0 bottom-full left-0 mb-2 overflow-hidden rounded-dialog border-[0.5px] border-border-strong bg-popover p-1.5 shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
+      className={cn(
+        FLOATING_SURFACE,
+        'absolute right-0 bottom-full left-0 mb-2 overflow-hidden p-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150',
+      )}
     >
       {matches.map((match, index) => {
         const active = index === activeIndex
@@ -68,7 +72,8 @@ export function SlashMenu({
             onClick={hold ? undefined : () => match.available && onPick(match.command)}
             {...(hold && match.available ? holdBind : {})}
             className={cn(
-              'relative flex h-9 items-center gap-3 overflow-hidden rounded-row px-3 text-sm select-none',
+              MENU_ITEM,
+              'gap-3 overflow-hidden',
               match.available ? 'cursor-pointer' : 'cursor-default opacity-45',
               active && match.available && 'bg-accent',
             )}

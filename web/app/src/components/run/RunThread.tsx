@@ -1,16 +1,19 @@
+import { useEffect, useState } from 'react'
 import { ArrowDown } from 'lucide-react'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
 import { useVisibleRunIds } from '@/store/live'
 import { ChatLoading } from './ChatLoading'
+import { EntranceProvider, useEntrance } from './entrance'
 import { cn } from '@/lib/utils'
 import { RunCard } from './RunCard'
 
 function UserMessage({ runId }: { runId: string }) {
   const instruction = useRun(runId, (run) => run.instruction)
+  const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200')
   if (!instruction) return null
   return (
-    <div className="ml-auto max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
+    <div className={cn('ml-auto max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6', entrance)}>
       {instruction}
     </div>
   )
@@ -23,36 +26,44 @@ function UserMessage({ runId }: { runId: string }) {
 export function RunThread() {
   const runIds = useVisibleRunIds()
   const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom()
+  // What is here on the first frame is the mission as it was saved: it is shown, not animated in.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setSettled(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   return (
-    <div className="relative min-h-0 w-full flex-1">
-      {/* The scrollbar gutter is reserved on both sides, so the column sits at the same place, centered
-            under the replay bar and over the message box, whether or not the thread is tall enough to scroll. */}
-      <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-        <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6', runIds.length === 0 && 'h-full')}>
-          {runIds.length === 0 ? (
-            <ChatLoading />
-          ) : (
-            runIds.map((runId, index) => (
-              <div key={runId} className="flex flex-col gap-4">
-                <UserMessage runId={runId} />
-                <RunCard runId={runId} number={index + 1} />
-              </div>
-            ))
-          )}
+    <EntranceProvider value={settled}>
+      <div className="relative min-h-0 w-full flex-1">
+        {/* The scrollbar gutter is reserved on both sides, so the column sits at the same place, centered
+              under the replay bar and over the message box, whether or not the thread is tall enough to scroll. */}
+        <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6', runIds.length === 0 && 'h-full')}>
+            {runIds.length === 0 ? (
+              <ChatLoading />
+            ) : (
+              runIds.map((runId, index) => (
+                <div key={runId} className="flex flex-col gap-4">
+                  <UserMessage runId={runId} />
+                  <RunCard runId={runId} number={index + 1} />
+                </div>
+              ))
+            )}
+          </div>
         </div>
-      </div>
 
-      {!atBottom && (
-        <button
-          type="button"
-          onClick={scrollToBottom}
-          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border-[0.5px] border-border-strong bg-card px-3 py-1.5 text-xs text-text-secondary shadow-lg transition-colors duration-[120ms] ease-out hover:text-foreground motion-safe:animate-in motion-safe:fade-in"
-        >
-          <ArrowDown className="size-3.5" aria-hidden />
-          Jump to latest
-        </button>
-      )}
-    </div>
+        {!atBottom && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="absolute bottom-4 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border-[0.5px] border-border-strong bg-card px-3 text-xs text-text-secondary shadow-lg transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:animate-in motion-safe:fade-in"
+          >
+            <ArrowDown className="size-3.5" aria-hidden />
+            Jump to latest
+          </button>
+        )}
+      </div>
+    </EntranceProvider>
   )
 }

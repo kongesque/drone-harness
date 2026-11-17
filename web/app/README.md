@@ -2,11 +2,11 @@
 
 The browser UI for the LLM-agent UAV control demo. It is a **view plus safety control**: it renders an event stream, sends the typed instruction, and carries the Hold / Land / Kill controls. It holds no mission state and no safety authority. Design decisions live in [`../docs/design-decisions.md`](../../docs/design-decisions.md).
 
-Status: **live with the flight server, replay without**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it replays recorded runs, with stand-ins for the backend. Opening a recording leaves the live session; New mission returns to it. `?replay` in the address forces replay.
+Status: **live with the flight server**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it stays on New mission, says the server is not running, and declines requests with that reason. Recorded runs (`../fixtures/`) are test data only and are not part of the app.
 
 The address bar follows the open mission, like a chat app: `/` is New mission and `/c/<id>` is a saved mission (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
 
-The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished as a replay, and each has a ⋯ menu to rename or delete it. Without a server, Recent lists the recorded runs.
+The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too). Without a server, Recent is empty.
 
 ## Stack
 
@@ -22,7 +22,7 @@ pnpm install --frozen-lockfile
 pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinned in `.node-version`) and pnpm 10.28.2. No API keys or backend are needed for fixture replay.
+Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinned in `.node-version`) and pnpm 10.28.2. Start the flight server too (see the server README); without it the UI only says the server is not running.
 
 To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
@@ -34,7 +34,7 @@ buttons, direction labels, or status text. The camera follows the drone in all
 three axes. Drag to orbit; double-click to reset or retry after a model/WebGL
 failure. Scrolling over the view still scrolls the panel.
 
-Motion follows sample timestamps at 1× live time (or the selected replay speed),
+Motion follows sample timestamps at 1× live time,
 with a small interpolation delay. Banking follows acceleration and braking.
 See [simulation assumptions](../../docs/simulator.md) for speed and timing limits.
 The view snaps on seeks and session changes, holds its last known pose while
@@ -64,15 +64,14 @@ Node: use a supported version (`^22.12 || ^24 || >=26`). `.node-version` pins 24
 ```
 src/
   events/         event types, parser, reducer, selectors (no React)
-  commands/       UI-to-backend request channel: live.ts (POST to the flight server), and the replay stand-in
-  sources/        EventSink interface, fixtures.ts (load logs), player.ts (replay: play, pause, speed, seek),
+  commands/       UI-to-backend request channel: live.ts (POST to the flight server); declined without one
+  sources/        EventSink interface, fixtures.ts (test logs), player.ts (applies a saved log, with seek),
                   live.ts (the flight server's Server-Sent Events stream), chats.ts (saved missions)
-  store/          mission.ts (MissionState in Zustand), player.ts (replay controls and ticker),
-                  live.ts (live or replay, and which live runs the thread shows),
+  store/          mission.ts (MissionState in Zustand), player.ts (shows a saved mission's log, finished),
+                  live.ts (live or a saved log, and which live runs the thread shows),
                   chats.ts (the saved missions listed in the sidebar)
   components/
     ui/           shadcn components (generated; add with the CLI)
-    dev/          temporary replay bar (a dev harness; also the future "replay a recorded flight" control)
     layout/       top bar, left rail (New mission, recent missions, Settings), right panel shell
     composer/     the message box: starts or steers a run, and the / drone commands menu
     mission/      the New mission page (instruction box and scenarios)
@@ -91,12 +90,12 @@ Fixtures (JSONL event logs, one recorded from the flight server's simulator) liv
 ## Data flow
 
 ```
-fixtures/*.jsonl ─► FixturePlayer ─────┐
+saved mission log ─► FixturePlayer ────┐
 flight server /api/ui/stream ─► LiveConnection ─► EventSink ─► mission store (reducer) ─► components
-requests: components ─► sendCommand ─► live channel (POST /api/ui/command) or replay stand-in
+requests: components ─► sendCommand ─► live channel (POST /api/ui/command), or declined offline
 ```
 
-Every event source writes to the same `EventSink`, so components cannot tell a replay from a live stream. Components subscribe to narrow slices (for example `s => s.mission.runs[id].tasks`). The reducer shares unchanged branches, so telemetry samples re-render only the components that read telemetry.
+Every event source writes to the same `EventSink`, so components cannot tell a saved log from a live stream. Components subscribe to narrow slices (for example `s => s.mission.runs[id].tasks`). The reducer shares unchanged branches, so telemetry samples re-render only the components that read telemetry.
 
 ## Conventions
 

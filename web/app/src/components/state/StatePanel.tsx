@@ -25,7 +25,7 @@ function Metrics({ runId }: { runId: string }) {
     droneLink?.state === 'down' ? 'danger' : droneLink?.state === 'degraded' ? 'warn' : 'neutral'
 
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-4 px-3">
+    <div className="grid grid-cols-2 gap-4">
       <Metric label="Altitude" value={altitude === null ? '—' : `${altitude} cm`} />
       <Metric label="Yaw" value={yaw === null ? '—' : `${yaw}°`} />
       <Metric

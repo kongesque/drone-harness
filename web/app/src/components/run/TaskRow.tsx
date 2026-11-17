@@ -4,6 +4,7 @@ import { TASK_STATUS_LABEL, formatValue } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 import { CorrectionCallout, DiagnosisCallout, RunNotes, SafetyCallout } from './Callouts'
+import { useEntrance } from './entrance'
 import { StatusIcon } from './StatusIcon'
 
 interface TaskRowProps {
@@ -53,6 +54,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   const task = useRun(runId, (run) => run.tasks[taskId])
   const active = task?.status === 'running' || task?.status === 'verifying'
   const live = useLiveReading(runId, taskId, active)
+  const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200')
   if (!task) return null
 
   const struck = task.status === 'replaced' || task.status === 'skipped'
@@ -65,7 +67,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   const evidence = live ? { text: live.text, warn: false } : evidenceFor(task)
 
   return (
-    <li className="space-y-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
+    <li className={cn('space-y-1', entrance)}>
       <div className="relative flex min-h-7 items-center gap-3 py-0.5">
         <StatusIcon status={task.status} />
         <span

@@ -113,20 +113,6 @@ export const SCENARIO_LABEL: Record<string, string> = {
   sim_square: 'Simulator square',
 }
 
-/**
- * A readable title for a recorded run, from its file name:
- * "partial-rotation.llm-replan" becomes "Partial rotation · LLM replan".
- */
-export function fixtureTitle(name: string): string {
-  const [scenario, strategy] = name.split('.')
-  const scenarioLabel = scenario ? SCENARIO_LABEL[scenario.replaceAll('-', '_')] : undefined
-  const strategyKey = strategy?.replaceAll('-', '_')
-  const strategyLabel =
-    strategyKey && strategyKey in STRATEGY_LABEL ? STRATEGY_LABEL[strategyKey as Strategy] : undefined
-  if (!scenarioLabel) return name
-  return strategyLabel ? `${scenarioLabel} · ${strategyLabel}` : scenarioLabel
-}
-
 export const OUTCOME_LABEL: Record<RunOutcome, string> = {
   success: 'Success',
   failed: 'Failed',

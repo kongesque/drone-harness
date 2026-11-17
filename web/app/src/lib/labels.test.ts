@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   describeAction,
-  fixtureTitle,
   formatElapsed,
   formatModel,
   formatMs,
@@ -32,18 +31,6 @@ describe('formatValue and formatSigned', () => {
     expect(formatSigned('yaw_delta_deg', 32)).toBe('+32°')
     expect(formatSigned('yaw_delta_deg', -4.2)).toBe('−4°')
     expect(formatSigned('altitude_cm', 0)).toBe('0 cm')
-  })
-})
-
-describe('fixtureTitle', () => {
-  it('turns a file name into a readable title', () => {
-    expect(fixtureTitle('partial-rotation.llm-replan')).toBe('Partial rotation · LLM replan')
-    expect(fixtureTitle('limit-conflict.rule-based')).toBe('Limit conflict · Rule-based')
-    expect(fixtureTitle('partial-rotation.open-loop')).toBe('Partial rotation · Open-loop')
-  })
-
-  it('falls back to the raw name for anything unknown', () => {
-    expect(fixtureTitle('something-else')).toBe('something-else')
   })
 })
 

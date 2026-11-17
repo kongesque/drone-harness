@@ -1,40 +1,31 @@
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
 import type { ChatSummary } from '@/sources/chats'
 import { useChatsStore } from '@/store/chats'
 
 /**
  * What a saved mission's options menu does, shared by the sidebar's ⋯ button and the top bar's
- * chevron: Rename (R), which edits the name in place, and Delete (D), which asks first.
+ * chevron: Rename, which edits the name in place, and Delete, which asks first.
  */
 
-const BUTTON =
-  'h-8 rounded-row px-3 text-sm font-medium transition-opacity duration-[120ms] ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
-
 /**
- * The menu's content. R and D choose their item at once while it is open. Choosing either
- * keeps focus from returning to the trigger, so the rename field or dialog gets it.
+ * The menu's content. Choosing an item keeps focus from returning to the trigger, so the rename
+ * field or dialog gets it.
  */
 export function MissionMenuContent({
   onRename,
   onDelete,
-  close,
   className,
   ...props
 }: {
   onRename: () => void
   onDelete: () => void
-  /** Closes the menu (it is controlled by the caller). */
-  close: () => void
-} & Omit<ComponentProps<typeof DropdownMenuContent>, 'onCloseAutoFocus' | 'onKeyDown'>) {
+} & Omit<ComponentProps<typeof DropdownMenuContent>, 'onCloseAutoFocus'>) {
   const keepFocus = useRef(false)
   const choose = (action: () => void) => {
     keepFocus.current = true
@@ -43,38 +34,36 @@ export function MissionMenuContent({
 
   return (
     <DropdownMenuContent
-      className={cn('w-48 p-1.5', className)}
+      className={cn('w-48', className)}
       onCloseAutoFocus={(event) => {
         if (keepFocus.current) event.preventDefault()
         keepFocus.current = false
       }}
-      onKeyDown={(event) => {
-        if (event.metaKey || event.ctrlKey || event.altKey) return
-        const key = event.key.toLowerCase()
-        if (key !== 'r' && key !== 'd') return
-        event.preventDefault()
-        close()
-        choose(key === 'r' ? onRename : onDelete)
-      }}
       {...props}
     >
-      <DropdownMenuItem onSelect={() => choose(onRename)} className="gap-2.5 px-2 py-1.5">
+      <DropdownMenuItem onSelect={() => choose(onRename)}>
         <Pencil aria-hidden />
         Rename
-        <DropdownMenuShortcut>R</DropdownMenuShortcut>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem
         onSelect={() => choose(onDelete)}
-        className="gap-2.5 px-2 py-1.5 text-danger focus:text-danger [&_svg]:text-danger"
+        className="text-danger focus:text-danger [&_svg]:text-danger"
       >
         <Trash2 aria-hidden />
         Delete
-        <DropdownMenuShortcut>D</DropdownMenuShortcut>
       </DropdownMenuItem>
     </DropdownMenuContent>
   )
 }
+
+/**
+ * How the top bar's name looks while it is renamed: the name's own box, with a thin 1 px
+ * outline. No border or fill of its own, so the letters stay exactly where they were; the
+ * outline is a ring, which takes no space.
+ */
+export const RENAME_FIELD =
+  'h-9 rounded-row border-0 bg-transparent ring-1 ring-foreground/30 focus-visible:ring-1 focus-visible:ring-foreground/30'
 
 /** The name, editable in place. Enter or leaving the field saves; Esc cancels (and is not a Hold). */
 export function RenameField({
@@ -82,11 +71,17 @@ export function RenameField({
   onDone,
   onCancel,
   className,
+  fit,
 }: {
   title: string
   onDone: (title: string) => void
   onCancel: () => void
   className?: string
+  /**
+   * Grow and shrink with the text, up to the frame's maximum width, instead of filling the space.
+   * The value is the class names for that frame (its limits).
+   */
+  fit?: string
 }) {
   const field = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState(title)
@@ -115,7 +110,13 @@ export function RenameField({
     }
   }
 
-  return (
+  // The caller sets the height and corners: 28 px with 6 px corners 4 px inside a sidebar row,
+  // 36 px with the 10 px row radius on its own.
+  const look = cn(
+    'min-w-0 border-[0.5px] border-border-strong bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    className,
+  )
+  const input = (
     <input
       ref={field}
       value={value}
@@ -124,11 +125,21 @@ export function RenameField({
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={onKeyDown}
       onBlur={() => finish(true)}
-      className={cn(
-        'h-7 min-w-0 rounded-md border-[0.5px] border-border-strong bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        className,
-      )}
+      // A text field is about 20 characters wide by default; size 1 lets the copy below set it.
+      size={fit ? 1 : undefined}
+      className={cn(look, fit && 'col-start-1 row-start-1 w-full')}
     />
+  )
+  if (!fit) return input
+  // An invisible copy of the text, with the same font and padding, sets the width; the field
+  // sits on top of it in the same grid cell.
+  return (
+    <span data-renaming className={cn('inline-grid min-w-0', fit)}>
+      <span aria-hidden className={cn(look, 'invisible col-start-1 row-start-1 overflow-hidden whitespace-pre')}>
+        {value || ' '}
+      </span>
+      {input}
+    </span>
   )
 }
 
@@ -167,8 +178,8 @@ export function DeleteMissionDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent className="w-[min(26rem,calc(100vw-2rem))] rounded-dialog border-[0.5px] border-border bg-popover p-6 shadow-2xl">
-        <DialogTitle className="text-base font-medium">Delete this mission?</DialogTitle>
+      <DialogContent className={cn(DIALOG_SURFACE, 'w-[min(26rem,calc(100vw-2rem))] bg-popover p-6')}>
+        <DialogTitle className="text-lg font-medium">Delete this mission?</DialogTitle>
         <p className="mt-2 text-sm text-text-secondary">
           “{chat.title}” and its {chat.runs === 1 ? 'run' : `${chat.runs} runs`}, with the flight data, are removed from
           this computer. This cannot be undone.
@@ -180,13 +191,11 @@ export function DeleteMissionDialog({
         )}
         <div className="mt-6 flex justify-end gap-2">
           <DialogClose asChild>
-            <button type="button" className={cn(BUTTON, 'bg-muted text-foreground')}>
-              Cancel
-            </button>
+            <Button variant="secondary">Cancel</Button>
           </DialogClose>
-          <button type="button" onClick={() => void confirm()} className={cn(BUTTON, 'bg-danger text-white')}>
+          <Button variant="danger" onClick={() => void confirm()}>
             Delete
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

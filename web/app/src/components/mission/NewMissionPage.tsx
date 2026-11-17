@@ -21,7 +21,7 @@ function PassedSummary() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="mx-auto flex items-center gap-2 rounded-row px-2 py-1 text-sm text-text-secondary transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="mx-auto flex h-8 items-center gap-2 rounded-row px-3 text-sm text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <DoneTick className="size-4" />
         Pre-flight passed
@@ -33,13 +33,25 @@ function PassedSummary() {
 }
 
 /**
- * Ready-made flights the server flies without the LLM (its presets), so the simulator can be
- * tried with no API key. `scenarioId` names the preset; the instruction is what the thread shows.
+ * Three ready prompts for a demo. Each is sent exactly as if it were typed: the LLM plans it, the
+ * safety layer checks it, and the agent verifies each step, so nothing here is canned. Each shows
+ * off something different:
+ * - a request turned into a named manoeuvre (the planner's square),
+ * - moves and a 180° turn that the agent checks against telemetry,
+ * - flying back to the take-off point from its own position estimate.
  */
 const QUICK_FLIGHTS = [
-  { id: 'hop', title: 'Take off & land', detail: 'Take off to 1 m, hover 2 s, land' },
-  { id: 'forward_back', title: 'Forward & back', detail: 'Take off, fly 1 m forward and back, land' },
-  { id: 'square', title: 'Fly a square', detail: 'Take off, fly a 1 m square, land' },
+  { id: 'square', title: 'Fly a square', prompt: 'Take off, fly a 1 metre square, then land.' },
+  {
+    id: 'out-and-back',
+    title: 'Out and back',
+    prompt: 'Take off, fly forward 2 metres, turn around, fly back, and land.',
+  },
+  {
+    id: 'return-home',
+    title: 'Return home',
+    prompt: 'Take off to 1.5 metres, fly forward 1 metre and right 1 metre, then return home and land.',
+  },
 ] as const
 
 const ROW =
@@ -56,8 +68,17 @@ function Chevron() {
 
 function QuickFlights() {
   const [reason, setReason] = useState<string | null>(null)
-  const fly = async (id: string, title: string) => {
-    const result = await sendCommand({ type: 'run.start', instruction: title, strategy: 'rule_based', scenarioId: id })
+  const modelId = useLayoutStore((state) => state.modelId)
+  const flightMode = useLayoutStore((state) => state.flightMode)
+  // The same request the message box sends for a typed instruction, with its model and mode.
+  const fly = async (prompt: string) => {
+    const result = await sendCommand({
+      type: 'run.start',
+      instruction: prompt,
+      strategy: 'llm_replan',
+      model: { id: modelId },
+      mode: flightMode,
+    })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
   return (
@@ -68,10 +89,11 @@ function QuickFlights() {
       <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
         {QUICK_FLIGHTS.map((flight) => (
           <li key={flight.id}>
-            <button type="button" onClick={() => void fly(flight.id, flight.title)} className={ROW}>
+            <button type="button" onClick={() => void fly(flight.prompt)} className={ROW}>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{flight.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">{flight.detail}</span>
+                {/* The prompt itself, word for word: what the LLM will be asked. */}
+                <span className="block truncate text-xs text-muted-foreground">{flight.prompt}</span>
               </span>
               <Chevron />
             </button>
@@ -89,6 +111,7 @@ function QuickFlights() {
 
 function Start() {
   const live = useLiveStore((state) => state.active)
+  const offline = useLiveStore((state) => state.available === false)
   const flightMode = useLayoutStore((state) => state.flightMode)
 
   return (
@@ -99,7 +122,7 @@ function Start() {
       <div className="space-y-2">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
         <p className="text-center text-xs text-muted-foreground" aria-live="polite">
-          {FLIGHT_MODE_HINT[flightMode]}
+          {offline ? 'The flight server is not running. Start it, then reload this page.' : FLIGHT_MODE_HINT[flightMode]}
         </p>
       </div>
 

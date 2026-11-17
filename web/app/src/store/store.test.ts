@@ -6,12 +6,18 @@ import { fixturePlayer, usePlayerStore } from './player.ts'
 
 const NAME = 'partial-rotation.llm-replan'
 
+/** A recording, loaded into the player the store wraps, as tests drive it. */
+function load(name: string): void {
+  fixturePlayer.load(loadFixture(name))
+  usePlayerStore.setState({ fixture: name })
+}
+
 describe('mission and player stores', () => {
   beforeEach(() => {
-    usePlayerStore.getState().load(NAME)
+    load(NAME)
   })
 
-  it('shows the run as it starts, instruction included, right after a fixture is loaded', () => {
+  it('shows the run as it starts, instruction included, right after a log is loaded', () => {
     const { fixture, status, position, total } = usePlayerStore.getState()
     expect(fixture).toBe(NAME)
     expect(status).toBe('paused')
@@ -42,14 +48,20 @@ describe('mission and player stores', () => {
     expect(useMissionStore.getState().mission.runs['run_1'].taskOrder).not.toContain('t3b')
   })
 
-  it('switching fixtures replaces the previous run', () => {
+  it('switching logs replaces the previous run', () => {
     usePlayerStore.getState().seek(20_000)
-    usePlayerStore.getState().load('limit-conflict.rule-based')
+    load('limit-conflict.rule-based')
     const { mission } = useMissionStore.getState()
     expect(usePlayerStore.getState().fixture).toBe('limit-conflict.rule-based')
     expect(mission.runOrder).toEqual(['run_1'])
     expect(mission.runs['run_1'].instruction).toMatch(/go up 2 m/i)
     expect(mission.runs['run_1'].tasks).toEqual({})
+  })
+
+  it('a saved mission opens finished', () => {
+    usePlayerStore.getState().loadEvents('chat:abc', loadFixture(NAME))
+    expect(usePlayerStore.getState()).toMatchObject({ fixture: 'chat:abc', status: 'ended' })
+    expect(useMissionStore.getState().mission).toEqual(reduceAll(loadFixture(NAME)))
   })
 
   it('unload clears the mission, as for a new mission', () => {

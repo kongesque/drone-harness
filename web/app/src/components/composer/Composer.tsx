@@ -15,6 +15,7 @@ import {
 } from '@/lib/commands'
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { useSafetyStore } from '@/store/safety'
@@ -26,6 +27,7 @@ const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
 /** The start box is taller, with room for two lines before anything is typed. */
 const TALL_EMPTY_PX = 56
+/** 24 px corners: the 32 px round buttons sit 8 px in (16 + 8), so their curves run parallel. */
 const FRAME =
   'rounded-composer border-[0.5px] border-border-strong/60 bg-card shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)]'
 const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join(', ')
@@ -181,7 +183,9 @@ export function Composer({
       aria-label="Drone commands"
       title="Drone commands"
       className={cn(
-        'grid size-8 place-items-center rounded-full bg-muted text-text-secondary transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        'grid size-8 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
+        HOVER_TRANSITION,
+        FOCUS_RING,
         stacked ? 'col-start-1 row-start-2' : 'col-start-1 row-start-1',
       )}
     >
@@ -212,7 +216,8 @@ export function Composer({
       onBlur={hold.bind.onBlur}
       className={cn(
         'scrollbar-quiet max-h-40 resize-none bg-transparent py-0 text-sm outline-none placeholder:text-muted-foreground',
-        tall ? 'min-h-14 px-2 py-1 leading-6' : 'min-h-8 px-2 leading-8',
+        // The text starts 16 px in from the frame's edge in both boxes (8 px frame + 8 px here).
+        tall ? 'min-h-14 px-2 pt-2 leading-6' : 'min-h-8 px-2 leading-8',
         !tall && (stacked ? 'col-span-4 row-start-1' : 'col-start-2 row-start-1'),
       )}
     />
@@ -231,9 +236,11 @@ export function Composer({
       disabled={!canSend || sending}
       aria-label="Send"
       className={cn(
-        'grid size-8 place-items-center rounded-full transition-colors duration-[120ms] ease-out',
+        'grid size-8 place-items-center rounded-full',
+        HOVER_TRANSITION,
+        FOCUS_RING,
         stacked ? 'col-start-4 row-start-2' : 'col-start-4 row-start-1',
-        canSend ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+        canSend ? 'bg-primary text-primary-foreground hover:bg-primary/85' : 'bg-muted text-muted-foreground',
       )}
     >
       <ArrowUp className="size-4" aria-hidden />
@@ -254,7 +261,7 @@ export function Composer({
         />
       )}
       {tall ? (
-        <div className={cn(FRAME, 'flex flex-col gap-3 p-3')}>
+        <div className={cn(FRAME, 'flex flex-col gap-2 p-2')}>
           {textarea}
           <div className="flex items-center gap-2">
             {plus}

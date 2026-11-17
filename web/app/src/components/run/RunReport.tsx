@@ -1,6 +1,7 @@
 import { OUTCOME_LABEL, formatMs } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
+import { useEntrance } from './entrance'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -29,6 +30,7 @@ function Verdict({ label, value, tone }: { label: string; value: string; tone: '
  */
 export function RunReport({ runId }: { runId: string }) {
   const finished = useRun(runId, (run) => run.finished)
+  const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300')
   if (!finished) return null
 
   const { outcome, truth, truthDetail, report, stats } = finished
@@ -41,7 +43,7 @@ export function RunReport({ runId }: { runId: string }) {
   ].filter(Boolean)
 
   return (
-    <div className="mt-5 space-y-3 border-t-[0.5px] border-border pt-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
+    <div className={cn('mt-5 space-y-3 border-t-[0.5px] border-border pt-4', entrance)}>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <Verdict
           label="Reports"

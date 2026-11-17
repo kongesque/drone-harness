@@ -1,5 +1,6 @@
-import { Suspense, lazy, useCallback, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Drone } from 'lucide-react'
+import { loadTelloModel } from '@/lib/telloModel'
 import { useMissionStore } from '@/store/mission'
 
 /** Three.js and the view load on demand, as their own chunk. */
@@ -35,6 +36,11 @@ export function DroneCamera() {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
+  // Start the large model download now, alongside the 3D view's code, not after it. Errors are
+  // handled where the model is used.
+  useEffect(() => {
+    loadTelloModel().catch(() => {})
+  }, [])
 
   return (
     <section aria-label="Drone in 3D">
@@ -44,12 +50,14 @@ export function DroneCamera() {
             <Placeholder text={mode === 'sim' ? '3D view unavailable in this browser. Double-click to retry.' : '3D view unavailable in this browser'} quiet={mode === 'sim'} />
           </div>
         ) : (
-          <Suspense fallback={<Placeholder text="Loading the 3D view…" quiet={mode === 'sim'} />}>
+          // While the code and model load the box is just its quiet surface; the scene fades in
+          // with the drone in it (SimulationView), so nothing stands in for a moment and swaps.
+          <Suspense fallback={<p role="status" className="sr-only">Loading the 3D view…</p>}>
             <SimulationView key={mode} onUnavailable={onUnavailable} simulator={mode === 'sim'} />
           </Suspense>
         )}
       </div>
-      <p className="mt-2 text-center text-sm text-muted-foreground">{mode ? CAPTION[mode] : 'Tello SDK 3.0'}</p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'Tello SDK 3.0'}</p>
     </section>
   )
 }

@@ -8,6 +8,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
@@ -25,7 +27,7 @@ const PAGES: { id: Page; label: string; icon: typeof Settings }[] = [
 function Group({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h3 className="px-1 text-sm text-muted-foreground">{label}</h3>
+      <h3 className="px-1 text-xs text-muted-foreground">{label}</h3>
       <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">{children}</div>
       {note && <p className="px-1 text-xs text-muted-foreground">{note}</p>}
     </section>
@@ -34,7 +36,7 @@ function Group({ label, note, children }: { label: string; note?: string; childr
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-6 px-5">
+    <div className="flex min-h-12 items-center justify-between gap-6 px-4 py-2">
       <span>{label}</span>
       <span className="text-text-secondary tabular-nums">{children}</span>
     </div>
@@ -47,14 +49,10 @@ function ThemePicker() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Theme"
-          className="flex h-8 items-center gap-1.5 rounded-row bg-muted px-3 text-foreground transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
+        <Button variant="secondary" aria-label="Theme" className="pr-2.5 font-normal">
           {THEME_LABEL[preference]}
-          <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
-        </button>
+          <ChevronDown className="text-muted-foreground" aria-hidden />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-36">
         <DropdownMenuRadioGroup value={preference} onValueChange={(value) => setPreference(value as ThemePreference)}>
@@ -122,7 +120,10 @@ export function SettingsDialog() {
         onEscapeKeyDown={(event) => {
           if (requestHoldIfPossible()) event.preventDefault()
         }}
-        className="flex h-[min(640px,calc(100vh-48px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden sm:flex-row rounded-dialog border border-border-strong/50 bg-background shadow-2xl"
+        className={cn(
+          DIALOG_SURFACE,
+          'flex h-[min(640px,calc(100vh-48px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:flex-row',
+        )}
       >
         <nav aria-label="Settings pages" className="flex shrink-0 gap-0.5 overflow-x-auto border-b-[0.5px] border-border p-3 sm:w-52 sm:flex-col sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0">
           {PAGES.map(({ id, label, icon: Icon }) => (
@@ -147,9 +148,11 @@ export function SettingsDialog() {
           <div className="space-y-8">{page === 'general' ? <General /> : <Safety />}</div>
           <DialogClose
             aria-label="Close settings"
-            className="absolute top-5 right-5 grid size-8 place-items-center rounded-full text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            // A 36 px icon button like the rest: centered on the title's line, its glyph flush with the
+            // page's right padding.
+            className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'absolute top-5 right-3 sm:top-7 sm:right-6')}
           >
-            <X className="size-4" aria-hidden />
+            <X aria-hidden />
           </DialogClose>
         </div>
       </DialogContent>

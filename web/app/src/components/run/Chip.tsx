@@ -17,7 +17,7 @@ export function Chip({ tone = 'neutral', className, ...props }: ComponentProps<'
   return (
     <span
       className={cn(
-        'inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs whitespace-nowrap',
+        'inline-flex h-6 items-center gap-1 rounded-inset bg-muted px-2 text-xs whitespace-nowrap',
         TONE[tone],
         className,
       )}

@@ -116,7 +116,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
 
   return (
     <div>
-      <p className="px-3 pb-1 text-xs text-muted-foreground">{title}</p>
+      <p className="pb-1 text-xs text-muted-foreground">{title}</p>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full"
@@ -254,9 +254,9 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
 
 function Legend({ hasTruth }: { hasTruth: boolean }) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 px-3 text-xs text-muted-foreground">
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <li className="flex items-center gap-1.5">
-        <span className="h-0.5 w-4 rounded bg-foreground" aria-hidden /> Telemetry
+        <span className="h-0.5 w-4 rounded-full bg-foreground" aria-hidden /> Telemetry
       </li>
       {hasTruth && (
         <li className="flex items-center gap-1.5">
@@ -264,7 +264,7 @@ function Legend({ hasTruth }: { hasTruth: boolean }) {
         </li>
       )}
       <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm bg-foreground/15" aria-hidden /> Target
+        <span className="size-2.5 rounded-xs bg-foreground/15" aria-hidden /> Target
       </li>
     </ul>
   )
@@ -284,9 +284,9 @@ export function FlightRecorder({ runId }: { runId: string }) {
   const shared = { startedAt, telemetry, truth, markers, tasks, order, limitCm }
   return (
     <section aria-label="Flight recorder" className="space-y-3">
-      <h3 className="px-3 font-medium">Flight recorder</h3>
+      <h3 className="font-medium">Flight recorder</h3>
       {telemetry.length === 0 ? (
-        <p className="px-3 text-text-secondary">Waiting for telemetry…</p>
+        <p className="text-text-secondary">Waiting for telemetry…</p>
       ) : (
         <>
           <Chart kind="altitude" {...shared} />

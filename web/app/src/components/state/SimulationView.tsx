@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import telloModelUrl from '@tello-model/tello.glb?url'
 import type { TelemetryPoint } from '@/events'
 import { PAD_POSE, scenePose, trailPoints, type ScenePose } from '@/lib/simPose'
 import { useMissionStore } from '@/store/mission'
 import { simulationAt, simulationTrack, simulationTrail, snapSimulation, type SimulationSample } from '@/lib/simulator'
 import { createStandIn, disposeScene } from '@/lib/simulationScene'
+import { loadTelloModel } from '@/lib/telloModel'
+import { cn } from '@/lib/utils'
 import { useLiveStore } from '@/store/live'
 import { usePlayerStore } from '@/store/player'
 
@@ -29,6 +30,12 @@ const MODEL_FOOTPRINT_M = 0.36
 /** The model's origin sits slightly below its skids; lift it so a landed drone rests on the pad. */
 const MODEL_DROP_M = 0.07
 const BODY_LIFT_M = 0.075
+/**
+ * How long the view waits for the Tello model before it shows the simple stand-in drone. A model
+ * that arrives in time is the first drone you see, so there is no blocky drone swapped for the
+ * real one; a slow or failed one still never leaves the simulator without an aircraft.
+ */
+const STAND_IN_AFTER_MS = 1500
 const ROTOR_NAMES = ['_gltfNode_12', '_gltfNode_13', '_gltfNode_14', '_gltfNode_15']
 const ROTOR_SPEED = 110 // rad/s while flying; visual only, the TT reports no motor RPM
 const MAX_TRAIL = 2000
@@ -91,10 +98,13 @@ function latestTelemetry(): { runId: string | undefined; points: readonly Teleme
 export default function SimulationView({ onUnavailable, simulator = false }: { onUnavailable: () => void; simulator?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
+  // The scene fades in once there is a drone to show in it, rather than appearing empty first.
+  const [revealed, setRevealed] = useState(false)
   const [revision, setRevision] = useState(0)
 
   const restart = useCallback(() => {
     setStatus('loading')
+    setRevealed(false)
     setRevision((value) => value + 1)
   }, [])
 
@@ -267,20 +277,27 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
     let rotorSpeed = 0
     let loadedModel: THREE.Object3D | null = null
     const standIn = simulator ? createStandIn() : null
-    if (standIn) drone.add(standIn)
+    if (standIn) {
+      standIn.visible = false
+      drone.add(standIn)
+    }
+    // Shows the scene, with the stand-in drone when the model has not arrived (slow or failed).
+    const reveal = () => {
+      if (disposed) return
+      if (standIn && !loadedModel) standIn.visible = true
+      setRevealed(true)
+    }
+    const standInTimer = window.setTimeout(reveal, STAND_IN_AFTER_MS)
     // A failed or slow asset must never leave the simulator with an invisible aircraft.
     const modelTimeout = simulator ? window.setTimeout(() => {
       abortModel.abort()
       modelFailed = true
+      reveal()
       if (!disposed && !lost) setStatus('model-error')
     }, 15_000) : undefined
     const loader = new GLTFLoader()
-    const modelRequest = simulator
-      ? fetch(telloModelUrl, { signal: abortModel.signal }).then(async (response) => {
-          if (!response.ok) throw new Error(`Model: HTTP ${response.status}`)
-          return loader.parseAsync(await response.arrayBuffer(), '')
-        })
-      : loader.loadAsync(telloModelUrl)
+    // The bytes are shared by every view on the page (see loadTelloModel); each view parses its own copy.
+    const modelRequest = loadTelloModel().then((data) => loader.parseAsync(data, ''))
     void modelRequest.then((gltf) => {
         const visual = gltf.scene
         window.clearTimeout(modelTimeout)
@@ -319,10 +336,14 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
         drone.add(visual)
         if (standIn) standIn.visible = false
         loadedModel = visual
+        window.clearTimeout(standInTimer)
+        reveal()
         if (!lost) setStatus('ready')
       }).catch(() => {
         window.clearTimeout(modelTimeout)
+        window.clearTimeout(standInTimer)
         modelFailed = true
+        reveal()
         if (!disposed && !lost) setStatus('model-error')
       })
 
@@ -496,6 +517,7 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
       disposed = true
       abortModel.abort()
       window.clearTimeout(modelTimeout)
+      window.clearTimeout(standInTimer)
       renderer.setAnimationLoop(null)
       unsubscribe()
       resize.disconnect()
@@ -518,7 +540,10 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
     <div className="relative size-full">
       <div
         ref={host}
-        className="size-full"
+        className={cn(
+          'size-full transition-opacity duration-300 ease-soft motion-reduce:transition-none',
+          revealed ? 'opacity-100' : 'opacity-0',
+        )}
         role="img"
         aria-label="3D view of the simulated drone. Drag to orbit; double-click to reset the view."
       />

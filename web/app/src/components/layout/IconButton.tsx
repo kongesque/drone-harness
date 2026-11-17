@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -20,11 +21,7 @@ export function IconButton({ label, shortcut, pressed, className, children, ...p
           type="button"
           aria-label={label}
           aria-pressed={pressed}
-          className={cn(
-            'grid size-9 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-5',
-            pressed && 'text-foreground',
-            className,
-          )}
+          className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), pressed && 'text-foreground', className)}
           {...props}
         >
           {children}
@@ -33,7 +30,10 @@ export function IconButton({ label, shortcut, pressed, className, children, ...p
       <TooltipContent>
         {label}
         {shortcut && (
-          <kbd className="rounded bg-muted px-1.5 py-0.5 font-sans text-xs text-text-secondary">
+          <kbd
+            data-slot="kbd"
+            className="inline-flex h-5.5 items-center rounded-inset bg-muted px-1.5 font-sans text-xs text-text-secondary"
+          >
             {shortcut}
           </kbd>
         )}

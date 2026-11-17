@@ -6,6 +6,7 @@ import { formatElapsed, formatValue } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
+import { Button } from '@/components/ui/button'
 import { TaskDetails } from './TaskDetails'
 
 const STEPS: { key: LoopStep; label: string; hint: string }[] = [
@@ -78,13 +79,7 @@ function ApproveButton({ runId }: { runId: string }) {
           {reason}
         </span>
       )}
-      <button
-        type="button"
-        onClick={() => void approve()}
-        className="h-8 rounded-row bg-primary px-3 font-medium text-primary-foreground transition-opacity duration-[120ms] ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        Approve plan
-      </button>
+      <Button onClick={() => void approve()}>Approve plan</Button>
     </div>
   )
 }

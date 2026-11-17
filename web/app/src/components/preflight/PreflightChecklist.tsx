@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Circle, CircleX, LoaderCircle } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
+import { Button } from '@/components/ui/button'
 import { sendCommand } from '@/commands/channel'
 import { preflightRows, summarizePreflight, type RowState } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
@@ -53,23 +54,18 @@ export function PreflightChecklist() {
         </p>
       </div>
 
-      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog border-[0.5px] border-border bg-card">
+      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
         {rows.map((row) => (
-          <li key={row.id} className="flex min-h-11 items-center gap-3 px-4 py-2">
+          <li key={row.id} className="flex min-h-12 items-center gap-3 px-4 py-2">
             <RowIcon state={row.state} />
             <span className="flex-1">
               {row.label}
               <span className="sr-only"> ({STATE_WORD[row.state]})</span>
             </span>
             {row.human && row.state !== 'pass' ? (
-              <button
-                type="button"
-                onClick={() => void confirmArea()}
-                disabled={!summary.canConfirm}
-                className="h-8 rounded-row bg-primary px-3 text-sm font-medium text-primary-foreground transition-opacity duration-[120ms] ease-out hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground"
-              >
+              <Button onClick={() => void confirmArea()} disabled={!summary.canConfirm}>
                 Confirm area is clear
-              </button>
+              </Button>
             ) : (
               <span className={cn('text-xs tabular-nums', row.state === 'fail' ? 'text-danger' : 'text-text-secondary')}>
                 {row.detail}

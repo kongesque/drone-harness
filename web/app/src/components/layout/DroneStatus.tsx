@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Drone } from 'lucide-react'
+import { buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { droneStatus, type DroneTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
@@ -59,39 +60,46 @@ export function DroneStatus() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Drone status: ${label}`}
-              onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
-              onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
-              className="relative grid size-9 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:bg-accent"
-            >
-              <Drone className="size-5" aria-hidden />
-              <span
-                className={cn(
-                  // Solid fill plus a canvas-colored ring: the dot sits cleanly on the rotor, nothing shows through.
-                  'absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-background transition-colors duration-200',
-                  DOT[tone],
-                )}
-                aria-hidden
-              />
-            </button>
+        <button
+          type="button"
+          aria-label={`Drone status: ${label}`}
+          onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
+          onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
+          className={cn(
+            buttonVariants({ variant: 'ghost', size: 'icon' }),
+            // While its card is open the card itself shows where focus is, so the outline would only add weight.
+            'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
+          )}
+        >
+          <Drone className="size-5" aria-hidden />
+          <span
+            className={cn(
+              // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
+              // shows through, and no dark halo appears once the button has its hover or open fill.
+              'absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-background transition-[background-color,box-shadow] duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid',
+              DOT[tone],
+            )}
+            aria-hidden
+          />
+        </button>
       </PopoverTrigger>
 
       <PopoverContent
         align="start"
-        sideOffset={6}
-        className="w-72 p-4 text-sm"
+        className="w-72 gap-0"
         onPointerEnter={show}
         onPointerLeave={hide}
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
+        {/* Three tiers: the drone, its status (a dot and a word, the thing you came to read), and
+            one quieter sentence on what that means, set apart by space rather than a rule. */}
         <p className="font-medium">{name}</p>
-        <div className="mt-1.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2">
-          <span className={cn('size-2 translate-y-[-1px] rounded-full', DOT[tone])} aria-hidden />
-          <p className="text-text-secondary">{label}</p>
-          <p className="col-start-2 text-text-secondary">{detail}</p>
-        </div>
+        <p className="mt-1 flex items-start gap-2">
+          {/* Centered on the first line (22 px), so a status that wraps keeps its dot at the top. */}
+          <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
+          {label}
+        </p>
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
       </PopoverContent>
     </Popover>
   )

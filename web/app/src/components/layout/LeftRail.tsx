@@ -1,15 +1,12 @@
 import { useId, useState } from 'react'
 import { ChevronRight, Plus, Search, Settings } from 'lucide-react'
-import { fixtureTitle } from '@/lib/labels'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
-import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
 import { useLiveStore, useShownChatId } from '@/store/live'
-import { goHome, goToChat, goToRecording } from '@/store/navigation'
-import { usePlayerStore } from '@/store/player'
+import { goHome, goToChat } from '@/store/navigation'
 import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
 
@@ -20,17 +17,13 @@ const row =
 /**
  * The left rail: "New mission", recent missions, and settings. It is 280 px wide and, when toggled
  * off from the top bar, disappears completely (no icon strip). It opens and shuts at once;
- * the inner column keeps its width so nothing reflows mid-animation. With a flight server that
- * saves missions, "Recent" lists them, newest first, each with a ⋯ menu to rename or delete it;
- * the mission still flying opens live, earlier ones replay. Without a server it lists the
- * recorded runs. The list folds away when its label is clicked. "New mission" goes back to the
- * live server when one is running.
+ * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the missions
+ * the flight server saved, newest first, each with a ⋯ menu to rename or delete it; the mission
+ * still flying opens live, earlier ones open as they finished. The list folds away when its label
+ * is clicked.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
-  const live = useLiveStore((state) => state.active)
-  const fixture = usePlayerStore((state) => state.fixture)
-  const current = live ? null : fixture
   const available = useLiveStore((state) => state.available)
   const saving = useChatsStore((state) => state.saving)
   const loaded = useChatsStore((state) => state.loaded)
@@ -52,10 +45,6 @@ export function LeftRail() {
   const newMission = () => {
     goHome()
     setRightOpen(false)
-    dismiss()
-  }
-  const openMission = (name: string) => {
-    goToRecording(name)
     dismiss()
   }
   const openSaved = (id: string) => {
@@ -119,12 +108,14 @@ export function LeftRail() {
             <ul className="min-h-0 space-y-0.5 overflow-hidden">
               {listPending
                 ? ['w-2/3', 'w-1/2', 'w-3/5'].map((width) => (
-                    <li key={width} className="flex h-9 items-center px-3" aria-hidden>
-                      <div className={cn('h-3.5 rounded-md bg-muted motion-safe:animate-pulse', width)} />
+                    // Like the loading circle, only shown if the list takes a moment, so a fast
+                    // answer does not flicker bars for a frame or two.
+                    <li key={width} className="appear-late flex h-9 items-center px-3" aria-hidden>
+                      <div className={cn('h-3.5 rounded-full bg-muted motion-safe:animate-pulse', width)} />
                     </li>
                   ))
-                : showChats
-                ? chats.map((chat) => (
+                : showChats &&
+                  chats.map((chat) => (
                     <ChatRow
                       key={chat.id}
                       chat={chat}
@@ -134,20 +125,8 @@ export function LeftRail() {
                         if (shownChat === chat.id) goHome()
                       }}
                     />
-                  ))
-                : FIXTURE_NAMES.map((name) => (
-                    <li key={name}>
-                      <button
-                        type="button"
-                        aria-current={current === name ? 'true' : undefined}
-                        onClick={() => openMission(name)}
-                        className={cn(row, current === name && 'bg-accent font-medium')}
-                      >
-                        <span className="truncate">{fixtureTitle(name)}</span>
-                      </button>
-                    </li>
                   ))}
-              {showChats && chats.length === 0 && (
+              {!listPending && (!showChats || chats.length === 0) && (
                 <li className="px-3 py-2 text-sm text-muted-foreground">No missions yet</li>
               )}
             </ul>
