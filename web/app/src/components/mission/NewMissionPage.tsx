@@ -87,18 +87,13 @@ function QuickFlights() {
 
 function Start() {
   const live = useLiveStore((state) => state.active)
-  const llm = useMissionStore((state) => state.mission.session?.llm)
-  const placeholder =
-    live && llm === false
-      ? 'No LLM key on the server: send a plan, like /dsl tk(1);sq(1);ld;'
-      : 'Take off, go up 50 cm, rotate right 90°, then land'
 
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
       <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
 
-      <Composer mode="start" placeholder={placeholder} autoFocus />
+      <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
 
       {live && <QuickFlights />}
 
