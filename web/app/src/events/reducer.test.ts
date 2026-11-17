@@ -222,6 +222,42 @@ describe('reduce edge cases', () => {
     expect(restarted.lastSeq).toBe(1)
   })
 
+  it('skips a task that was still running when the run finished (a stop)', () => {
+    const plan: UiEvent[] = [
+      events[0],
+      { seq: 2, t: 1, type: 'run.started', runId: 'r1', instruction: 'hover', strategy: 'rule_based', retryCap: 1 },
+      {
+        seq: 3,
+        t: 2,
+        type: 'plan.created',
+        runId: 'r1',
+        plan: {
+          id: 'p1',
+          version: 1,
+          requiresApproval: false,
+          tasks: [
+            { id: 't1', action: { kind: 'hover', seconds: 30 }, label: 'Hover 30 s', verifiable: false },
+            { id: 't2', action: { kind: 'land' }, label: 'Land', verifiable: true },
+          ],
+        },
+      },
+      { seq: 4, t: 3, type: 'task.started', runId: 'r1', taskId: 't1', attempt: 0, expected: null },
+      {
+        seq: 5,
+        t: 9,
+        type: 'run.finished',
+        runId: 'r1',
+        outcome: 'stopped',
+        report: 'Stopped by the operator.',
+        truth: null,
+        stats: { totalMs: 8, llmMs: 0, flightMs: 6, corrections: 0, safetyRejections: 0 },
+      },
+    ]
+    const run = reduceAll(plan).runs.r1
+    expect(run.tasks.t1).toMatchObject({ status: 'skipped', finishedAt: 9 })
+    expect(run.tasks.t2.status).toBe('skipped')
+  })
+
   it('ignores events for a run it has never seen', () => {
     const state = reduceAll(events.slice(0, 1))
     const stray: UiEvent = {

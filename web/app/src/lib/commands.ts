@@ -28,11 +28,18 @@ export function commandQuery(text: string): string | null {
   return /^\/\S*$/.test(text) ? text.slice(1).toLowerCase() : null
 }
 
+/**
+ * Lines that start with a slash but are instructions, not drone commands: `/dsl tk(1);ld;` sends
+ * an explicit flight plan to the backend, which flies it without asking the LLM.
+ */
+export const INSTRUCTION_PREFIXES: readonly string[] = ['dsl']
+
 /** The command a finished line names, such as "/land" or "/land now", if any. */
 export function parseCommandLine(text: string): { name: string; command: SlashCommand | undefined } | null {
   const match = /^\/(\S*)/.exec(text.trim())
   if (!match) return null
   const name = match[1].toLowerCase()
+  if (INSTRUCTION_PREFIXES.includes(name)) return null
   return { name, command: SLASH_COMMANDS.find((command) => command.name === name) }
 }
 

@@ -39,6 +39,11 @@ describe('parseCommandLine', () => {
     expect(parseCommandLine('/fly')).toEqual({ name: 'fly', command: undefined })
     expect(parseCommandLine('take off')).toBeNull()
   })
+
+  it('leaves explicit flight plans to be sent as instructions', () => {
+    expect(parseCommandLine('/dsl tk(1);ld;')).toBeNull()
+    expect(parseCommandLine('/DSL tk;')).toBeNull()
+  })
 })
 
 describe('matchCommands', () => {

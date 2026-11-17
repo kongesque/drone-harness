@@ -30,6 +30,8 @@ export type TaskId = string
 export interface SafetyLimits {
   maxAltitudeCm: number
   minBatteryPct: number
+  /** Furthest the drone may fly from its takeoff point. */
+  maxRadiusCm?: number
 }
 
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'
@@ -57,14 +59,25 @@ export type SafetyRule =
 
 export type FlightState = 'landed' | 'taking_off' | 'hovering' | 'moving' | 'landing'
 
-/** The supported action set (proposal section B). `move` cannot be verified from basic telemetry. */
+export type HorizontalDirection = 'forward' | 'back' | 'left' | 'right'
+
+/**
+ * The supported action set (proposal section B), plus the rest of the flight server's DSL
+ * (`go`, `return_home`, `face_takeoff`, `flip`, `say`). Horizontal moves (`move`, `go`,
+ * `return_home`) cannot be verified from basic telemetry.
+ */
 export type ActionSpec =
-  | { kind: 'takeoff' }
+  | { kind: 'takeoff'; heightCm?: number }
   | { kind: 'land' }
   | { kind: 'rotate'; direction: 'cw' | 'ccw'; degrees: number }
   | { kind: 'ascend'; cm: number }
   | { kind: 'descend'; cm: number }
-  | { kind: 'move'; direction: 'forward' | 'back'; cm: number }
+  | { kind: 'move'; direction: HorizontalDirection; cm: number }
+  | { kind: 'go'; forwardCm: number; rightCm: number; upCm: number }
+  | { kind: 'return_home' }
+  | { kind: 'face_takeoff' }
+  | { kind: 'flip'; direction: HorizontalDirection }
+  | { kind: 'say'; text: string }
   | { kind: 'hover'; seconds: number }
   | { kind: 'abort' }
 
@@ -107,6 +120,8 @@ export interface Plan {
   interpretations?: Interpretation[]
   requiresApproval: boolean
   rationale?: string
+  /** The flight-plan DSL the tasks were compiled from, when the backend has one. */
+  dsl?: string
 }
 
 export type FailureType =
@@ -160,6 +175,10 @@ export interface SessionStartedEvent extends Base {
   schemaVersion: number
   mode: Mode
   limits: SafetyLimits
+  /** Plans wait for `plan.approve` before they fly. */
+  requiresApproval?: boolean
+  /** Natural-language planning is available. Without it only explicit plans (`/dsl ...`) fly. */
+  llm?: boolean
 }
 
 export interface LinkStatusEvent extends Base {

@@ -25,7 +25,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
 export function describeAction(action: ActionSpec): string {
   switch (action.kind) {
     case 'takeoff':
-      return 'Take off'
+      return action.heightCm === undefined ? 'Take off' : `Take off to ${action.heightCm} cm`
     case 'land':
       return 'Land'
     case 'rotate':
@@ -35,7 +35,27 @@ export function describeAction(action: ActionSpec): string {
     case 'descend':
       return `Descend ${action.cm} cm`
     case 'move':
-      return `Move ${action.direction === 'forward' ? 'forward' : 'back'} ${action.cm} cm`
+      return `Move ${action.direction} ${action.cm} cm`
+    case 'go': {
+      const parts = (
+        [
+          ['forward', action.forwardCm],
+          ['right', action.rightCm],
+          ['up', action.upCm],
+        ] as const
+      )
+        .filter(([, cm]) => cm !== 0)
+        .map(([axis, cm]) => `${axis} ${cm} cm`)
+      return `Fly straight: ${parts.join(', ')}`
+    }
+    case 'return_home':
+      return 'Fly back to the takeoff point and land'
+    case 'face_takeoff':
+      return 'Turn to face the takeoff heading'
+    case 'flip':
+      return `Flip ${action.direction}`
+    case 'say':
+      return `Tell the operator: ${action.text}`
     case 'hover':
       return `Hover for ${action.seconds} s`
     case 'abort':

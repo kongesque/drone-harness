@@ -646,7 +646,13 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
       return patchRun(advanced, event.runId, (run) => {
         const tasks: Record<TaskId, TaskState> = { ...run.tasks }
         for (const id of run.taskOrder) {
-          if (tasks[id].status === 'pending') tasks[id] = { ...tasks[id], status: 'skipped' }
+          const status = tasks[id].status
+          // Pending tasks never ran. A task still in motion was interrupted (a stop, or an error
+          // that ended the run before its check): it did not finish, so it is skipped too.
+          if (status === 'pending') tasks[id] = { ...tasks[id], status: 'skipped' }
+          else if (status === 'running' || status === 'verifying') {
+            tasks[id] = { ...tasks[id], status: 'skipped', finishedAt: event.t }
+          }
         }
         return {
           ...run,
