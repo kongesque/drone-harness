@@ -1,0 +1,139 @@
+"""LLM planning and plan review over an OpenAI-compatible API (DeepSeek by default)."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from importlib.resources import files
+import json
+import os
+import re
+import time
+
+from talk_to_fly.flight.dsl import Envelope, skills_for_prompt
+
+DEFAULT_MODEL = "deepseek-flash"
+DEFAULT_BASE_URL = "https://api.deepseek.com"
+PLACEHOLDER_KEY = "your_deepseek_api_key_here"
+
+
+def api_key() -> str | None:
+    key = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+    return key if key and key != PLACEHOLDER_KEY else None
+
+
+def create_client(*, timeout: float = 60.0):
+    from openai import OpenAI
+
+    key = api_key()
+    if not key:
+        raise ValueError("Set DEEPSEEK_API_KEY in talk-to-fly/.env to plan from natural language.")
+    return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
+                  timeout=timeout, max_retries=1)
+
+
+def _prompt(name: str, envelope: Envelope) -> str:
+    text = files("talk_to_fly.agent").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
+    values = {"skills": skills_for_prompt(), "min_height": envelope.min_height_m,
+              "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
+              "max_hover": int(envelope.max_hover_s)}
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", str(value))
+    return text
+
+
+@dataclass
+class LLMCall:
+    purpose: str
+    model: str
+    latency_ms: int
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
+@dataclass
+class Draft:
+    kind: str                 # "plan" or "question"
+    text: str                 # DSL, or the question for the operator
+    call: LLMCall | None = None
+
+
+@dataclass
+class Review:
+    requires_clarification: bool = False
+    clarification_question: str = ""
+    plan_issues: list[str] = field(default_factory=list)
+    safety_risks: list[str] = field(default_factory=list)
+    revised_dsl: str = ""
+    summary: str = ""
+    call: LLMCall | None = None
+
+    def to_dict(self) -> dict:
+        return {"requires_clarification": self.requires_clarification,
+                "clarification_question": self.clarification_question,
+                "plan_issues": self.plan_issues, "safety_risks": self.safety_risks,
+                "revised_dsl": self.revised_dsl, "summary": self.summary}
+
+
+_QUESTION = re.compile(r"""^l\(\s*(['"])(.*)\1\s*\)\s*;?$""", re.S)
+
+
+def parse_draft(raw: str) -> Draft:
+    """Normalise a planner reply to one DSL line or one question."""
+    text = raw.strip().strip("`").strip()
+    text = re.sub(r"^(?:dsl|text)\s*\n", "", text, flags=re.I)
+    lines = [line.strip().strip("`") for line in text.splitlines() if line.strip().strip("`")]
+    line = lines[0] if lines else ""
+    if line.lower().startswith("advice:"):
+        return Draft("question", line.split(":", 1)[1].strip())
+    question = _QUESTION.match(line)
+    if question:
+        return Draft("question", question.group(2).strip())
+    return Draft("plan", line)
+
+
+def _context(state: dict, history: list[dict]) -> str:
+    return (f"Current state:\n{json.dumps(state, indent=1)}\n\n"
+            f"Conversation history (oldest first):\n{json.dumps(history[-12:], indent=1)}")
+
+
+class Planner:
+    def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None):
+        self.client = client
+        self.model = model or os.getenv("TALK_TO_FLY_MODEL") or DEFAULT_MODEL
+        self.envelope = envelope or Envelope()
+
+    def _complete(self, purpose: str, messages: list[dict], **extra) -> tuple[str, LLMCall]:
+        started = time.monotonic()
+        response = self.client.chat.completions.create(model=self.model, messages=messages,
+                                                       temperature=0, **extra)
+        usage = getattr(response, "usage", None)
+        call = LLMCall(purpose, getattr(response, "model", None) or self.model,
+                       int((time.monotonic() - started) * 1000),
+                       getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
+        return response.choices[0].message.content or "", call
+
+    def plan(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
+        user = f"{_context(state, history)}\n\nOperator request:\n{task}"
+        if feedback:
+            user += f"\n\nYour previous plan was rejected: {feedback}\nReturn a corrected plan or a question."
+        raw, call = self._complete("plan", [{"role": "system", "content": _prompt("planner", self.envelope)},
+                                            {"role": "user", "content": user}], max_tokens=400)
+        draft = parse_draft(raw)
+        draft.call = call
+        return draft
+
+    def review(self, task: str, dsl: str, state: dict, history: list[dict]) -> Review:
+        user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\nPlan to review:\n{dsl}"
+        raw, call = self._complete("review", [{"role": "system", "content": _prompt("review", self.envelope)},
+                                              {"role": "user", "content": user}],
+                                   max_tokens=600, response_format={"type": "json_object"})
+        try:
+            data = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
+        except ValueError:
+            return Review(summary="The review reply was not valid JSON; the plan was kept.", call=call)
+        as_list = lambda v: [str(x) for x in v] if isinstance(v, list) else []
+        revised = str(data.get("revised_dsl") or "").strip() if data.get("suggested_revision_needed") else ""
+        return Review(requires_clarification=bool(data.get("requires_clarification")),
+                      clarification_question=str(data.get("clarification_question") or "").strip(),
+                      plan_issues=as_list(data.get("plan_issues")), safety_risks=as_list(data.get("safety_risks")),
+                      revised_dsl=revised if revised != dsl else "", summary=str(data.get("summary") or ""),
+                      call=call)
