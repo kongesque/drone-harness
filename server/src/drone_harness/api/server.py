@@ -10,7 +10,7 @@ POST /api/shutdown         land if needed and stop the server
 
 The React UI (web/app) uses the event contract in docs/event-contract.md instead:
 
-GET  /api/ui/events?after=N   Contract events after sequence N, as JSON
+GET  /api/ui/events?after=N   Contract events after sequence N, and the last seq, as JSON
 GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
                               Last-Event-ID ("<session>:<seq>"); a new session starts over
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
@@ -87,7 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json(400, {"error": "after must be an integer"})
             bridge = self.app.bridge
-            return self._json(200, {"session": bridge.id, "events": bridge.events_after(after)})
+            return self._json(200, {"session": bridge.id, "lastSeq": bridge.last_seq,
+                                    "events": bridge.events_after(after)})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
         name = STATIC.get(url.path)

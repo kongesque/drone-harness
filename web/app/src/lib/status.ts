@@ -53,8 +53,10 @@ export function droneStatus(mission: MissionState): DroneStatus {
 }
 
 /** The mission title: a friendly scenario name, else the instruction shortened, else a placeholder. */
-export function missionTitle(mission: MissionState): string {
-  const first = mission.runOrder[0] ? mission.runs[mission.runOrder[0]] : undefined
+/** The mission is named after its first run. `since` skips runs from an earlier live mission. */
+export function missionTitle(mission: MissionState, since = 0): string {
+  const firstId = mission.runOrder[since]
+  const first = firstId ? mission.runs[firstId] : undefined
   if (!first) return 'New mission'
   const scenario = first.scenarioId ? SCENARIO_LABEL[first.scenarioId] : undefined
   if (scenario) return scenario

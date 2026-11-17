@@ -40,17 +40,21 @@ export class LiveConnection {
   private status: LiveStatus = 'closed'
   private readonly sink: EventSink
   private readonly onStatus: (status: LiveStatus) => void
+  private readonly onBatch: (events: readonly UiEvent[]) => void
   private readonly open: StreamFactory
   private readonly url: string
 
   constructor(options: {
     sink: EventSink
     onStatus?: (status: LiveStatus) => void
+    /** Called after each batch reaches the sink. The first batch holds the backlog. */
+    onBatch?: (events: readonly UiEvent[]) => void
     open?: StreamFactory
     url?: string
   }) {
     this.sink = options.sink
     this.onStatus = options.onStatus ?? (() => {})
+    this.onBatch = options.onBatch ?? (() => {})
     this.open = options.open ?? ((url) => new EventSource(url))
     this.url = options.url ?? STREAM_PATH
   }
@@ -100,12 +104,33 @@ export class LiveConnection {
     const batch = this.pending
     this.pending = []
     this.sink.push(batch)
+    this.onBatch(batch)
   }
 
   private setStatus(status: LiveStatus): void {
     if (status === this.status) return
     this.status = status
     this.onStatus(status)
+  }
+}
+
+/**
+ * The server's latest event seq: what a new stream's backlog runs up to. Null on any error or
+ * after `timeoutMs`.
+ */
+export async function fetchLastSeq(timeoutMs = 1500, fetcher: typeof fetch = fetch): Promise<number | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetcher(`${EVENTS_PATH}?after=${Number.MAX_SAFE_INTEGER}`, { signal: controller.signal })
+    if (!response.ok) return null
+    const body: unknown = await response.json()
+    const lastSeq = typeof body === 'object' && body !== null && 'lastSeq' in body ? body.lastSeq : null
+    return typeof lastSeq === 'number' ? lastSeq : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 

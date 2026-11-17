@@ -80,4 +80,9 @@ describe('missionTitle', () => {
     expect(title.length).toBeLessThanOrEqual(36)
     expect(title.endsWith('…')).toBe(true)
   })
+
+  it('skips runs from an earlier mission', () => {
+    const state = reduceAll(events)
+    expect(missionTitle(state, 1)).toBe('New mission')
+  })
 })

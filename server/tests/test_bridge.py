@@ -256,3 +256,4 @@ def test_command_endpoint(app):
                          headers={"Host": app.url.removeprefix("http://")})) as response:
         body = json.loads(response.read())
     assert body["session"] == app.bridge.id and body["events"][0]["type"] == "session.started"
+    assert body["lastSeq"] == body["events"][-1]["seq"]

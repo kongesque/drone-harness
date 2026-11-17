@@ -67,6 +67,21 @@ describe('LiveConnection', () => {
     expect(stream().closed).toBe(true)
   })
 
+  it('reports each batch after the sink has it', async () => {
+    const order: string[] = []
+    let stream: FakeStream | undefined
+    const connection = new LiveConnection({
+      sink: { push: () => order.push('push'), replace: () => {} },
+      onBatch: (events) => order.push(`batch ${events.length}`),
+      open: () => (stream = new FakeStream()),
+    })
+    connection.start()
+    stream!.send(session)
+    stream!.send(notice)
+    await Promise.resolve()
+    expect(order).toEqual(['push', 'batch 2'])
+  })
+
   it('drops events that arrive after it stopped', async () => {
     const { connection, pushed, stream } = setup()
     stream().send(session)

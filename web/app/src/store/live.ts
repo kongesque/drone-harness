@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { LiveConnection, probeLiveServer, type LiveStatus } from '@/sources/live'
+import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { missionSink, useMissionStore } from './mission'
 import { usePlayerStore } from './player'
 
@@ -23,13 +23,20 @@ export interface LiveStore {
   /** Runs before this index belong to an earlier mission and are not shown. */
   since: number
   detect: () => Promise<boolean>
-  connect: () => void
+  /**
+   * Follows the live stream. The backlog it starts with is the session so far; with `fresh`
+   * its runs are hidden, for New mission. Without, they show, as after a page reload.
+   */
+  connect: (options?: { fresh?: boolean }) => void
   disconnect: () => void
   /** Shows the New mission page and keeps the stream open. */
   startMission: () => void
 }
 
 let connection: LiveConnection | null = null
+
+/** `since` while a fresh connection's backlog is still arriving: no run is shown yet. */
+const HIDE_ALL = Number.MAX_SAFE_INTEGER
 
 export const useLiveStore = create<LiveStore>()((set, get) => ({
   available: null,
@@ -41,13 +48,31 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
     set({ available })
     return available
   },
-  connect: () => {
+  connect: (options) => {
     if (get().active) return
     usePlayerStore.getState().unload()
-    // A fresh stream starts with session.started, which rebuilds the mission from the server.
+    // A new stream starts with session.started, which rebuilds the mission from the server.
     missionSink.replace([])
-    connection = new LiveConnection({ sink: missionSink, onStatus: (status) => set({ status }) })
-    set({ active: true, since: 0 })
+    // For a fresh mission, hide every run until the backlog has arrived (it can take several
+    // batches), then hide just the runs it held.
+    let backlogSeq: number | null | undefined
+    const hideBacklog = () => {
+      const { lastSeq, runOrder } = useMissionStore.getState().mission
+      if (backlogSeq === undefined || get().since !== HIDE_ALL) return
+      if (backlogSeq === null || lastSeq >= backlogSeq) set({ since: runOrder.length })
+    }
+    if (options?.fresh) {
+      void fetchLastSeq().then((seq) => {
+        backlogSeq = seq
+        hideBacklog()
+      })
+    }
+    connection = new LiveConnection({
+      sink: missionSink,
+      onStatus: (status) => set({ status }),
+      onBatch: hideBacklog,
+    })
+    set({ active: true, since: options?.fresh ? HIDE_ALL : 0 })
     connection.start()
   },
   disconnect: () => {
@@ -96,7 +121,7 @@ export function newMission(): void {
   const live = useLiveStore.getState()
   if (live.available) {
     if (live.active) live.startMission()
-    else live.connect()
+    else live.connect({ fresh: true })
   } else {
     usePlayerStore.getState().unload()
   }
