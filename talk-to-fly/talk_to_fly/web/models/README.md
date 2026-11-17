@@ -8,19 +8,18 @@
 - SHA-256: `f4f58f35e71303074c90e9a2b8abfbf7587d46a0ef80f8cc59df0a20a78f663c`
 - License supplied by the source repository: Apache 2.0; see `LICENSE-tello-sim`.
 
-The viewer uniformly scales and centers the asset to match the previous visual
-footprint (1.34 scene meters), with its underside aligned to the existing
-telemetry display offset. This is an enlarged visual representation, not a
-change to the simulated vehicle's physical dimensions or parameters. The
+The viewer uniformly scales and centers the asset to a 0.36 m footprint (the real
+RoboMaster TT is about 0.1 m across) so it stays visible in the 3D view. This is
+display scaling only; telemetry and flight commands stay in real metres. The
 asset's glTF scene transform already converts its Blender Z-up geometry into
-Y-up, with the front camera facing viewer-local -Z (north at zero heading).
+Y-up, with the front camera facing viewer-local -Z (the takeoff heading).
 
 The four original propeller meshes (`_gltfNode_12` through `_gltfNode_15`)
 rotate around pivots centered on their own motor hubs. The asset's original
 Z-up axes are retained under its glTF scene transform. Reparenting preserves
 each mesh's initial world pose; body, motors, and guards remain stationary
-relative to the drone. Adjacent rotors counter-rotate, accelerating while armed
-and coasting to a stop after disarming. Angular speed is a visual animation,
+relative to the drone. Adjacent rotors counter-rotate, accelerating while flying
+and coasting to a stop after landing. Angular speed is a visual animation,
 not measured motor RPM. No translucent replacement discs are used.
 
 The source GLB and its embedded textures remain unchanged; no environments or
