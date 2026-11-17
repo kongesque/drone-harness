@@ -1,4 +1,10 @@
-"""Load the bundled evaluation scenarios (scenarios/*.json)."""
+"""Load the bundled evaluation scenarios.
+
+Two suites hold the same 75 upstream Talk-to-Fly scenarios:
+
+- `tt` (scenarios/*.json): lengths x0.5 to fit the TT's indoor flight area.
+- `full` (scenarios/full/*.json): the upstream lengths unchanged.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -6,6 +12,7 @@ from importlib.resources import files
 import json
 
 CATEGORIES = ("simple", "compound", "complex")
+SUITES = {"tt": "scenarios", "full": "scenarios/full"}
 
 
 @dataclass(frozen=True)
@@ -25,10 +32,12 @@ class Scenario:
         return bool(self.initial_state and self.initial_state.get("mode") == "airborne")
 
 
-def load_scenarios(categories: tuple[str, ...] = CATEGORIES) -> list[Scenario]:
+def load_scenarios(categories: tuple[str, ...] = CATEGORIES, suite: str = "tt") -> list[Scenario]:
+    if suite not in SUITES:
+        raise ValueError(f"Unknown suite {suite!r}; choose from {', '.join(SUITES)}")
     scenarios: list[Scenario] = []
     for category in categories:
-        data = json.loads(files("drone_harness.eval").joinpath(f"scenarios/{category}.json").read_text("utf-8"))
+        data = json.loads(files("drone_harness.eval").joinpath(f"{SUITES[suite]}/{category}.json").read_text("utf-8"))
         for raw in data["episodes"]:
             scenarios.append(Scenario(
                 id=raw["id"], category=raw.get("category", category), command=raw["command"],

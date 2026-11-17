@@ -37,7 +37,7 @@ def _write_json(path: Path, data):
 class BaselineRunner:
     def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 5, time_scale: float = 0.1,
                  one_shot: bool = False, envelope: Envelope | None = None, speed_cm_s: int = 50,
-                 runtime_dir: Path, on_session=None):
+                 runtime_dir: Path, on_session=None, suite: str = "tt"):
         self.planner = planner
         self.scenarios = scenarios
         self.repetitions = repetitions
@@ -45,6 +45,7 @@ class BaselineRunner:
         self.one_shot = one_shot
         self.envelope = envelope or Envelope()
         self.speed_cm_s = speed_cm_s
+        self.suite = suite
         self.on_session = on_session or (lambda session: None)
         self.folder = runtime_dir / "baselines" / datetime.now().strftime("%Y%m%d_%H%M%S")
         (self.folder / "episodes").mkdir(parents=True)
@@ -53,14 +54,14 @@ class BaselineRunner:
         self.session: FlightSession | None = None
         self._started = time.time()
         self.progress = {
-            "status": "running", "mode": "one_shot" if one_shot else "agentic",
+            "status": "running", "mode": "one_shot" if one_shot else "agentic", "suite": suite,
             "model": getattr(planner, "model", None), "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
             "passed": 0, "failed": 0, "strict_passed": 0, "provider_errors": 0, "by_category": {}, "current": None,
             "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
         }
         _write_json(self.folder / "config.json", {
-            "mode": self.progress["mode"], "model": self.progress["model"], "repetitions": repetitions,
+            "mode": self.progress["mode"], "suite": suite, "model": self.progress["model"], "repetitions": repetitions,
             "time_scale": time_scale, "speed_cm_s": speed_cm_s, "envelope": vars(self.envelope),
             "scenarios": [asdict(s) for s in scenarios], "started": self._started})
         with (self.folder / "results.csv").open("w", newline="") as handle:

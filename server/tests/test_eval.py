@@ -15,6 +15,19 @@ def test_bundled_suite_has_75_tt_scale_scenarios():
     assert max(s.oracle.get("min_alt_m", 0) for s in scenarios) <= 3.0
 
 
+def test_full_suite_keeps_upstream_lengths():
+    tt = {s.id: s for s in load_scenarios()}
+    full = load_scenarios(suite="full")
+    assert [s.id for s in full] == list(tt)
+    for s in full:
+        assert s.command == tt[s.id].upstream_command
+        for key in ("min_alt_m", "min_path_m", "min_end_dist_m", "max_end_dist_m"):
+            if key in s.oracle:
+                assert s.oracle[key] == pytest.approx(2 * tt[s.id].oracle[key], abs=1e-6), (s.id, key)
+    with pytest.raises(ValueError):
+        load_scenarios(suite="huge")
+
+
 def test_plan_skills_ignores_log_text():
     assert plan_skills('tk(1);4{mf(1);tcw(90)};l("tk then ld");ld;') == {"tk", "mf", "tcw", "l", "ld"}
 
@@ -94,8 +107,9 @@ def test_path_check_uses_the_scenario_start_pose():
     assert not path_check(flown("mu(1);o;sq(1);ld;", start), ["mu(1);sq(1);ld;"], start)["ok"]
 
 
-def test_every_bundled_scenario_has_valid_references():
-    for s in load_scenarios():
+@pytest.mark.parametrize("suite", ["tt", "full"])
+def test_every_bundled_scenario_has_valid_references(suite):
+    for s in load_scenarios(suite=suite):
         assert s.reference_plans, s.id
         for ref in s.reference_plans:
             assert path_check(flown(ref, s.initial_state), [ref], s.initial_state)["distance"] == 0
@@ -113,6 +127,17 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
     totals = regrade(runner.folder)  # uses the bundled scenario definitions by id
     assert (totals["passed"], totals["strict_passed"]) == (2, 1)
     assert totals["strict_failures"][0]["scenario"] == "simple_backward_2_land"
+
+
+def test_regrade_uses_the_suite_the_run_was_flown_with(tmp_path):
+    scenarios = [scenario(id="simple_forward_2_land", command="Take off to 2 m, fly forward 2 m, land.",
+                          oracle={"min_alt_m": 1.5, "min_path_m": 1.5}, reference_plans=["tk(2);mf(2);ld;"])]
+    runner = BaselineRunner(Planner(FakeLLM("tk(2);mf(2);ld;", ok_review()), model="m"), scenarios, repetitions=1,
+                            time_scale=0.01, runtime_dir=tmp_path, suite="full",
+                            envelope=Envelope(max_height_m=6.5, max_radius_m=10))
+    assert runner.run()["strict_passed"] == 1
+    assert json.loads((runner.folder / "config.json").read_text())["suite"] == "full"
+    assert regrade(runner.folder)["strict_passed"] == 1  # the tt references (1 m) would not match
 
 
 # ---- hover measure -------------------------------------------------------------

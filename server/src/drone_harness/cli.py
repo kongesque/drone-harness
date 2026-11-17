@@ -30,13 +30,14 @@ def main(argv: list[str] | None = None) -> int:
     approval.add_argument("--no-approve", dest="approve", action="store_false",
                           help="Fly checked plans without asking (default in the simulator)")
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
-    parser.add_argument("--max-height", type=float, default=2.5, help="Height limit in metres (default %(default)s)")
-    parser.add_argument("--max-radius", type=float, default=5.0,
-                        help="Distance limit from takeoff in metres (default %(default)s)")
+    parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
+    parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
     parser.add_argument("--speed", type=int, default=50, help="Horizontal speed in cm/s, 10–100 (default %(default)s)")
     baseline = parser.add_argument_group("baseline evaluation (simulator only)")
     baseline.add_argument("--baseline", action="store_true",
                           help="Run the 75-scenario suite in the simulator, graded from ground truth")
+    baseline.add_argument("--suite", choices=("tt", "full"), default="tt",
+                          help="tt: lengths x0.5 for the TT (default); full: upstream Talk-to-Fly lengths")
     baseline.add_argument("--repetitions", type=int, default=5, help="Runs of each scenario (default %(default)s)")
     baseline.add_argument("--categories", default="simple,compound,complex",
                           help="Comma-separated scenario categories (default %(default)s)")
@@ -49,8 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.baseline and args.drone:
         parser.error("--baseline runs in the simulator only")
-    if args.baseline and "--max-height" not in (argv if argv is not None else sys.argv):
-        args.max_height = 3.0  # one scenario climbs to 2.6 m
+    # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
+    height, radius = {"tt": (3.0, 5.0), "full": (6.5, 10.0)}[args.suite] if args.baseline else (2.5, 5.0)
+    args.max_height = height if args.max_height is None else args.max_height
+    args.max_radius = radius if args.max_radius is None else args.max_radius
     if not 10 <= args.speed <= 100:
         parser.error("--speed must be 10–100 cm/s")
 
@@ -116,12 +119,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from drone_harness.eval import BaselineRunner, load_scenarios
 
-        scenarios = load_scenarios(tuple(c.strip() for c in args.categories.split(",") if c.strip()))
+        scenarios = load_scenarios(tuple(c.strip() for c in args.categories.split(",") if c.strip()), args.suite)
         if args.limit:
             scenarios = scenarios[: args.limit]
         runner = BaselineRunner(planner, scenarios, repetitions=args.repetitions, time_scale=args.time_scale,
                                 one_shot=args.one_shot, envelope=envelope, speed_cm_s=args.speed,
-                                runtime_dir=ROOT / "runtime", on_session=lambda s: setattr(app, "session", s))
+                                runtime_dir=ROOT / "runtime", on_session=lambda s: setattr(app, "session", s),
+                                suite=args.suite)
         app.benchmark = runner
 
         def run_baseline():
@@ -131,7 +135,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"Results: {runner.folder}", flush=True)
 
         print(f"Baseline: {len(scenarios)} scenarios x {args.repetitions} = {len(scenarios) * args.repetitions} "
-              f"episodes ({runner.progress['mode']}). Results: {runner.folder}", flush=True)
+              f"episodes ({args.suite} suite, {runner.progress['mode']}, flight area {args.max_height} m high, "
+              f"{args.max_radius} m out). Results: {runner.folder}", flush=True)
         threading.Thread(target=run_baseline, name="baseline", daemon=True).start()
     if not args.no_browser:
         webbrowser.open(app.url)

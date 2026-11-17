@@ -122,9 +122,15 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 .venv/bin/python -m drone_harness --baseline
 ```
 
-- Scenarios are ported at TT scale: all lengths × 0.5 (see
-  `src/drone_harness/eval/scenarios/README.md`). The baseline raises the height
-  limit to 3.0 m because one scenario climbs to 2.6 m.
+- Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
+  - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
+    The flight area becomes 3.0 m high (one scenario climbs to 3.0 m) and 5 m out.
+  - `--suite full`: the upstream Talk-to-Fly lengths unchanged. The flight area
+    becomes 6.5 m high and 10 m out, since the references reach 6.0 m and 7.8 m.
+    This is beyond what the TT should fly indoors, so it is a simulator-only
+    comparison with upstream.
+
+  `--max-height` and `--max-radius` override either.
 - Every episode uses a fresh simulated TT and flight session. Complex scenarios
   seed conversation history and can start airborne at a given position and heading.
 - The full pipeline runs (plan, flight-area check, replan on rejection, review).
@@ -140,7 +146,8 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 - The oracle checks totals, not directions or order, so a plan that flies the
   right distances the wrong way still passes. A **strict** score also requires
   the flown path to follow a hand-written reference plan in order (discrete
-  Fréchet distance within 0.3 m in position and height, 108° in heading). Each
+  Fréchet distance within 0.3 m in position and height, 108° in heading; the same
+  absolute tolerance in both suites). Each
   scenario lists its reference plans; ambiguous ones list every reasonable reading.
 - Re-grade a finished run from its stored ground truth, with no flights or API
   calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.

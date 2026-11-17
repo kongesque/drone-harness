@@ -15,9 +15,12 @@ def regrade(folder: Path) -> dict:
 
     Writes `regrade.csv` and `regrade.json` next to the original results, which are
     left unchanged. Scenario definitions (oracle and references) come from this
-    package, so a re-grade reflects the current grading rules.
+    package (the suite named in the run's config.json), so a re-grade reflects the
+    current grading rules.
     """
-    scenarios = {s.id: s for s in load_scenarios()}
+    config = folder / "config.json"
+    suite = json.loads(config.read_text()).get("suite", "tt") if config.exists() else "tt"
+    scenarios = {s.id: s for s in load_scenarios(suite=suite)}
     rows, totals = [], {"total": 0, "passed": 0, "strict_passed": 0, "by_category": {}}
     for path in sorted((folder / "episodes").glob("*.json")):
         episode = json.loads(path.read_text())

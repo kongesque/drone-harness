@@ -296,7 +296,7 @@ function updateBenchmark(b) {
   if (!b) return;
   if (!following) follow(true);
   document.querySelector('aside .panel-title h2').textContent = 'Baseline';
-  $('benchmark-label').textContent = `${b.mode === 'one_shot' ? 'ONE-SHOT' : 'AGENTIC'} BASELINE · ${b.scenario_count} SCENARIOS × ${b.repetitions}`;
+  $('benchmark-label').textContent = `${b.mode === 'one_shot' ? 'ONE-SHOT' : 'AGENTIC'} BASELINE · ${b.suite === 'full' ? 'FULL LENGTH' : 'TT SCALE'} · ${b.scenario_count} SCENARIOS × ${b.repetitions}`;
   $('benchmark-count').textContent = `${b.completed} / ${b.total} complete`;
   $('benchmark-progress').max = b.total; $('benchmark-progress').value = b.completed;
   $('benchmark-passed').textContent = b.passed; $('benchmark-failed').textContent = b.failed;
