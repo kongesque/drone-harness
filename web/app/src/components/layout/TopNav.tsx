@@ -1,26 +1,12 @@
 import { List } from 'lucide-react'
-import { Chip } from '@/components/run/Chip'
 import { SafetyStatus } from '@/components/safety/SafetyStatus'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
-import { useLiveStore } from '@/store/live'
 import { DroneStatus } from './DroneStatus'
 import { IconButton } from './IconButton'
 import { MissionTitle } from './MissionTitle'
-
-/**
- * Only when the live connection to the flight server is lost: stop requests cannot get through
- * then, so it must be visible. Mode and source are otherwise not shown here (REAL mode has its
- * amber edge across the top of the window).
- */
-function ConnectionWarning() {
-  const live = useLiveStore((state) => state.active)
-  const status = useLiveStore((state) => state.status)
-  if (!live || status === 'open' || status === 'connecting') return null
-  return <Chip tone="warn">{status === 'closed' ? 'Disconnected' : 'Reconnecting'}</Chip>
-}
 
 /**
  * Left: sidebar toggle, mission title, drone status. Right: the safety status (quiet unless the
@@ -44,7 +30,6 @@ export function TopNav() {
       >
         <MissionTitle />
         <DroneStatus />
-        <ConnectionWarning />
       </div>
 
       <div className="flex shrink-0 items-center gap-2">

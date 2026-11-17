@@ -1,9 +1,9 @@
 import { Drone } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { LinkState } from '@/events'
-import { FLIGHT_STATE_LABEL, droneStatus, type DroneTone } from '@/lib/status'
+import { droneStatus, type DroneTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 
 const DOT: Record<DroneTone, string> = {
@@ -13,34 +13,34 @@ const DOT: Record<DroneTone, string> = {
   unknown: 'bg-neutral-500',
 }
 
-const LINK_DOT: Record<LinkState, string> = { ok: 'bg-ok', degraded: 'bg-warn', down: 'bg-danger' }
-
-function LinkRow({ label, link }: { label: string; link?: { state: LinkState; latencyMs?: number } }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span className="text-text-secondary">{label}</span>
-      <span className="flex items-center gap-2 tabular-nums">
-        <span className={cn('size-2 rounded-full', link ? LINK_DOT[link.state] : 'bg-neutral-500')} aria-hidden />
-        {link ? (link.latencyMs !== undefined ? `${link.latencyMs} ms` : link.state) : 'no data'}
-      </span>
-    </div>
-  )
-}
+const NAME = { sim: 'Simulated TT', real: 'RoboMaster TT' } as const
 
 /**
- * The drone at a glance: an icon with a status dot. Click for the link strip (Mac to Pi,
- * Pi to drone, Pi to LLM), battery, and the hardware stop button.
+ * The drone at a glance: an icon with a status dot. Click for a small card: the drone's name, its
+ * status with the same dot, and one sentence on what that means.
  */
 export function DroneStatus() {
-  const tone = useMissionStore((state) => droneStatus(state.mission).tone)
-  const label = useMissionStore((state) => droneStatus(state.mission).label)
-  const links = useMissionStore((state) => state.mission.links)
+  const reportedTone = useMissionStore((state) => droneStatus(state.mission).tone)
+  const reportedLabel = useMissionStore((state) => droneStatus(state.mission).label)
+  // A lost link to the flight server outranks what it last reported: stop requests cannot get through.
+  const live = useLiveStore((state) => state.active)
+  const link = useLiveStore((state) => state.status)
+  const lost = live && (link === 'reconnecting' || link === 'closed')
+  const tone: DroneTone = lost ? 'danger' : reportedTone
+  const label = lost
+    ? link === 'closed'
+      ? 'Disconnected from the flight server'
+      : 'Reconnecting to the flight server'
+    : reportedLabel
   const mode = useMissionStore((state) => state.mission.session?.mode)
-  const stopButton = useMissionStore((state) => state.mission.preflight.stop_button)
-  const latest = useMissionStore((state) => {
-    const runId = state.mission.runOrder.at(-1)
-    return runId ? state.mission.runs[runId]?.telemetry.at(-1) : undefined
-  })
+  const name = mode ? NAME[mode] : 'No drone'
+  const detail = lost
+    ? 'Stop requests cannot reach the drone until the flight server is back.'
+    : mode === 'sim'
+      ? "The flight server's built-in simulator. The same commands fly the real drone."
+      : mode === 'real'
+        ? 'Commands go to the RoboMaster TT over its Wi-Fi. Keep the flight area clear.'
+        : 'Start the flight server to fly the simulator or the drone.'
 
   return (
     <Popover>
@@ -67,36 +67,12 @@ export function DroneStatus() {
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
 
-      <PopoverContent align="start" className="w-80 space-y-3 text-sm">
-        <div className="flex items-center justify-between">
-          <p className="flex items-center gap-2 font-medium">
-            <span className={cn('size-2 rounded-full', DOT[tone])} aria-hidden />
-            {label}
-          </p>
-          {mode && <span className="text-xs text-muted-foreground">{mode === 'sim' ? 'Simulation' : 'Real drone'}</span>}
-        </div>
-
-        <div className="space-y-1.5 border-t-[0.5px] border-border pt-3">
-          <p className="text-xs text-muted-foreground">Connection</p>
-          <LinkRow label="Mac ↔ Pi" link={links.ui_pi} />
-          <LinkRow label="Pi ↔ Drone" link={links.pi_drone} />
-          <LinkRow label="Pi ↔ LLM" link={links.pi_llm} />
-        </div>
-
-        <div className="space-y-1.5 border-t-[0.5px] border-border pt-3">
-          <p className="text-xs text-muted-foreground">Drone</p>
-          <div className="flex justify-between">
-            <span className="text-text-secondary">Battery</span>
-            <span className="tabular-nums">{latest ? `${latest.batteryPct}%` : '—'}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-text-secondary">Flight state</span>
-            <span>{latest ? FLIGHT_STATE_LABEL[latest.flightState] : '—'}</span>
-          </div>
-          <div className="flex justify-between gap-4">
-            <span className="text-text-secondary">Stop button</span>
-            <span className="text-right">{stopButton?.detail ?? 'not checked'}</span>
-          </div>
+      <PopoverContent align="start" sideOffset={6} className="w-72 p-4 text-sm">
+        <p className="font-medium">{name}</p>
+        <div className="mt-1.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2">
+          <span className={cn('size-2 translate-y-[-1px] rounded-full', DOT[tone])} aria-hidden />
+          <p className="text-text-secondary">{label}</p>
+          <p className="col-start-2 text-text-secondary">{detail}</p>
         </div>
       </PopoverContent>
     </Popover>

@@ -43,6 +43,10 @@ export class LiveConnection {
   private readonly onBatch: (events: readonly UiEvent[]) => void
   private readonly open: StreamFactory
   private readonly url: string
+  private readonly retryMs: number
+  private retry: ReturnType<typeof setTimeout> | undefined
+  /** The last event id seen ("<session>:<seq>"), so a fresh stream resumes after it. */
+  private lastId = ''
 
   constructor(options: {
     sink: EventSink
@@ -51,12 +55,15 @@ export class LiveConnection {
     onBatch?: (events: readonly UiEvent[]) => void
     open?: StreamFactory
     url?: string
+    /** Wait before opening a new stream after the browser gave up on one. */
+    retryMs?: number
   }) {
     this.sink = options.sink
     this.onStatus = options.onStatus ?? (() => {})
     this.onBatch = options.onBatch ?? (() => {})
     this.open = options.open ?? ((url) => new EventSource(url))
     this.url = options.url ?? STREAM_PATH
+    this.retryMs = options.retryMs ?? 2000
   }
 
   get current(): LiveStatus {
@@ -66,17 +73,34 @@ export class LiveConnection {
   start(): void {
     if (this.stream) return
     this.setStatus('connecting')
-    const stream = this.open(this.url)
+    this.connect()
+  }
+
+  private connect(): void {
+    const url = this.lastId ? `${this.url}?lastEventId=${encodeURIComponent(this.lastId)}` : this.url
+    const stream = this.open(url)
     this.stream = stream
     stream.onopen = () => this.setStatus('open')
-    stream.onmessage = (message) => this.receive(message.data)
+    stream.onmessage = (message) => {
+      if (message.lastEventId) this.lastId = message.lastEventId
+      this.receive(message.data)
+    }
     stream.onerror = () => {
-      // The browser retries on its own unless the stream is closed for good.
-      this.setStatus(stream.readyState === CLOSED ? 'closed' : 'reconnecting')
+      if (this.stream !== stream) return
+      this.setStatus('reconnecting')
+      if (stream.readyState !== CLOSED) return // the browser retries on its own
+      // It gives up when the server is down and the dev proxy answers with an error page, so
+      // open a new stream after a pause. It resumes after the last event seen.
+      stream.close()
+      clearTimeout(this.retry)
+      this.retry = setTimeout(() => {
+        if (this.stream === stream) this.connect()
+      }, this.retryMs)
     }
   }
 
   stop(): void {
+    clearTimeout(this.retry)
     this.stream?.close()
     this.stream = null
     this.pending = []

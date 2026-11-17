@@ -67,6 +67,29 @@ describe('LiveConnection', () => {
     expect(stream().closed).toBe(true)
   })
 
+  it('opens a new stream, resuming after the last event, when the browser gives up', () => {
+    vi.useFakeTimers()
+    const urls: string[] = []
+    let stream: FakeStream | undefined
+    const connection = new LiveConnection({
+      sink: { push: () => {}, replace: () => {} },
+      open: (url) => {
+        urls.push(url)
+        return (stream = new FakeStream())
+      },
+      retryMs: 100,
+    })
+    connection.start()
+    stream!.onmessage?.({ data: JSON.stringify(notice), lastEventId: 'abc:2' } as MessageEvent<string>)
+    stream!.readyState = 2
+    stream!.onerror?.(new Event('error'))
+    expect(connection.current).toBe('reconnecting')
+    vi.advanceTimersByTime(100)
+    expect(urls).toEqual(['/api/ui/stream', '/api/ui/stream?lastEventId=abc%3A2'])
+    connection.stop()
+    vi.useRealTimers()
+  })
+
   it('reports each batch after the sink has it', async () => {
     const order: string[] = []
     let stream: FakeStream | undefined
