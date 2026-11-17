@@ -157,7 +157,10 @@ class FlightSession:
         self._cancel.set()
         self._wake_prompt()
         self.events.emit("safety.state", state="landing", source="ui", summary="Landing requested")
-        if not self._busy:
+        if self._busy:
+            # Interrupt the move in flight (SDK `stop`) instead of waiting for it to finish.
+            threading.Thread(target=self.drone.halt, name="halt", daemon=True).start()
+        else:
             try:
                 self._enqueue_internal(("land",))
             except Busy:

@@ -126,3 +126,22 @@ def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):
     run = session.snapshot()["run"]
     assert run["result"] == "failed" and "reply was empty" in run["summary"]
     session.close()
+
+
+def test_land_interrupts_a_long_move(sim_drone):
+    sim_drone.time_scale = sim_drone.tello.time_scale = 0.05
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);mf(5);")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not any(
+            s["status"] == "running" and s["command"] == "mf(5);" for s in (session.snapshot()["run"] or {}).get("steps", [])):
+        time.sleep(0.01)
+    time.sleep(0.1)
+    started = time.monotonic()
+    session.land()
+    wait_idle(session)
+    assert time.monotonic() - started < 0.4  # the 10.6 s (0.53 s scaled) move was cut short
+    run = session.snapshot()["run"]
+    assert run["result"] == "cancelled" and run["steps"][1]["status"] == "cancelled"
+    assert not sim_drone.flying and "stop" in sim_drone.tello.log
+    session.close()

@@ -51,8 +51,8 @@ get a larger token budget but take several seconds longer.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
 4. Run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
 
-With the real drone every plan waits for **Approve and fly**. **Land now** stops
-after the current step and lands; **Emergency stop** cuts the motors at once (the
+With the real drone every plan waits for **Approve and fly**. **Land now** interrupts the current move with the SDK `stop` command (the drone
+hovers at once) and then lands; **Emergency stop** cuts the motors at once (the
 drone falls). Ctrl+C in Terminal, or **Land and end session**, lands before exiting.
 
 ## Options
@@ -85,7 +85,8 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766] [--no-brow
    horizontal position is dead-reckoned from completed moves.
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
-The drone hovers between requests; a keepalive stops its 15-second auto-land, and
+The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
+15-second auto-land (as the toolkit does), and
 it lands itself at 10% battery.
 
 ## Flight DSL

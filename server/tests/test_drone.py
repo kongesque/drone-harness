@@ -57,7 +57,7 @@ def test_keepalive_prevents_auto_land():
     driver.takeoff()
     time.sleep(0.4)  # 40 simulated seconds, beyond the drone's 15 s watchdog
     assert sim.truth()["flying"]
-    assert "battery?" in sim.log
+    assert "rc 0 0 0 0" in sim.log
     driver.close()
 
 
@@ -74,3 +74,38 @@ def test_emergency_stops_motors(drone):
     drone.emergency()
     assert not drone.flying
     assert drone.tello.truth()["z"] == 0
+
+
+def test_read_commands_do_not_reset_the_auto_land_timer():
+    sim = SimTello(time_scale=0.01, noise=False)
+    sim.connect()
+    sim.send_control_command("takeoff")
+    for _ in range(20):  # 20 simulated seconds of battery? reads only
+        sim.send_read_command("battery?")
+        time.sleep(0.01)
+    assert not sim.truth()["flying"]
+
+
+def test_halt_stops_a_move_part_way(drone):
+    import threading
+    drone.time_scale = drone.tello.time_scale = 0.05
+    drone.takeoff()
+    errors = []
+    mover = threading.Thread(target=lambda: _capture(errors, drone.move, "forward", 5))
+    mover.start()
+    time.sleep(0.15)  # ~3 simulated seconds into a ~10.6 s move
+    drone.halt()
+    mover.join(timeout=2)
+    assert errors and "stopped by the operator" in errors[0]
+    truth = drone.tello.truth()
+    assert 0.3 < truth["x"] < 4.5 and truth["flying"]
+    assert drone.position()[0] == pytest.approx(truth["x"], abs=0.5)
+    drone.land()  # the next command works after the stop
+    assert not drone.tello.truth()["flying"]
+
+
+def _capture(errors, fn, *args):
+    try:
+        fn(*args)
+    except DroneError as exc:
+        errors.append(str(exc))

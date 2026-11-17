@@ -5,7 +5,8 @@ All flight commands go through `TelloDriver`, which:
 - serialises SDK commands (the drone answers one command at a time),
 - uses one attempt per motion command so a slow reply never repeats a move,
 - keeps the drone alive while it hovers between missions (it lands itself after
-  15 s without a command),
+  15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
+- can interrupt a move with the SDK `stop` command (hover immediately),
 - tracks a pose estimate. The TT has no GPS: height and yaw come from its live
   state packets, while horizontal position is dead-reckoned from completed
   moves and is interpolated during a move for display.
@@ -56,6 +57,8 @@ class TelloDriver:
         self._last_state: dict = {}
         self._last_state_change = 0.0
         self._stop = threading.Event()
+        self._halt = threading.Event()        # set by halt() while a command is in flight
+        self._halted_at = float("-inf")
         self._keepalive: threading.Thread | None = None
         self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
         self.notices: deque[str] = deque(maxlen=20)
@@ -113,21 +116,50 @@ class TelloDriver:
     def _send(self, command: str, timeout: float = 7) -> str:
         """Send one command and return the raw reply (caller holds no lock)."""
         with self._lock:
+            self._settle_after_halt()
             self._flush()
             try:
                 return str(self.tello.send_command_with_return(command, timeout=timeout))
             finally:
                 self._last_command = time.monotonic()
 
+    def _settle_after_halt(self):
+        """After `stop`, give late replies time to arrive so they are flushed, not misread."""
+        wait = self._halted_at + 0.5 * self.time_scale - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
     def _command(self, command: str, timeout: float = 7):
         with self._lock:
+            self._settle_after_halt()
             self._flush()
+            self._halt.clear()
             try:
                 self.tello.send_control_command(command, timeout=timeout)
             except Exception as exc:
+                if self._halt.is_set():
+                    raise DroneError(f"{command}: stopped by the operator") from exc
                 raise DroneError(f"{command}: {exc}") from exc
             finally:
                 self._last_command = time.monotonic()
+            if self._halt.is_set():
+                raise DroneError(f"{command}: stopped by the operator")
+
+    def halt(self):
+        """Interrupt the command in flight with SDK `stop`: the drone hovers immediately.
+
+        Sent without taking the command lock (the interrupted command holds it). The
+        interrupted command then fails with "stopped by the operator". The next command
+        waits briefly and clears late replies (to the move or to `stop`) before sending.
+        """
+        if not self._flying or not self._lock.locked():
+            return
+        self._halt.set()
+        self._halted_at = time.monotonic()
+        try:
+            self.tello.send_command_without_return("stop")
+        except Exception as exc:
+            self.notices.append(f"Stop command failed: {exc}")
 
     def raw(self, command: str, timeout: float = 7) -> str:
         """Send a raw SDK command (diagnostics). Motion commands bypass pose tracking."""
@@ -248,7 +280,10 @@ class TelloDriver:
             self._command(command, timeout=timeout)
         except DroneError:
             with self._state_lock:
-                self._motion = None  # position unknown along the path; keep the start estimate
+                if self._halt.is_set():
+                    # Stopped part-way: best estimate is the interpolated position now.
+                    self._x, self._y = self._interpolated(self._motion)
+                self._motion = None  # otherwise unknown along the path; keep the start estimate
             raise
         with self._state_lock:
             self._x, self._y = end
@@ -280,14 +315,17 @@ class TelloDriver:
             return None
         return (float(value) - self._yaw_ref + 180) % 360 - 180
 
+    def _interpolated(self, motion: _Motion | None) -> tuple[float, float]:
+        if motion is None:
+            return self._x, self._y
+        f = min(1.0, (time.monotonic() - motion.t0) / max(motion.duration, 0.01))
+        f = f * f * (3 - 2 * f)  # the drone accelerates and brakes
+        return (motion.start[0] + (motion.end[0] - motion.start[0]) * f,
+                motion.start[1] + (motion.end[1] - motion.start[1]) * f)
+
     def position(self) -> tuple[float, float]:
         with self._state_lock:
-            motion = self._motion
-            if motion is None:
-                return self._x, self._y
-            f = min(1.0, (time.monotonic() - motion.t0) / max(motion.duration, 0.1))
-            return (motion.start[0] + (motion.end[0] - motion.start[0]) * f,
-                    motion.start[1] + (motion.end[1] - motion.start[1]) * f)
+            return self._interpolated(self._motion)
 
     def telemetry(self) -> dict:
         state = self._state()
@@ -321,6 +359,10 @@ class TelloDriver:
                     self.notices.append(f"Battery {battery}%: landing automatically")
                     self.land()
                     continue
-                self._send("battery?", timeout=3)
+                # The guide only says any *command* resets the 15 s timer; a read such as
+                # `battery?` is not guaranteed to. A zero-stick rc command is (no reply).
+                with self._lock:
+                    self.tello.send_command_without_return("rc 0 0 0 0")
+                    self._last_command = time.monotonic()
             except Exception as exc:
                 self.notices.append(f"Keepalive failed: {exc}")

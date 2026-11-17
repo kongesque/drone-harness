@@ -58,6 +58,7 @@ class SimTello:
         self._lock = threading.RLock()
         self._pose = _Pose()
         self._segment: _Segment | None = None
+        self._interrupt = threading.Event()   # `stop` or `emergency` during a move
         self._flying = False
         self._in_sdk = False
         self._speed = 100.0          # cm/s, SDK default
@@ -179,16 +180,20 @@ class SimTello:
             return _Pose(lerp(seg.start.x, seg.end.x), lerp(seg.start.y, seg.end.y),
                          lerp(seg.start.z, seg.end.z), lerp(seg.start.yaw, seg.end.yaw))
 
-    def _move_to(self, end: _Pose, duration: float):
+    def _move_to(self, end: _Pose, duration: float) -> bool:
+        """Fly to `end`; returns False if `stop` or `emergency` interrupted the move."""
         with self._lock:
+            self._interrupt.clear()
             segment = self._segment = _Segment(_Pose(**vars(self._pose)), end, time.monotonic(), duration)
         if self.time_scale:
-            time.sleep(duration * self.time_scale)
+            self._interrupt.wait(duration * self.time_scale)
         with self._lock:
-            if self._segment is segment:  # an emergency stop clears the segment mid-move
+            completed = self._segment is segment
+            if completed:
                 self._pose = end
                 self._segment = None
             self._last_command = time.monotonic()
+        return completed
 
     def _jitter(self, cm: float) -> float:
         return self._random.uniform(-cm, cm) if self.noise else 0.0
@@ -202,11 +207,14 @@ class SimTello:
         command = command.strip()
         self.log.append(command)
         self._tick()
-        with self._lock:
-            self._last_command = time.monotonic()
-            busy = self._segment is not None
         words = command.split()
         name = words[0].lower() if words else ""
+        with self._lock:
+            # Only commands reset the 15 s auto-land timer. Reads (`battery?`, ...) are
+            # not documented to, so the simulator conservatively assumes they don't.
+            if not name.endswith("?") and name != "ext":
+                self._last_command = time.monotonic()
+            busy = self._segment is not None
         if name == "command":
             self._in_sdk = True
             return "ok"
@@ -215,6 +223,16 @@ class SimTello:
         if name == "emergency":
             with self._lock:
                 self._land_now()
+                self._interrupt.set()
+            return "ok"
+        if name == "rc":
+            return ""  # stick input; the real drone sends no reply
+        if name == "stop":
+            with self._lock:
+                if self._segment is not None:
+                    self._pose = self._current()  # freeze where it is
+                    self._segment = None
+                    self._interrupt.set()
             return "ok"
         if busy:
             return "error Not joystick"
@@ -243,8 +261,7 @@ class SimTello:
             with self._lock:
                 self._flying = self.is_flying = True
                 end = _Pose(self._pose.x, self._pose.y, self.TAKEOFF_HEIGHT_CM + self._jitter(5), self._pose.yaw)
-            self._move_to(end, 3.0)
-            return "ok"
+            return "ok" if self._move_to(end, 3.0) else "error Motion stopped"
         if not self._flying:
             return "error Motor stop"
         if name == "land":
@@ -270,8 +287,7 @@ class SimTello:
                             p.y + forward * math.sin(heading) + right * math.cos(heading) + self._jitter(3),
                             p.z + up + self._jitter(2), p.yaw)
             speed = self.VERTICAL_CM_S if up else self._speed
-            self._move_to(end, 0.6 + distance / speed)
-            return "ok"
+            return "ok" if self._move_to(end, 0.6 + distance / speed) else "error Motion stopped"
         if name in ("cw", "ccw"):
             degrees = self._number(words, 1)
             if degrees is None or not 1 <= degrees <= 360:
@@ -280,8 +296,7 @@ class SimTello:
             with self._lock:
                 p = self._pose
                 end = _Pose(p.x, p.y, p.z, p.yaw + sign * degrees + self._jitter(1))
-            self._move_to(end, 0.4 + degrees / self.ROTATE_DEG_S)
-            return "ok"
+            return "ok" if self._move_to(end, 0.4 + degrees / self.ROTATE_DEG_S) else "error Motion stopped"
         if name == "go":
             values = [self._number(words, i) for i in range(1, 5)]
             if None in values:
@@ -298,8 +313,7 @@ class SimTello:
                     return "error Out of range"
                 end = _Pose(p.x + x * math.cos(heading) - right * math.sin(heading),
                             p.y + x * math.sin(heading) + right * math.cos(heading), p.z + z, p.yaw)
-            self._move_to(end, 0.6 + math.dist((0, 0, 0), (x, y, z)) / speed)
-            return "ok"
+            return "ok" if self._move_to(end, 0.6 + math.dist((0, 0, 0), (x, y, z)) / speed) else "error Motion stopped"
         if name == "flip":
             if words[1:2] not in (["f"], ["b"], ["l"], ["r"]):
                 return "error Invalid parameters"
@@ -307,8 +321,7 @@ class SimTello:
                 return "error Low battery"
             with self._lock:
                 end = _Pose(**vars(self._pose))
-            self._move_to(end, 1.5)
-            return "ok"
+            return "ok" if self._move_to(end, 1.5) else "error Motion stopped"
         return "unknown command: " + command
 
     @staticmethod
