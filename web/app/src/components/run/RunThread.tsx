@@ -2,7 +2,6 @@ import { ArrowDown } from 'lucide-react'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
 import { useVisibleRunIds } from '@/store/live'
-import { ChatSkeleton } from './ChatSkeleton'
 import { RunCard } from './RunCard'
 
 function UserMessage({ runId }: { runId: string }) {
@@ -30,7 +29,7 @@ export function RunThread() {
       <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
         <div ref={contentRef} className="@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6">
           {runIds.length === 0 ? (
-            <ChatSkeleton />
+            <div className="h-[40vh]" aria-hidden />
           ) : (
             runIds.map((runId, index) => (
               <div key={runId} className="flex flex-col gap-4">
