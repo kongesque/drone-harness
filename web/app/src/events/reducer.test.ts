@@ -182,6 +182,28 @@ describe('limit-conflict.rule-based', () => {
   })
 })
 
+describe('sim-square.rule-based (recorded from the flight server)', () => {
+  const state = reduceAll(loadFixture('sim-square.rule-based'))
+  const run = selectRuns(state)[0]
+
+  it('flies the square: turns verified, moves confirmed but not measured', () => {
+    const tasks = selectTasks(run)
+    expect(tasks.map((task) => task.action.kind)).toEqual([
+      'takeoff', 'move', 'rotate', 'move', 'rotate', 'move', 'rotate', 'move', 'rotate', 'land',
+    ])
+    for (const task of tasks) {
+      expect(task.status).toBe(task.action.kind === 'move' ? 'unverified' : 'verified')
+    }
+  })
+
+  it('reports success, agrees with ground truth, and has telemetry for the recorder', () => {
+    expect(state.session?.mode).toBe('sim')
+    expect(run.finished).toMatchObject({ outcome: 'success', truth: 'success' })
+    expect(run.telemetry.length).toBeGreaterThan(50)
+    expect(run.truth.length).toBe(run.telemetry.length)
+  })
+})
+
 describe('mergeTaskOrder', () => {
   it('inserts new tasks before the next surviving task', () => {
     expect(mergeTaskOrder(['a', 'b', 'c'], ['a', 'b', 'x', 'c'])).toEqual(['a', 'b', 'x', 'c'])

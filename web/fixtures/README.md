@@ -7,11 +7,20 @@ JSONL event logs (one event per line) that follow [docs/event-contract.md](../..
 | `partial-rotation.llm-replan.jsonl` | The LLM strategy recovers from a rotation that stops at 58° of 90°. Two plan versions, one correction. |
 | `partial-rotation.open-loop.jsonl` | Same plan and fault with no verification. The system reports success and ground truth says failed. |
 | `limit-conflict.rule-based.jsonl` | A climb is rejected by the safety layer. The rule-based strategy has no rule for it, so it lands and reports. |
+| `sim-square.rule-based.jsonl` | **Recorded** from the flight server's simulator: the square preset, flown and verified step by step, with real telemetry and ground truth. |
 
-These are **generated scaffolding**, not recordings. Regenerate them with:
+The first three are **generated scaffolding**, not recordings. Regenerate them with:
 
 ```bash
 cd ../app && pnpm fixtures
 ```
 
-The generator is [app/scripts/make-fixtures.ts](../app/scripts/make-fixtures.ts). It is type-checked against `app/src/events/types.ts`, so schema drift fails `pnpm typecheck`. Once the Python simulator writes real logs, prefer those.
+The generator is [app/scripts/make-fixtures.ts](../app/scripts/make-fixtures.ts). It is type-checked against `app/src/events/types.ts`, so schema drift fails `pnpm typecheck`.
+
+Recordings come from the flight server's simulator, so the UI's tests check what the server really sends. Record one with:
+
+```bash
+cd ../../server && .venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl
+```
+
+The first argument is a preset (`hop`, `forward_back`, `square`) or a `/dsl` plan.

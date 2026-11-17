@@ -1,0 +1,268 @@
+{"type": "session.started", "seq": 1, "t": 0, "schemaVersion": 1, "mode": "sim", "limits": {"maxAltitudeCm": 250, "minBatteryPct": 20, "maxRadiusCm": 500}, "requiresApproval": false, "llm": false}
+{"type": "link.status", "seq": 2, "t": 0, "link": "ui_pi", "state": "ok", "latencyMs": 0}
+{"type": "link.status", "seq": 3, "t": 0, "link": "pi_drone", "state": "ok"}
+{"type": "link.status", "seq": 4, "t": 0, "link": "pi_llm", "state": "down"}
+{"type": "preflight.check", "seq": 5, "t": 0, "check": "ui_pi_link", "state": "pass", "detail": "Local server"}
+{"type": "preflight.check", "seq": 6, "t": 0, "check": "pi_drone_link", "state": "pass", "detail": "Simulated TT"}
+{"type": "preflight.check", "seq": 7, "t": 0, "check": "llm_reachable", "state": "pass", "detail": "Off: /dsl plans only"}
+{"type": "preflight.check", "seq": 8, "t": 0, "check": "telemetry_fresh", "state": "pass", "detail": "State packets arriving"}
+{"type": "preflight.check", "seq": 9, "t": 0, "check": "battery", "state": "pass", "detail": "100%"}
+{"type": "preflight.check", "seq": 10, "t": 0, "check": "geofence", "state": "pass", "detail": "Max 2.5 m high, 5 m out"}
+{"type": "preflight.check", "seq": 11, "t": 0, "check": "stop_button", "state": "pass", "detail": "Simulated in SIM mode"}
+{"type": "preflight.check", "seq": 12, "t": 0, "check": "area_clear", "state": "pending", "detail": "Waiting for you"}
+{"type": "run.started", "seq": 13, "t": 0, "runId": "r1", "instruction": "Fly a square", "strategy": "rule_based", "retryCap": 1}
+{"type": "plan.created", "seq": 14, "t": 0, "runId": "r1", "plan": {"id": "p1", "version": 1, "tasks": [{"id": "t1", "action": {"kind": "takeoff", "heightCm": 100}, "label": "Take off to 1 m", "verifiable": true}, {"id": "t2", "action": {"kind": "move", "direction": "forward", "cm": 100}, "label": "Forward 1 m", "verifiable": false}, {"id": "t3", "action": {"kind": "rotate", "direction": "cw", "degrees": 90.0}, "label": "Rotate right 90°", "verifiable": true}, {"id": "t4", "action": {"kind": "move", "direction": "forward", "cm": 100}, "label": "Forward 1 m", "verifiable": false}, {"id": "t5", "action": {"kind": "rotate", "direction": "cw", "degrees": 90.0}, "label": "Rotate right 90°", "verifiable": true}, {"id": "t6", "action": {"kind": "move", "direction": "forward", "cm": 100}, "label": "Forward 1 m", "verifiable": false}, {"id": "t7", "action": {"kind": "rotate", "direction": "cw", "degrees": 90.0}, "label": "Rotate right 90°", "verifiable": true}, {"id": "t8", "action": {"kind": "move", "direction": "forward", "cm": 100}, "label": "Forward 1 m", "verifiable": false}, {"id": "t9", "action": {"kind": "rotate", "direction": "cw", "degrees": 90.0}, "label": "Rotate right 90°", "verifiable": true}, {"id": "t10", "action": {"kind": "land"}, "label": "Land", "verifiable": true}], "requiresApproval": false, "rationale": "Flight plan: tk(1);sq(1);ld;", "dsl": "tk(1);sq(1);ld;"}}
+{"type": "plan.approved", "seq": 15, "t": 0, "runId": "r1", "planId": "p1", "by": "auto"}
+{"type": "task.started", "seq": 16, "t": 0, "runId": "r1", "taskId": "t1", "attempt": 0, "expected": {"metric": "altitude_cm", "target": 100, "tolerance": 20}}
+{"type": "command.sent", "seq": 17, "t": 0, "runId": "r1", "taskId": "t1", "commandId": "t1.r1", "raw": "tk(1);"}
+{"type": "telemetry.sample", "seq": 18, "t": 201, "runId": "r1", "altitudeCm": 1, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 19, "t": 201, "runId": "r1", "altitudeCm": 1, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 20, "t": 403, "runId": "r1", "altitudeCm": 4, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 21, "t": 403, "runId": "r1", "altitudeCm": 4, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 22, "t": 607, "runId": "r1", "altitudeCm": 8, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 23, "t": 607, "runId": "r1", "altitudeCm": 8, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 24, "t": 810, "runId": "r1", "altitudeCm": 14, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 25, "t": 810, "runId": "r1", "altitudeCm": 14, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 26, "t": 1012, "runId": "r1", "altitudeCm": 21, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 27, "t": 1012, "runId": "r1", "altitudeCm": 21, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 28, "t": 1217, "runId": "r1", "altitudeCm": 28, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 29, "t": 1217, "runId": "r1", "altitudeCm": 28, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 30, "t": 1422, "runId": "r1", "altitudeCm": 36, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 31, "t": 1422, "runId": "r1", "altitudeCm": 36, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 32, "t": 1626, "runId": "r1", "altitudeCm": 44, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 33, "t": 1626, "runId": "r1", "altitudeCm": 44, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 34, "t": 1832, "runId": "r1", "altitudeCm": 52, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 35, "t": 1832, "runId": "r1", "altitudeCm": 52, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 36, "t": 2037, "runId": "r1", "altitudeCm": 59, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 37, "t": 2037, "runId": "r1", "altitudeCm": 59, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 38, "t": 2238, "runId": "r1", "altitudeCm": 66, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 39, "t": 2238, "runId": "r1", "altitudeCm": 66, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 40, "t": 2443, "runId": "r1", "altitudeCm": 71, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 41, "t": 2443, "runId": "r1", "altitudeCm": 71, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 42, "t": 2647, "runId": "r1", "altitudeCm": 75, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 43, "t": 2647, "runId": "r1", "altitudeCm": 75, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 44, "t": 2851, "runId": "r1", "altitudeCm": 78, "yawDeg": 0.0, "batteryPct": 99, "flightState": "taking_off"}
+{"type": "truth.sample", "seq": 45, "t": 2851, "runId": "r1", "altitudeCm": 78, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 46, "t": 3052, "runId": "r1", "altitudeCm": 78, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 47, "t": 3052, "runId": "r1", "altitudeCm": 78, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 48, "t": 3257, "runId": "r1", "altitudeCm": 82, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 49, "t": 3257, "runId": "r1", "altitudeCm": 82, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 50, "t": 3459, "runId": "r1", "altitudeCm": 88, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 51, "t": 3459, "runId": "r1", "altitudeCm": 88, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 52, "t": 3659, "runId": "r1", "altitudeCm": 94, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 53, "t": 3659, "runId": "r1", "altitudeCm": 94, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 54, "t": 3865, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 55, "t": 3865, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "command.result", "seq": 56, "t": 3973, "runId": "r1", "commandId": "t1.r1", "outcome": "ok", "response": "Took off. Height 0.99 m (target 1.00 m)"}
+{"type": "verify.result", "seq": 57, "t": 3973, "runId": "r1", "taskId": "t1", "verdict": "verified", "expected": {"metric": "altitude_cm", "target": 100, "tolerance": 20}, "observed": 99, "residual": 1}
+{"type": "task.started", "seq": 58, "t": 3973, "runId": "r1", "taskId": "t2", "attempt": 0, "expected": null}
+{"type": "command.sent", "seq": 59, "t": 3973, "runId": "r1", "taskId": "t2", "commandId": "t2.r1", "raw": "mf(1);"}
+{"type": "telemetry.sample", "seq": 60, "t": 4068, "runId": "r1", "altitudeCm": 99, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 61, "t": 4068, "runId": "r1", "altitudeCm": 99, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 62, "t": 4272, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 63, "t": 4272, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 64, "t": 4475, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 65, "t": 4475, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 66, "t": 4679, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 99, "flightState": "moving"}
+{"type": "truth.sample", "seq": 67, "t": 4679, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 68, "t": 4885, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 69, "t": 4885, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 70, "t": 5090, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 71, "t": 5090, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 72, "t": 5294, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 73, "t": 5294, "runId": "r1", "altitudeCm": 98, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 74, "t": 5499, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 75, "t": 5499, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 76, "t": 5700, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 77, "t": 5700, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 78, "t": 5905, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 79, "t": 5905, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 80, "t": 6110, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 81, "t": 6110, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 82, "t": 6315, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 83, "t": 6315, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "telemetry.sample", "seq": 84, "t": 6516, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 85, "t": 6516, "runId": "r1", "altitudeCm": 97, "yawDeg": 0.0}
+{"type": "command.result", "seq": 86, "t": 6578, "runId": "r1", "commandId": "t2.r1", "outcome": "ok", "response": "Drone confirmed the move; horizontal distance is not measured on the TT. Height 0.97 m (target 0.99 m)"}
+{"type": "verify.result", "seq": 87, "t": 6578, "runId": "r1", "taskId": "t2", "verdict": "unverified", "expected": null, "observed": null, "residual": null}
+{"type": "task.started", "seq": 88, "t": 6578, "runId": "r1", "taskId": "t3", "attempt": 0, "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 0.0}}
+{"type": "command.sent", "seq": 89, "t": 6578, "runId": "r1", "taskId": "t3", "commandId": "t3.r1", "raw": "tcw(90);"}
+{"type": "telemetry.sample", "seq": 90, "t": 6718, "runId": "r1", "altitudeCm": 97, "yawDeg": 2.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 91, "t": 6718, "runId": "r1", "altitudeCm": 97, "yawDeg": 2.5}
+{"type": "telemetry.sample", "seq": 92, "t": 6923, "runId": "r1", "altitudeCm": 97, "yawDeg": 14.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 93, "t": 6923, "runId": "r1", "altitudeCm": 97, "yawDeg": 13.7}
+{"type": "telemetry.sample", "seq": 94, "t": 7126, "runId": "r1", "altitudeCm": 97, "yawDeg": 31.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 95, "t": 7126, "runId": "r1", "altitudeCm": 97, "yawDeg": 30.5}
+{"type": "telemetry.sample", "seq": 96, "t": 7330, "runId": "r1", "altitudeCm": 97, "yawDeg": 50.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 97, "t": 7330, "runId": "r1", "altitudeCm": 97, "yawDeg": 50.0}
+{"type": "telemetry.sample", "seq": 98, "t": 7535, "runId": "r1", "altitudeCm": 97, "yawDeg": 69.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 99, "t": 7535, "runId": "r1", "altitudeCm": 97, "yawDeg": 68.7}
+{"type": "telemetry.sample", "seq": 100, "t": 7739, "runId": "r1", "altitudeCm": 97, "yawDeg": 83.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 101, "t": 7739, "runId": "r1", "altitudeCm": 97, "yawDeg": 83.0}
+{"type": "telemetry.sample", "seq": 102, "t": 7939, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0, "batteryPct": 98, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 103, "t": 7940, "runId": "r1", "altitudeCm": 97, "yawDeg": 89.8}
+{"type": "command.result", "seq": 104, "t": 7982, "runId": "r1", "commandId": "t3.r1", "outcome": "ok", "response": "Heading 90° (target 90°)"}
+{"type": "verify.result", "seq": 105, "t": 7982, "runId": "r1", "taskId": "t3", "verdict": "verified", "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 0.0}, "observed": 90.0, "residual": 0.0}
+{"type": "task.started", "seq": 106, "t": 7982, "runId": "r1", "taskId": "t4", "attempt": 0, "expected": null}
+{"type": "command.sent", "seq": 107, "t": 7982, "runId": "r1", "taskId": "t4", "commandId": "t4.r1", "raw": "mf(1);"}
+{"type": "telemetry.sample", "seq": 108, "t": 8145, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 109, "t": 8145, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 110, "t": 8348, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 111, "t": 8348, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 112, "t": 8553, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 113, "t": 8553, "runId": "r1", "altitudeCm": 97, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 114, "t": 8758, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 115, "t": 8758, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 116, "t": 8960, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 117, "t": 8960, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 118, "t": 9164, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 119, "t": 9164, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 120, "t": 9365, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 121, "t": 9365, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 122, "t": 9570, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0, "batteryPct": 98, "flightState": "moving"}
+{"type": "truth.sample", "seq": 123, "t": 9570, "runId": "r1", "altitudeCm": 96, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 124, "t": 9774, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 125, "t": 9774, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 126, "t": 9976, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 127, "t": 9976, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 128, "t": 10181, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 129, "t": 10181, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 130, "t": 10385, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 131, "t": 10385, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0}
+{"type": "telemetry.sample", "seq": 132, "t": 10586, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 133, "t": 10586, "runId": "r1", "altitudeCm": 95, "yawDeg": 90.0}
+{"type": "command.result", "seq": 134, "t": 10587, "runId": "r1", "commandId": "t4.r1", "outcome": "ok", "response": "Drone confirmed the move; horizontal distance is not measured on the TT. Height 0.95 m (target 0.97 m)"}
+{"type": "verify.result", "seq": 135, "t": 10587, "runId": "r1", "taskId": "t4", "verdict": "unverified", "expected": null, "observed": null, "residual": null}
+{"type": "task.started", "seq": 136, "t": 10587, "runId": "r1", "taskId": "t5", "attempt": 0, "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 90.0}}
+{"type": "command.sent", "seq": 137, "t": 10587, "runId": "r1", "taskId": "t5", "commandId": "t5.r1", "raw": "tcw(90);"}
+{"type": "telemetry.sample", "seq": 138, "t": 10789, "runId": "r1", "altitudeCm": 95, "yawDeg": 95.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 139, "t": 10789, "runId": "r1", "altitudeCm": 95, "yawDeg": 95.0}
+{"type": "telemetry.sample", "seq": 140, "t": 10994, "runId": "r1", "altitudeCm": 95, "yawDeg": 108.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 141, "t": 10994, "runId": "r1", "altitudeCm": 95, "yawDeg": 108.3}
+{"type": "telemetry.sample", "seq": 142, "t": 11198, "runId": "r1", "altitudeCm": 95, "yawDeg": 126.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 143, "t": 11198, "runId": "r1", "altitudeCm": 95, "yawDeg": 126.1}
+{"type": "telemetry.sample", "seq": 144, "t": 11403, "runId": "r1", "altitudeCm": 95, "yawDeg": 146.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 145, "t": 11403, "runId": "r1", "altitudeCm": 95, "yawDeg": 145.6}
+{"type": "telemetry.sample", "seq": 146, "t": 11605, "runId": "r1", "altitudeCm": 95, "yawDeg": 163.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 147, "t": 11605, "runId": "r1", "altitudeCm": 95, "yawDeg": 162.9}
+{"type": "telemetry.sample", "seq": 148, "t": 11810, "runId": "r1", "altitudeCm": 95, "yawDeg": 175.0, "batteryPct": 97, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 149, "t": 11810, "runId": "r1", "altitudeCm": 95, "yawDeg": 175.3}
+{"type": "command.result", "seq": 150, "t": 11989, "runId": "r1", "commandId": "t5.r1", "outcome": "ok", "response": "Heading 179° (target 180°)"}
+{"type": "verify.result", "seq": 151, "t": 11989, "runId": "r1", "taskId": "t5", "verdict": "verified", "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 90.0}, "observed": 89.0, "residual": 1.0}
+{"type": "task.started", "seq": 152, "t": 11989, "runId": "r1", "taskId": "t6", "attempt": 0, "expected": null}
+{"type": "command.sent", "seq": 153, "t": 11989, "runId": "r1", "taskId": "t6", "commandId": "t6.r1", "raw": "mf(1);"}
+{"type": "telemetry.sample", "seq": 154, "t": 12015, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 155, "t": 12015, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 156, "t": 12218, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 157, "t": 12218, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 158, "t": 12420, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 159, "t": 12420, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 160, "t": 12625, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 161, "t": 12625, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 162, "t": 12831, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 163, "t": 12831, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 164, "t": 13035, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 165, "t": 13035, "runId": "r1", "altitudeCm": 95, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 166, "t": 13240, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 167, "t": 13240, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 168, "t": 13445, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 169, "t": 13445, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 170, "t": 13647, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 171, "t": 13647, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 172, "t": 13851, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 173, "t": 13851, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 174, "t": 14057, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 175, "t": 14057, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 176, "t": 14260, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 97, "flightState": "moving"}
+{"type": "truth.sample", "seq": 177, "t": 14260, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "telemetry.sample", "seq": 178, "t": 14465, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 179, "t": 14465, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.2}
+{"type": "command.result", "seq": 180, "t": 14593, "runId": "r1", "commandId": "t6.r1", "outcome": "ok", "response": "Drone confirmed the move; horizontal distance is not measured on the TT. Height 0.94 m (target 0.95 m)"}
+{"type": "verify.result", "seq": 181, "t": 14593, "runId": "r1", "taskId": "t6", "verdict": "unverified", "expected": null, "observed": null, "residual": null}
+{"type": "task.started", "seq": 182, "t": 14593, "runId": "r1", "taskId": "t7", "attempt": 0, "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 179.0}}
+{"type": "command.sent", "seq": 183, "t": 14593, "runId": "r1", "taskId": "t7", "commandId": "t7.r1", "raw": "tcw(90);"}
+{"type": "telemetry.sample", "seq": 184, "t": 14666, "runId": "r1", "altitudeCm": 94, "yawDeg": -180.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 185, "t": 14666, "runId": "r1", "altitudeCm": 94, "yawDeg": 179.9}
+{"type": "telemetry.sample", "seq": 186, "t": 14869, "runId": "r1", "altitudeCm": 94, "yawDeg": -172.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 187, "t": 14869, "runId": "r1", "altitudeCm": 94, "yawDeg": -171.8}
+{"type": "telemetry.sample", "seq": 188, "t": 15074, "runId": "r1", "altitudeCm": 94, "yawDeg": -156.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 189, "t": 15074, "runId": "r1", "altitudeCm": 94, "yawDeg": -156.4}
+{"type": "telemetry.sample", "seq": 190, "t": 15278, "runId": "r1", "altitudeCm": 94, "yawDeg": -138.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 191, "t": 15278, "runId": "r1", "altitudeCm": 94, "yawDeg": -137.5}
+{"type": "telemetry.sample", "seq": 192, "t": 15483, "runId": "r1", "altitudeCm": 94, "yawDeg": -118.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 193, "t": 15483, "runId": "r1", "altitudeCm": 94, "yawDeg": -118.3}
+{"type": "telemetry.sample", "seq": 194, "t": 15688, "runId": "r1", "altitudeCm": 94, "yawDeg": -102.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 195, "t": 15688, "runId": "r1", "altitudeCm": 94, "yawDeg": -102.3}
+{"type": "telemetry.sample", "seq": 196, "t": 15894, "runId": "r1", "altitudeCm": 94, "yawDeg": -93.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 197, "t": 15894, "runId": "r1", "altitudeCm": 94, "yawDeg": -92.6}
+{"type": "command.result", "seq": 198, "t": 15998, "runId": "r1", "commandId": "t7.r1", "outcome": "ok", "response": "Heading -91° (target -91°)"}
+{"type": "verify.result", "seq": 199, "t": 15998, "runId": "r1", "taskId": "t7", "verdict": "verified", "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": 179.0}, "observed": 90.0, "residual": 0.0}
+{"type": "task.started", "seq": 200, "t": 15998, "runId": "r1", "taskId": "t8", "attempt": 0, "expected": null}
+{"type": "command.sent", "seq": 201, "t": 15998, "runId": "r1", "taskId": "t8", "commandId": "t8.r1", "raw": "mf(1);"}
+{"type": "telemetry.sample", "seq": 202, "t": 16097, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 203, "t": 16097, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 204, "t": 16301, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 205, "t": 16301, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 206, "t": 16506, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 207, "t": 16506, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 208, "t": 16711, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 209, "t": 16711, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 210, "t": 16916, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 211, "t": 16916, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 212, "t": 17118, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 213, "t": 17118, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 214, "t": 17322, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 215, "t": 17322, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 216, "t": 17527, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 217, "t": 17527, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 218, "t": 17731, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 219, "t": 17731, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 220, "t": 17935, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 221, "t": 17935, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 222, "t": 18140, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 223, "t": 18140, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 224, "t": 18343, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 225, "t": 18343, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "telemetry.sample", "seq": 226, "t": 18548, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.0, "batteryPct": 96, "flightState": "moving"}
+{"type": "truth.sample", "seq": 227, "t": 18548, "runId": "r1", "altitudeCm": 94, "yawDeg": -91.4}
+{"type": "command.result", "seq": 228, "t": 18603, "runId": "r1", "commandId": "t8.r1", "outcome": "ok", "response": "Drone confirmed the move; horizontal distance is not measured on the TT. Height 0.94 m (target 0.94 m)"}
+{"type": "verify.result", "seq": 229, "t": 18603, "runId": "r1", "taskId": "t8", "verdict": "unverified", "expected": null, "observed": null, "residual": null}
+{"type": "task.started", "seq": 230, "t": 18603, "runId": "r1", "taskId": "t9", "attempt": 0, "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": -91.0}}
+{"type": "command.sent", "seq": 231, "t": 18603, "runId": "r1", "taskId": "t9", "commandId": "t9.r1", "raw": "tcw(90);"}
+{"type": "telemetry.sample", "seq": 232, "t": 18751, "runId": "r1", "altitudeCm": 94, "yawDeg": -89.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 233, "t": 18751, "runId": "r1", "altitudeCm": 94, "yawDeg": -88.6}
+{"type": "telemetry.sample", "seq": 234, "t": 18956, "runId": "r1", "altitudeCm": 94, "yawDeg": -77.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 235, "t": 18956, "runId": "r1", "altitudeCm": 94, "yawDeg": -77.1}
+{"type": "telemetry.sample", "seq": 236, "t": 19161, "runId": "r1", "altitudeCm": 94, "yawDeg": -60.0, "batteryPct": 96, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 237, "t": 19161, "runId": "r1", "altitudeCm": 94, "yawDeg": -60.0}
+{"type": "telemetry.sample", "seq": 238, "t": 19366, "runId": "r1", "altitudeCm": 94, "yawDeg": -40.0, "batteryPct": 95, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 239, "t": 19366, "runId": "r1", "altitudeCm": 94, "yawDeg": -40.4}
+{"type": "telemetry.sample", "seq": 240, "t": 19571, "runId": "r1", "altitudeCm": 94, "yawDeg": -22.0, "batteryPct": 95, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 241, "t": 19571, "runId": "r1", "altitudeCm": 94, "yawDeg": -21.9}
+{"type": "telemetry.sample", "seq": 242, "t": 19776, "runId": "r1", "altitudeCm": 94, "yawDeg": -8.0, "batteryPct": 95, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 243, "t": 19777, "runId": "r1", "altitudeCm": 94, "yawDeg": -7.9}
+{"type": "telemetry.sample", "seq": 244, "t": 19980, "runId": "r1", "altitudeCm": 94, "yawDeg": -2.0, "batteryPct": 95, "flightState": "hovering"}
+{"type": "truth.sample", "seq": 245, "t": 19980, "runId": "r1", "altitudeCm": 94, "yawDeg": -1.6}
+{"type": "command.result", "seq": 246, "t": 20004, "runId": "r1", "commandId": "t9.r1", "outcome": "ok", "response": "Heading -2° (target -1°)"}
+{"type": "verify.result", "seq": 247, "t": 20004, "runId": "r1", "taskId": "t9", "verdict": "verified", "expected": {"metric": "yaw_delta_deg", "target": 90.0, "tolerance": 8.0, "baseline": -91.0}, "observed": 89.0, "residual": 1.0}
+{"type": "task.started", "seq": 248, "t": 20004, "runId": "r1", "taskId": "t10", "attempt": 0, "expected": {"metric": "altitude_cm", "target": 0, "tolerance": 20}}
+{"type": "command.sent", "seq": 249, "t": 20004, "runId": "r1", "taskId": "t10", "commandId": "t10.r1", "raw": "ld;"}
+{"type": "telemetry.sample", "seq": 250, "t": 20185, "runId": "r1", "altitudeCm": 90, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 251, "t": 20185, "runId": "r1", "altitudeCm": 90, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 252, "t": 20386, "runId": "r1", "altitudeCm": 80, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 253, "t": 20386, "runId": "r1", "altitudeCm": 80, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 254, "t": 20591, "runId": "r1", "altitudeCm": 64, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 255, "t": 20591, "runId": "r1", "altitudeCm": 64, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 256, "t": 20796, "runId": "r1", "altitudeCm": 46, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 257, "t": 20796, "runId": "r1", "altitudeCm": 46, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 258, "t": 21001, "runId": "r1", "altitudeCm": 28, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 259, "t": 21001, "runId": "r1", "altitudeCm": 28, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 260, "t": 21202, "runId": "r1", "altitudeCm": 13, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 261, "t": 21202, "runId": "r1", "altitudeCm": 13, "yawDeg": -1.6}
+{"type": "telemetry.sample", "seq": 262, "t": 21407, "runId": "r1", "altitudeCm": 3, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landing"}
+{"type": "truth.sample", "seq": 263, "t": 21407, "runId": "r1", "altitudeCm": 3, "yawDeg": -1.6}
+{"type": "command.result", "seq": 264, "t": 21574, "runId": "r1", "commandId": "t10.r1", "outcome": "ok", "response": "Landed. Height 0.00 m"}
+{"type": "verify.result", "seq": 265, "t": 21574, "runId": "r1", "taskId": "t10", "verdict": "verified", "expected": {"metric": "altitude_cm", "target": 0, "tolerance": 20}, "observed": 0, "residual": 0}
+{"type": "run.finished", "seq": 266, "t": 21574, "runId": "r1", "outcome": "success", "report": "Done. The drone has landed. The drone confirmed 4 horizontal moves; the TT cannot measure horizontal distance.", "truth": "success", "truthDetail": "Simulator ground truth: within 0.09 m of the planned position, landed.", "stats": {"totalMs": 21574, "llmMs": 0, "flightMs": 21574, "corrections": 0, "safetyRejections": 0}}
+{"type": "telemetry.sample", "seq": 267, "t": 21610, "runId": "r1", "altitudeCm": 0, "yawDeg": -2.0, "batteryPct": 95, "flightState": "landed"}
+{"type": "truth.sample", "seq": 268, "t": 21610, "runId": "r1", "altitudeCm": 0, "yawDeg": -1.6}

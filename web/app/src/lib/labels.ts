@@ -110,6 +110,7 @@ export const SCENARIO_LABEL: Record<string, string> = {
   limit_conflict: 'Limit conflict',
   persistent_failure: 'Persistent failure',
   low_battery: 'Low battery',
+  sim_square: 'Simulator square',
 }
 
 /**

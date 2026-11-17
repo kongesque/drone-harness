@@ -9,6 +9,7 @@ describe('describeFixtures', () => {
       'partial-rotation.llm-replan',
       'partial-rotation.open-loop',
       'limit-conflict.rule-based',
+      'sim-square.rule-based',
     ])
   })
 
