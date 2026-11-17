@@ -58,7 +58,7 @@ export function MissionTitle() {
               <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{title}</span>
               <span
                 aria-hidden
-                className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent/60 text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground"
+                className="grid size-8 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-[120ms] ease-out group-hover:bg-accent group-hover:text-foreground group-data-[state=open]:bg-accent group-data-[state=open]:text-foreground"
               >
                 <ChevronDown className="size-4" />
               </span>
