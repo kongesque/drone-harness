@@ -308,6 +308,11 @@ class TelloDriver:
         value = self._state().get("h")
         return value / 100 if value is not None else None
 
+    @property
+    def yaw_reference(self) -> float | None:
+        """The raw yaw reading at takeoff: the takeoff heading in the drone's own frame."""
+        return self._yaw_ref
+
     def yaw(self) -> float | None:
         """Heading in degrees clockwise from the takeoff heading, -180..180."""
         value = self._state().get("yaw")

@@ -8,6 +8,13 @@ POST /api/reply            {"id": 1, "text": "..."} or {"id": 1, "approve": true
 POST /api/safety           {"action": "land" | "emergency"}
 POST /api/shutdown         land if needed and stop the server
 
+The React UI (web/app) uses the event contract in docs/event-contract.md instead:
+
+GET  /api/ui/events?after=N   Contract events after sequence N, as JSON
+GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
+                              Last-Event-ID ("<session>:<seq>"); a new session starts over
+POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
+
 During a baseline run, /api/state adds a "benchmark" progress block and follows
 the current episode; "land" stops the baseline after landing.
 """
@@ -20,9 +27,11 @@ from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
 
+from drone_harness.api.bridge import ContractBridge
 from drone_harness.mission import Busy, FlightSession
 
 WEB = Path(__file__).resolve().parent / "static"
+STREAM_HEARTBEAT_S = 15.0
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
          ".glb": "model/gltf-binary"}
 STATIC = {"/": "index.html", **{f"/{p.relative_to(WEB).as_posix()}": p.relative_to(WEB).as_posix()
@@ -72,11 +81,59 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json(400, {"error": "after must be an integer"})
             return self._json(200, {"events": session.events_after(after)})
+        if url.path == "/api/ui/events":
+            try:
+                after = int(parse_qs(url.query).get("after", ["0"])[0])
+            except ValueError:
+                return self._json(400, {"error": "after must be an integer"})
+            bridge = self.app.bridge
+            return self._json(200, {"session": bridge.id, "events": bridge.events_after(after)})
+        if url.path == "/api/ui/stream":
+            return self._stream(parse_qs(url.query))
         name = STATIC.get(url.path)
         if name is None:
             return self._json(404, {"error": "Not found"})
         path = WEB / name
         self._send(200, path.read_bytes(), TYPES[path.suffix])
+
+    def _stream(self, query: dict):
+        """Server-Sent Events: one contract event per message, with id "<session>:<seq>"."""
+        bridge = self.app.bridge
+        after = 0
+        last = self.headers.get("Last-Event-ID") or query.get("lastEventId", [""])[0]
+        session_id, _, seq = last.partition(":")
+        if session_id == bridge.id and seq.isdigit():
+            after = int(seq)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        idle = 0.0
+        try:
+            self.wfile.write(b"retry: 1000\n\n")
+            self.wfile.flush()
+            while not self.app.stopped.is_set():
+                if self.app.bridge is not bridge:  # a new session (baseline episode): start over
+                    bridge, after = self.app.bridge, 0
+                events = bridge.wait(after, timeout=1.0)
+                if events:
+                    idle = 0.0
+                    chunk = "".join(f"id: {bridge.id}:{e['seq']}\ndata: {json.dumps(e, allow_nan=False)}\n\n"
+                                    for e in events)
+                    after = events[-1]["seq"]
+                    self.wfile.write(chunk.encode())
+                else:
+                    idle += 1.0
+                    if idle < STREAM_HEARTBEAT_S:
+                        continue
+                    idle = 0.0
+                    self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        self.close_connection = True
 
     def do_POST(self):
         port = self.server.server_port
@@ -96,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
         benchmark = self.app.benchmark
         if benchmark is not None and benchmark.running and self.path in ("/api/mission", "/api/preset", "/api/reply"):
             return self._json(409, {"error": "A baseline is running. Stop it first."})
+        if self.path == "/api/ui/command":
+            return self._command(body)
         try:
             if self.path == "/api/mission":
                 text = body.get("text")
@@ -133,13 +192,45 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(202, {"accepted": True})
 
 
+    def _command(self, message: dict):
+        kind = message.get("type")
+        benchmark = self.app.benchmark
+        if benchmark is not None and benchmark.running:
+            if kind == "safety.stop" and message.get("action") in ("hold", "land"):
+                benchmark.cancel()
+                return self._json(202, {"accepted": True})
+            if kind in ("run.start", "plan.approve", "user.message", "safety.release"):
+                return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
+        accepted, reason = self.app.bridge.handle(message)
+        if accepted:
+            return self._json(202, {"accepted": True})
+        return self._json(409, {"accepted": False, "reason": reason})
+
+
 class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766):
+        self._session = None
+        self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
         self.server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, app=self))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.stopped = threading.Event()
+
+    @property
+    def session(self) -> FlightSession:
+        return self._session
+
+    @session.setter
+    def session(self, session: FlightSession):
+        """Each session gets its own contract bridge; the React UI restarts on its session.started."""
+        if session is self._session:
+            return
+        old = self.bridge
+        self._session = session
+        self.bridge = ContractBridge(session)
+        if old is not None:
+            old.close()
 
     def serve_forever(self):
         try:
@@ -154,4 +245,5 @@ class WebApp:
         if self.benchmark is not None and self.benchmark.running:
             self.benchmark.cancel()
         self.session.close()  # lands if flying
+        self.bridge.close()
         self.server.shutdown()

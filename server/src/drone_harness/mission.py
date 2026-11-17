@@ -60,12 +60,29 @@ class EventLog:
         self._events: deque[dict] = deque(maxlen=limit)
         self._seq = itertools.count(1)
         self._t0 = time.monotonic()
+        self._listeners: list = []
+
+    def subscribe(self, listener) -> None:
+        """Call `listener(event)` for every later event, in the emitting thread and in seq order."""
+        with self._lock:
+            self._listeners.append(listener)
+
+    def unsubscribe(self, listener) -> None:
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
 
     def emit(self, type_: str, **data) -> dict:
         with self._lock:
             event = {"type": type_, "seq": next(self._seq), "t": int((time.monotonic() - self._t0) * 1000),
                      "time": time.time(), **data}
             self._events.append(event)
+            # Listeners run under the lock so they see events in order. They must not emit.
+            for listener in self._listeners:
+                try:
+                    listener(event)
+                except Exception:  # a broken listener must never stop a flight
+                    pass
             return event
 
     def after(self, seq: int = 0) -> list[dict]:
@@ -111,6 +128,8 @@ class FlightSession:
         self._busy = False
         self._run_ids = itertools.count(1)
         self._prompt_ids = itertools.count(1)
+        self._call_ids = itertools.count(1)
+        self._holding = False
         self._telemetry: dict = {}
         self._land_requested = False
         self.folder = None
@@ -154,6 +173,7 @@ class FlightSession:
     def land(self):
         """Cancel the current run and land. Safe to call at any time."""
         self._land_requested = True
+        self._holding = False
         self._cancel.set()
         self._wake_prompt()
         self.events.emit("safety.state", state="landing", source="ui", summary="Landing requested")
@@ -166,8 +186,30 @@ class FlightSession:
             except Busy:
                 pass  # the worker lands after the queued job
 
+    def hold(self):
+        """Cancel the current run and hover in place. New runs wait for `release()`."""
+        self._holding = True
+        self._cancel.set()
+        self._wake_prompt()
+        self.events.emit("safety.state", state="holding", source="ui", summary="Holding position")
+        if self._busy:
+            # Interrupt the move in flight (SDK `stop`): the drone hovers where it is.
+            threading.Thread(target=self.drone.halt, name="halt", daemon=True).start()
+
+    def release(self):
+        """End a hold. The cancelled run does not resume; the next request flies."""
+        if not self._holding:
+            raise Busy("The drone is not holding")
+        self._holding = False
+        self.events.emit("safety.state", state="normal", source="ui", summary="Hold released")
+
+    @property
+    def holding(self) -> bool:
+        return self._holding
+
     def emergency(self):
         """Stop the motors now, without waiting for the current command."""
+        self._holding = False
         self._cancel.set()
         self._wake_prompt()
         self.drone.emergency()
@@ -214,6 +256,8 @@ class FlightSession:
 
     # ---- internals -----------------------------------------------------------
     def _enqueue(self, text: str, source: str, dsl: str | None):
+        if self._holding:
+            raise Busy("The drone is holding. Resume before giving a new command.")
         if self._busy:
             raise Busy("The drone is busy with another request")
         self._enqueue_internal(("run", text, source, dsl))
@@ -267,6 +311,7 @@ class FlightSession:
 
     def _land(self):
         if not self.drone.flying:
+            self.events.emit("safety.state", state="normal", source="supervisor", summary="Already landed")
             return
         try:
             self.drone.land()
@@ -314,9 +359,20 @@ class FlightSession:
             record = {**run.to_dict(), "history": self.history[-20:]}
             (self.folder / f"run_{run.id:03d}.json").write_text(json.dumps(record, indent=2, default=str))
 
-    def _llm_event(self, run: Run, call):
+    def _llm_started(self, run: Run, purpose: str) -> int:
+        call_id = next(self._call_ids)
+        self.events.emit("llm.call_started", runId=run.id, callId=call_id, purpose=purpose,
+                         summary=f"{purpose.capitalize()} request sent")
+        return call_id
+
+    def _llm_failed(self, run: Run, call_id: int, purpose: str, exc: Exception):
+        self.events.emit("llm.call_finished", runId=run.id, callId=call_id, purpose=purpose, outcome="error",
+                         summary=f"{purpose.capitalize()} request failed: {exc}")
+
+    def _llm_event(self, run: Run, call, call_id: int | None = None):
         if call:
-            self.events.emit("llm.call_finished", runId=run.id, purpose=call.purpose, model=call.model,
+            self.events.emit("llm.call_finished", runId=run.id, callId=call_id, outcome="ok",
+                             purpose=call.purpose, model=call.model,
                              latency_ms=call.latency_ms, prompt_tokens=call.prompt_tokens,
                              completion_tokens=call.completion_tokens,
                              summary=f"{call.purpose.capitalize()} answered in {call.latency_ms / 1000:.1f} s")
@@ -328,12 +384,14 @@ class FlightSession:
             if self._cancel.is_set():
                 return None
             self._update(run, phase="planning", summary="Planning…")
+            call_id = self._llm_started(run, "plan")
             try:
                 draft = self.planner.plan(task, self._state_for_planner(), self.history, feedback)
             except Exception as exc:
+                self._llm_failed(run, call_id, "plan", exc)
                 self._finish(run, "failed", f"Planner request failed: {exc}")
                 return None
-            self._llm_event(run, draft.call)
+            self._llm_event(run, draft.call, call_id)
             if draft.kind == "question":
                 question = draft.text
             else:
@@ -347,13 +405,15 @@ class FlightSession:
                 dsl, question = draft.text, None
                 if self.review_enabled:
                     self._update(run, phase="reviewing", plan=dsl, summary="Reviewing the plan…")
+                    call_id = self._llm_started(run, "review")
                     try:
                         review = self.planner.review(task, dsl, self._state_for_planner(), self.history)
                     except Exception as exc:
                         review = None
+                        self._llm_failed(run, call_id, "review", exc)
                         self.events.emit("system.notice", level="warning", summary=f"Plan review skipped: {exc}")
                     if review:
-                        self._llm_event(run, review.call)
+                        self._llm_event(run, review.call, call_id)
                         self._update(run, review=review.to_dict())
                         if review.requires_clarification and review.clarification_question:
                             question = review.clarification_question

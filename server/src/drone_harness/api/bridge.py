@@ -1,0 +1,551 @@
+"""Bridge from a FlightSession to the React UI's event contract.
+
+The flight session keeps its own event log for the bundled console. This module
+translates that log, as it happens, into the events and requests defined in
+`docs/event-contract.md` (field shapes in `web/app/src/events/types.ts`), so the
+React app can drive the simulator or the TT live.
+
+- Events: `ContractBridge.events_after(seq)` / `wait(seq)`, served by the HTTP
+  server as JSON and as a Server-Sent Events stream.
+- Requests: `ContractBridge.handle(message)` takes one `ClientMessage` and returns
+  whether it was accepted, and why not.
+
+What the bridge adds on top of the session log:
+
+- `session.started`, `link.status`, and `preflight.check` when it is created;
+- per-task ids, actions, and expectations (target, tolerance, baseline) derived from
+  the compiled plan and the drone state at the moment each task starts;
+- `telemetry.sample` at 5 Hz while a run is active or the drone is flying, and
+  `truth.sample` from the simulator's ground truth (never for the real drone);
+- a ground-truth judgment of each simulator run: did the drone end where the plan
+  says it should (position, height, heading, flying or landed)?
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import itertools
+import math
+import threading
+import time
+import uuid
+
+from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
+from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
+from drone_harness.mission import Busy, FlightSession
+
+SCHEMA_VERSION = 1
+SAMPLE_PERIOD_S = 0.2
+MAX_SAMPLES = 6000                 # telemetry and truth samples kept for late joiners (~10 min at 5 Hz)
+MIN_BATTERY_PCT = 20               # the driver refuses to take off below this
+TRUTH_TOLERANCE = {"xy_m": 0.3, "z_m": 0.2, "yaw_deg": 10.0}
+
+_SAMPLE_TYPES = ("telemetry.sample", "truth.sample")
+_DIRECTIONS = {"mf": "forward", "mb": "back", "ml": "left", "mr": "right"}
+_FLIPS = {"f": "forward", "b": "back", "l": "left", "r": "right"}
+_OUTCOMES = {"completed": "success", "failed": "failed", "rejected": "failed", "cancelled": "stopped"}
+
+
+def _wrap(deg: float) -> float:
+    return (deg + 180) % 360 - 180
+
+
+def _num(value: float) -> str:
+    return f"{value:g}"
+
+
+def describe_step(step: Step) -> tuple[dict, str]:
+    """The contract's ActionSpec and a short label for one compiled DSL step."""
+    n, a = step.name, step.args
+    if n == "tk":
+        return {"kind": "takeoff", "heightCm": round(a[0] * 100)}, f"Take off to {_num(a[0])} m"
+    if n == "ld":
+        return {"kind": "land"}, "Land"
+    if n == "rtl":
+        return {"kind": "return_home"}, "Return to takeoff and land"
+    if n in ("mu", "md"):
+        kind = "ascend" if n == "mu" else "descend"
+        return {"kind": kind, "cm": round(a[0] * 100)}, f"{'Up' if n == 'mu' else 'Down'} {_num(a[0])} m"
+    if n in _DIRECTIONS:
+        direction = _DIRECTIONS[n]
+        return {"kind": "move", "direction": direction, "cm": round(a[0] * 100)}, \
+            f"{direction.capitalize()} {_num(a[0])} m"
+    if n in ("tcw", "tccw"):
+        cw = n == "tcw"
+        return {"kind": "rotate", "direction": "cw" if cw else "ccw", "degrees": a[0]}, \
+            f"Rotate {'right' if cw else 'left'} {_num(a[0])}°"
+    if n == "o":
+        return {"kind": "face_takeoff"}, "Face the takeoff heading"
+    if n == "go":
+        parts = [f"{label} {_num(v)} m" for label, v in zip(("forward", "right", "up"), a) if v]
+        return {"kind": "go", "forwardCm": round(a[0] * 100), "rightCm": round(a[1] * 100),
+                "upCm": round(a[2] * 100)}, "Fly " + ", ".join(parts)
+    if n == "hv":
+        return {"kind": "hover", "seconds": a[0]}, f"Hover {_num(a[0])} s"
+    if n == "flip":
+        return {"kind": "flip", "direction": _FLIPS.get(a[0], a[0])}, f"Flip {_FLIPS.get(a[0], a[0])}"
+    if n == "l":
+        return {"kind": "say", "text": a[0]}, f"Say “{a[0]}”"
+    return {"kind": "abort"}, step.rendered
+
+
+def expectation(step: Step, height_m: float | None, yaw_deg: float | None) -> dict | None:
+    """What the verifier expects after `step`, from the drone state when it starts.
+
+    Mirrors `flight/executor.py`: height for takeoff, climbs, and landing; yaw for
+    turns. Horizontal moves are not measurable on the TT, so they have none.
+    """
+    n, a = step.name, step.args
+    height_tol = round(HEIGHT_TOLERANCE_M * 100)
+    if n == "tk":
+        return {"metric": "altitude_cm", "target": round(a[0] * 100), "tolerance": height_tol}
+    if n in ("ld", "rtl"):
+        return {"metric": "altitude_cm", "target": 0, "tolerance": height_tol}
+    if n in ("mu", "md") and height_m is not None:
+        target = height_m + (a[0] if n == "mu" else -a[0])
+        return {"metric": "altitude_cm", "target": round(target * 100), "tolerance": height_tol}
+    if n in ("tcw", "tccw", "o") and yaw_deg is not None:
+        if n == "o":
+            target = _wrap(-yaw_deg)
+        else:
+            target = _wrap(a[0] if n == "tcw" else -a[0])
+            target = 180.0 if target == -180 else target
+        return {"metric": "yaw_delta_deg", "target": round(target, 1), "tolerance": YAW_TOLERANCE_DEG,
+                "baseline": round(yaw_deg, 1)}
+    return None
+
+
+def _failure(status: str, reason: str, expected: dict | None, observed: float | None) -> str:
+    """The contract's failure type for a deviated or failed step."""
+    if status == "failed":
+        return "rejected" if "error" in reason.lower() else "unknown"
+    if expected is None or observed is None:
+        return "unknown"
+    if expected["metric"] == "yaw_delta_deg":
+        target = expected["target"]
+        if abs(observed) > expected["tolerance"] and target * observed < 0:
+            return "wrong_direction"
+        if abs(observed) <= expected["tolerance"]:
+            return "no_change"
+        return "partial" if abs(observed) < abs(target) else "overshoot"
+    return "partial"
+
+
+@dataclass
+class _Task:
+    id: str
+    step: Step
+    command_id: str | None = None
+    expected: dict | None = None
+    started: bool = False
+
+
+@dataclass
+class _Run:
+    id: str
+    source: str
+    started_t: int
+    tasks: list[_Task] = field(default_factory=list)
+    plan_id: str | None = None
+    current: int | None = None
+    llm_ms: int = 0
+    rejections: int = 0
+    corrections: int = 0
+    approved_t: int | None = None
+    finished: bool = False
+    expected_final: PoseState | None = None
+    start_pose: PoseState | None = None
+    start_truth: dict | None = None
+
+
+class ContractBridge:
+    def __init__(self, session: FlightSession):
+        self.session = session
+        self.drone = session.drone
+        self.id = uuid.uuid4().hex[:12]
+        self.mode = "sim" if self.drone.kind == "sim" else "real"
+        self._log: list[dict] = []
+        self._cond = threading.Condition()
+        self._seq = itertools.count(1)
+        self._t0 = time.monotonic()
+        self._runs: dict[int, _Run] = {}
+        self._latest: _Run | None = None
+        self._last_flight_state: str | None = None
+        self._stop = threading.Event()
+        self._start_session()
+        session.events.subscribe(self._on_session_event)
+        self._sampler = threading.Thread(target=self._sample_loop, name="contract-telemetry", daemon=True)
+        self._sampler.start()
+
+    # ---- reading -------------------------------------------------------------
+    @property
+    def last_seq(self) -> int:
+        with self._cond:
+            return self._log[-1]["seq"] if self._log else 0
+
+    def events_after(self, seq: int) -> list[dict]:
+        with self._cond:
+            return self._after(seq)
+
+    def wait(self, seq: int, timeout: float) -> list[dict]:
+        """Events after `seq`, waiting up to `timeout` seconds for the first one."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._stop.is_set() or (self._log and self._log[-1]["seq"] > seq),
+                                timeout=timeout)
+            return self._after(seq)
+
+    def _after(self, seq: int) -> list[dict]:
+        if not self._log or self._log[-1]["seq"] <= seq:
+            return []
+        low, high = 0, len(self._log)
+        while low < high:  # the log is sorted by seq
+            mid = (low + high) // 2
+            if self._log[mid]["seq"] <= seq:
+                low = mid + 1
+            else:
+                high = mid
+        return self._log[low:]
+
+    def close(self):
+        self._stop.set()
+        self.session.events.unsubscribe(self._on_session_event)
+        with self._cond:
+            self._cond.notify_all()
+        self._sampler.join(timeout=2)
+
+    # ---- writing -------------------------------------------------------------
+    def _now(self) -> int:
+        return int((time.monotonic() - self._t0) * 1000)
+
+    def _emit(self, type_: str, **data) -> dict:
+        with self._cond:
+            event = {"type": type_, "seq": next(self._seq), "t": self._now(), **data}
+            self._log.append(event)
+            if type_ in _SAMPLE_TYPES:
+                self._trim_samples()
+            self._cond.notify_all()
+            return event
+
+    def _trim_samples(self):
+        samples = sum(1 for e in self._log if e["type"] in _SAMPLE_TYPES) if len(self._log) > MAX_SAMPLES else 0
+        if samples > MAX_SAMPLES:
+            drop = samples - MAX_SAMPLES * 3 // 4
+            kept = []
+            for event in self._log:
+                if drop and event["type"] in _SAMPLE_TYPES:
+                    drop -= 1
+                    continue
+                kept.append(event)
+            self._log = kept
+
+    def _start_session(self):
+        s = self.session
+        limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
+                  "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
+        self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode, limits=limits,
+                   requiresApproval=s.require_approval, llm=s.planner is not None)
+        telemetry = self.drone.telemetry()
+        connected = telemetry.get("connected", False)
+        self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
+        self._emit("link.status", link="pi_drone", state="ok" if connected else "down")
+        self._emit("link.status", link="pi_llm", state="ok" if s.planner else "down")
+        drone = "Simulated TT" if self.mode == "sim" else "RoboMaster TT"
+        battery = telemetry.get("battery")
+        checks = [
+            ("ui_pi_link", "pass", "Local server"),
+            ("pi_drone_link", "pass" if connected else "fail", drone if connected else "Not connected"),
+            # Without an API key the planner is off, but /dsl plans still fly.
+            ("llm_reachable", "pass", "Planner configured" if s.planner else "Off: /dsl plans only"),
+            ("telemetry_fresh", "pass" if telemetry.get("fresh") or self.mode == "sim" else "fail",
+             "State packets arriving" if telemetry.get("fresh") or self.mode == "sim" else "No state packets"),
+            ("battery", "pass" if battery is None or battery >= MIN_BATTERY_PCT else "fail",
+             f"{battery}%" if battery is not None else "Unknown"),
+            ("geofence", "pass", f"Max {s.envelope.max_height_m:g} m high, {s.envelope.max_radius_m:g} m out"),
+            ("stop_button", "pass", "Simulated in SIM mode" if self.mode == "sim" else "Use /land or /kill"),
+        ]
+        for check, state, detail in checks:
+            self._emit("preflight.check", check=check, state=state, detail=detail)
+        self._emit("preflight.check", check="area_clear", state="pending", detail="Waiting for you")
+
+    # ---- translation ---------------------------------------------------------
+    def _on_session_event(self, e: dict):
+        """Runs in the session's emitting thread, before the next flight command."""
+        kind = e["type"]
+        if kind == "safety.state":
+            self._emit("safety.state", state=e["state"], source=e.get("source", "supervisor"),
+                       reason=e.get("summary"))
+            return
+        if kind == "system.notice":
+            level = {"warning": "warn"}.get(e.get("level"), e.get("level", "info"))
+            data = {"runId": f"r{e['runId']}"} if "runId" in e else {}
+            self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
+            return
+        if kind == "run.started":
+            run = _Run(f"r{e['runId']}", e.get("source", "operator"), self._now())
+            self._runs[e["runId"]] = run
+            self._latest = run
+            planner = self.session.planner
+            model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
+            self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",
+                       retryCap=1, **model)
+            return
+        run = self._runs.get(e.get("runId"))
+        if run is None:
+            return
+        rid = run.id
+        if kind == "llm.call_started":
+            self._emit("llm.call_started", runId=rid, callId=f"c{e['callId']}", purpose="plan")
+        elif kind == "llm.call_finished":
+            latency = int(e.get("latency_ms") or 0)
+            run.llm_ms += latency
+            data = {k: v for k, v in (("model", e.get("model")), ("inputTokens", e.get("prompt_tokens")),
+                                      ("outputTokens", e.get("completion_tokens"))) if v is not None}
+            self._emit("llm.call_finished", runId=rid, callId=f"c{e.get('callId')}", latencyMs=latency,
+                       outcome="ok" if e.get("outcome", "ok") == "ok" else "error", **data)
+        elif kind == "plan.rejected":
+            run.rejections += 1
+            self._emit("system.notice", level="warn", code="plan_rejected", runId=rid,
+                       text=f"The flight-area check rejected {e['dsl']}: {e['reason']}. Replanning.")
+        elif kind == "plan.revised":
+            self._emit("message.agent", runId=rid, text=e.get("summary") or f"Revised the plan to {e['dsl']}")
+        elif kind in ("message.agent", "message.user"):
+            self._emit(kind, runId=rid, text=e["text"])
+        elif kind == "plan.created":
+            self._plan_created(run, e)
+        elif kind == "plan.approved":
+            if run.plan_id:
+                run.approved_t = self._now()
+                run.start_truth = self._truth()
+                self._emit("plan.approved", runId=rid, planId=run.plan_id,
+                           by="user" if e.get("by") == "operator" else "auto")
+        elif kind == "task.started":
+            self._task_started(run, e)
+        elif kind == "verify.result":
+            self._task_finished(run, e)
+        elif kind == "run.finished":
+            self._run_finished(run, e)
+
+    def _plan_created(self, run: _Run, e: dict):
+        try:
+            steps = compile_plan(e["dsl"])
+        except PlanError:
+            return
+        run.plan_id = f"p{run.id[1:]}"
+        run.tasks = [_Task(f"t{i + 1}", step) for i, step in enumerate(steps)]
+        # Takeoff resets the driver's position estimate and heading reference, so a plan
+        # flown from the ground starts at the origin of a new takeoff frame.
+        flying = self.drone.flying
+        if flying:
+            x, y = self.drone.position()
+            start = PoseState(True, x, y, self.drone.height() or 0.0, self.drone.yaw() or 0.0)
+        else:
+            start = PoseState()
+        run.start_pose = start
+        try:
+            run.expected_final = check_plan(steps, start, self.session.envelope).final
+        except PlanError:
+            run.expected_final = None
+        tasks = []
+        for task in run.tasks:
+            action, label = describe_step(task.step)
+            verifiable = task.step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o")
+            tasks.append({"id": task.id, "action": action, "label": label, "verifiable": verifiable})
+        requires = self.session.require_approval and run.source != "preset"
+        self._emit("plan.created", runId=run.id, plan={
+            "id": run.plan_id, "version": 1, "tasks": tasks, "requiresApproval": requires,
+            "rationale": f"Flight plan: {e['dsl']}", "dsl": e["dsl"]})
+
+    def _task_started(self, run: _Run, e: dict):
+        index = e.get("index")
+        if index is None or not 0 <= index < len(run.tasks):
+            return
+        task = run.tasks[index]
+        run.current = index
+        task.started = True
+        task.expected = expectation(task.step, self.drone.height(), self.drone.yaw())
+        task.command_id = f"{task.id}.{run.id}"
+        self._emit("task.started", runId=run.id, taskId=task.id, attempt=0, expected=task.expected)
+        self._emit("command.sent", runId=run.id, taskId=task.id, commandId=task.command_id, raw=task.step.rendered)
+
+    def _task_finished(self, run: _Run, e: dict):
+        index = e.get("index")
+        if index is None or not 0 <= index < len(run.tasks):
+            return
+        task = run.tasks[index]
+        status = e.get("status")
+        reason = e.get("reason", "")
+        if status == "cancelled":
+            self._emit("command.result", runId=run.id, commandId=task.command_id, outcome="error",
+                       response=reason)
+            return
+        self._emit("command.result", runId=run.id, commandId=task.command_id,
+                   outcome="error" if status == "failed" else "ok", response=reason)
+        expected = task.expected
+        observed_raw = e.get("observed") or {}
+        if expected is None and status == "deviated" and "height_m" in (e.get("expected") or {}):
+            # A horizontal move that lost height: report the height it should have held.
+            expected = {"metric": "altitude_cm", "target": round(e["expected"]["height_m"] * 100),
+                        "tolerance": round(HEIGHT_TOLERANCE_M * 100)}
+        observed = residual = None
+        if expected and expected["metric"] == "altitude_cm" and "height_m" in observed_raw:
+            observed = round(observed_raw["height_m"] * 100)
+            residual = expected["target"] - observed
+        elif expected and expected["metric"] == "yaw_delta_deg" and "yaw_deg" in observed_raw:
+            observed = round(_wrap(observed_raw["yaw_deg"] - expected["baseline"]), 1)
+            residual = round(_wrap(expected["target"] - observed), 1)
+        if e.get("corrected"):
+            run.corrections += 1
+            self._emit("correction.chosen", runId=run.id, taskId=task.id, attempt=run.corrections,
+                       source="rule", kind="residual", ruleId="residual_once",
+                       rationale="The first reading was outside the tolerance, so one correction "
+                                 "for the remainder was sent.")
+        verdict = {"verified": "verified", "unverified": "unverified"}.get(status, "deviated")
+        self._emit("verify.result", runId=run.id, taskId=task.id, verdict=verdict,
+                   expected=expected, observed=observed, residual=residual)
+        if verdict == "deviated":
+            self._emit("diagnosis.created", runId=run.id, taskId=task.id,
+                       failure=_failure(status, reason, expected, observed),
+                       summary=f"{reason}. The plan stopped here; the drone holds its position.")
+
+    def _run_finished(self, run: _Run, e: dict):
+        run.finished = True
+        run.current = None
+        now = self._now()
+        truth, detail = self._judge(run)
+        self._emit("run.finished", runId=run.id, outcome=_OUTCOMES.get(e.get("outcome"), "failed"),
+                   report=e.get("summary", ""), truth=truth, **({"truthDetail": detail} if detail else {}),
+                   stats={"totalMs": now - run.started_t, "llmMs": run.llm_ms,
+                          "flightMs": now - run.approved_t if run.approved_t is not None else 0,
+                          "corrections": run.corrections, "safetyRejections": run.rejections})
+
+    # ---- simulator ground truth ---------------------------------------------
+    def _truth(self) -> dict | None:
+        if self.mode != "sim":
+            return None
+        truth = getattr(self.drone.tello, "truth", None)
+        return truth() if truth else None
+
+    def _judge(self, run: _Run) -> tuple[str | None, str | None]:
+        """Compare the simulator's actual pose with where the plan should have left the drone."""
+        if self.mode != "sim":
+            return None, None
+        end, start_truth, plan_end, plan_start = self._truth(), run.start_truth, run.expected_final, run.start_pose
+        if not (end and start_truth and plan_end and plan_start):
+            return None, None
+        # The takeoff frame: forward along the heading at takeoff, angle `ref` in the simulator frame.
+        ref = math.radians(self.drone.yaw_reference or 0.0)
+        df, dr = plan_end.x - plan_start.x, plan_end.y - plan_start.y
+        want_x = start_truth["x"] + df * math.cos(ref) - dr * math.sin(ref)
+        want_y = start_truth["y"] + df * math.sin(ref) + dr * math.cos(ref)
+        xy_off = math.hypot(end["x"] - want_x, end["y"] - want_y)
+        problems = []
+        if end["flying"] != plan_end.flying:
+            problems.append("flying" if end["flying"] else "landed")
+        if xy_off > TRUTH_TOLERANCE["xy_m"]:
+            problems.append(f"{xy_off:.2f} m from the planned position")
+        if plan_end.flying:
+            z_off = end["z"] - plan_end.z
+            if abs(z_off) > TRUTH_TOLERANCE["z_m"]:
+                problems.append(f"height {end['z']:.2f} m (planned {plan_end.z:.2f} m)")
+            yaw = _wrap(end["yaw"] - (self.drone.yaw_reference or 0.0))
+            yaw_off = _wrap(yaw - plan_end.yaw)
+            if abs(yaw_off) > TRUTH_TOLERANCE["yaw_deg"]:
+                problems.append(f"heading {round(yaw)}° (planned {round(plan_end.yaw)}°)")
+        if problems:
+            return "failed", "Simulator ground truth: " + "; ".join(problems) + "."
+        where = "landed" if not plan_end.flying else f"at {end['z']:.2f} m"
+        return "success", f"Simulator ground truth: within {xy_off:.2f} m of the planned position, {where}."
+
+    # ---- telemetry -----------------------------------------------------------
+    def _flight_state(self, t: dict) -> str:
+        run = self._latest
+        current = run.tasks[run.current].step.name if run and run.current is not None and run.tasks else None
+        if current == "tk" and (not t.get("flying") or (t.get("z") or 0) < 0.6):
+            return "taking_off"
+        if current in ("ld", "rtl"):
+            return "landing"
+        if not t.get("flying"):
+            return "landed"
+        return "moving" if (t.get("speed") or 0) > 0.05 or current in _DIRECTIONS or current == "go" \
+            else "hovering"
+
+    def sample(self):
+        """Emit one telemetry (and, in the simulator, truth) sample for the latest run."""
+        run = self._latest
+        if run is None:
+            return
+        t = self.drone.telemetry()
+        state = self._flight_state(t)
+        active = not run.finished or t.get("flying") or state != self._last_flight_state
+        if not active:
+            return
+        self._last_flight_state = state
+        self._emit("telemetry.sample", runId=run.id, altitudeCm=round((t.get("z") or 0) * 100),
+                   yawDeg=round(t.get("yaw") or 0.0, 1), batteryPct=t.get("battery") or 0, flightState=state)
+        truth = self._truth()
+        if truth is not None:
+            ref = self.drone.yaw_reference or 0.0
+            self._emit("truth.sample", runId=run.id, altitudeCm=round(truth["z"] * 100),
+                       yawDeg=round(_wrap(truth["yaw"] - ref), 1))
+
+    def _sample_loop(self):
+        while not self._stop.wait(SAMPLE_PERIOD_S):
+            try:
+                self.sample()
+            except Exception:
+                continue
+
+    # ---- requests (UI to server) ---------------------------------------------
+    def handle(self, message: dict) -> tuple[bool, str | None]:
+        """Apply one ClientMessage. Returns (accepted, reason)."""
+        s = self.session
+        kind = message.get("type")
+        try:
+            if kind == "run.start":
+                text = message.get("instruction")
+                if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
+                    return False, "Enter an instruction of 1–1000 characters."
+                s.submit(text)
+            elif kind == "plan.approve":
+                prompt = s.prompt
+                if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
+                    return False, "This plan is no longer waiting for approval."
+                s.reply(prompt["id"], approve=True)
+            elif kind == "user.message":
+                text = message.get("text")
+                if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
+                    return False, "Enter a message of 1–1000 characters."
+                prompt = s.prompt
+                if prompt and prompt["kind"] == "question":
+                    s.reply(prompt["id"], text=text)
+                elif prompt and prompt["kind"] == "approval":
+                    return False, "Approve the plan, or type /land to cancel it."
+                elif s.busy:
+                    return False, "The drone is flying a plan. Type /hover to stop it first."
+                else:
+                    s.submit(text)  # a follow-up in the same conversation
+            elif kind == "safety.stop":
+                action = message.get("action")
+                if action == "hold":
+                    s.hold()
+                elif action == "land":
+                    s.land()
+                elif action == "kill":
+                    s.emergency()
+                else:
+                    return False, "Unknown stop action."
+            elif kind == "safety.release":
+                s.release()
+            elif kind == "preflight.confirm":
+                self._emit("preflight.check", check="area_clear", state="pass", detail="Confirmed by the operator")
+            elif kind == "stream.resume":
+                pass  # the stream itself resumes from Last-Event-ID
+            else:
+                return False, f"Unknown request type {kind!r}."
+        except (Busy, ValueError) as exc:
+            return False, str(exc)
+        return True, None
+
+    def _run_of(self, run_id):
+        if not isinstance(run_id, str) or not run_id.startswith("r") or not run_id[1:].isdigit():
+            return None
+        return self.session.run if self.session.run and self.session.run.id == int(run_id[1:]) else None
