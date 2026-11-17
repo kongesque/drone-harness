@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialState, reduce, reduceAll, type UiEvent } from '@/events'
 import { loadFixture } from '@/sources/fixtures'
-import { droneStatus, missionTitle } from './status.ts'
+import { droneStatus, missionTitle, visibleRunIds } from './status.ts'
 
 const events = loadFixture('partial-rotation.llm-replan')
 const upTo = (predicate: (event: UiEvent) => boolean) => reduceAll(events.slice(0, events.findIndex(predicate) + 1))
@@ -81,8 +81,24 @@ describe('missionTitle', () => {
     expect(title.endsWith('…')).toBe(true)
   })
 
-  it('skips runs from an earlier mission', () => {
+  it('names the mission after the first run shown', () => {
     const state = reduceAll(events)
-    expect(missionTitle(state, 1)).toBe('New mission')
+    expect(missionTitle(state, 'run_9')).toBe('New mission')
+  })
+})
+
+describe('visibleRunIds', () => {
+  const run = (chatId?: string) => ({ chatId }) as never
+  const mission = (runs: Record<string, string | undefined>) =>
+    ({ ...createInitialState(), runOrder: Object.keys(runs), runs: Object.fromEntries(Object.entries(runs).map(([id, chat]) => [id, run(chat)])) })
+
+  it('shows every run when runs carry no chat', () => {
+    expect(visibleRunIds(mission({ r1: undefined, r2: undefined }))).toEqual(['r1', 'r2'])
+    expect(visibleRunIds(mission({ r1: undefined, r2: undefined }), 1)).toEqual(['r2'])
+  })
+
+  it("shows only the latest chat's runs", () => {
+    expect(visibleRunIds(mission({ r1: 'a', r2: 'b', r3: 'b' }))).toEqual(['r2', 'r3'])
+    expect(visibleRunIds(mission({ r1: 'a', r2: 'a' }), 2)).toEqual([])
   })
 })

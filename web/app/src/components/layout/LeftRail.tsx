@@ -6,8 +6,10 @@ import { cn } from '@/lib/utils'
 import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
-import { newMission as openNewMission, openRecording, useLiveStore } from '@/store/live'
+import { useChatsStore } from '@/store/chats'
+import { newMission as openNewMission, openChat, openRecording, useLiveStore, useShownChatId } from '@/store/live'
 import { usePlayerStore } from '@/store/player'
+import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
 
 /** Every row in the rail is 36 px high with the same inset, so text lines up with the thread gutter. */
@@ -17,15 +19,24 @@ const row =
 /**
  * The left rail: "New mission", recent missions, and settings. It is 280 px wide and, when toggled
  * off from the top bar, disappears completely (no icon strip). It opens and shuts at once;
- * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the recorded
- * runs, so choosing one replays it (leaving the live server, if any), and folds away when its
- * label is clicked. "New mission" goes back to the live server when one is running.
+ * the inner column keeps its width so nothing reflows mid-animation. With a flight server that
+ * saves missions, "Recent" lists them, newest first, each with a ⋯ menu to rename or delete it;
+ * the mission still flying opens live, earlier ones replay. Without a server it lists the
+ * recorded runs. The list folds away when its label is clicked. "New mission" goes back to the
+ * live server when one is running.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
   const live = useLiveStore((state) => state.active)
   const fixture = usePlayerStore((state) => state.fixture)
   const current = live ? null : fixture
+  const available = useLiveStore((state) => state.available)
+  const saving = useChatsStore((state) => state.saving)
+  const loaded = useChatsStore((state) => state.loaded)
+  const chats = useChatsStore((state) => state.chats)
+  const shownChat = useShownChatId()
+  const showChats = available === true && loaded && saving
+  const [openError, setOpenError] = useState<string | null>(null)
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
   const setSettingsOpen = useLayoutStore((state) => state.setSettingsOpen)
   const setSearchOpen = useLayoutStore((state) => state.setSearchOpen)
@@ -39,6 +50,10 @@ export function LeftRail() {
   }
   const openMission = (name: string) => {
     openRecording(name)
+    dismiss()
+  }
+  const openSaved = async (id: string) => {
+    setOpenError(await openChat(id))
     dismiss()
   }
 
@@ -96,19 +111,39 @@ export function LeftRail() {
             )}
           >
             <ul className="min-h-0 space-y-0.5 overflow-hidden">
-              {FIXTURE_NAMES.map((name) => (
-                <li key={name}>
-                  <button
-                    type="button"
-                    aria-current={current === name ? 'true' : undefined}
-                    onClick={() => openMission(name)}
-                    className={cn(row, current === name && 'bg-accent font-medium')}
-                  >
-                    <span className="truncate">{fixtureTitle(name)}</span>
-                  </button>
-                </li>
-              ))}
+              {showChats
+                ? chats.map((chat) => (
+                    <ChatRow
+                      key={chat.id}
+                      chat={chat}
+                      current={shownChat === chat.id}
+                      onOpen={() => void openSaved(chat.id)}
+                      onDeleted={() => {
+                        if (shownChat === chat.id) newMission()
+                      }}
+                    />
+                  ))
+                : FIXTURE_NAMES.map((name) => (
+                    <li key={name}>
+                      <button
+                        type="button"
+                        aria-current={current === name ? 'true' : undefined}
+                        onClick={() => openMission(name)}
+                        className={cn(row, current === name && 'bg-accent font-medium')}
+                      >
+                        <span className="truncate">{fixtureTitle(name)}</span>
+                      </button>
+                    </li>
+                  ))}
+              {showChats && chats.length === 0 && (
+                <li className="px-3 py-2 text-sm text-muted-foreground">No missions yet</li>
+              )}
             </ul>
+            {openError && (
+              <p role="status" className="px-3 pt-1 text-xs text-text-secondary">
+                {openError}
+              </p>
+            )}
           </div>
         </nav>
 

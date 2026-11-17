@@ -21,6 +21,7 @@ import { composerPlaceholder } from '@/lib/composerHint'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { PanelLeft } from 'lucide-react'
+import { startChatSync, useChatsStore } from '@/store/chats'
 import { startAutoOpenLiveSession } from '@/store/layout'
 import { useHasMission, useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
@@ -85,6 +86,7 @@ function App() {
       .then((available) => {
         if (cancelled) return
         if (available) {
+          void useChatsStore.getState().refresh()
           useLiveStore.getState().connect()
           return
         }
@@ -115,6 +117,8 @@ function App() {
   // Requests go to the flight server when live, and to the replay stand-in otherwise.
   useEffect(() => setCommandChannel(live ? createLiveChannel() : createReplayEcho()), [live])
   useEffect(() => startSafetyWatcher(), [])
+  // Saved missions in the sidebar follow the live runs.
+  useEffect(() => startChatSync(() => useLiveStore.getState().active), [])
   useEffect(() => startThemeSync(), [])
 
   return (

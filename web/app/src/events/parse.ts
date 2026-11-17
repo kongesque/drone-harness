@@ -42,9 +42,13 @@ export function isUiEventType(type: string): type is UiEventType {
  * payload fields are trusted. Throws on anything else, so fixture drift fails loudly.
  */
 export function parseEventLine(line: string): UiEvent {
-  const value: unknown = JSON.parse(line)
+  return parseEvent(JSON.parse(line))
+}
+
+/** Checks an already-decoded event, as parseEventLine does. */
+export function parseEvent(value: unknown): UiEvent {
   if (typeof value !== 'object' || value === null) {
-    throw new Error(`Event is not an object: ${line.slice(0, 80)}`)
+    throw new Error(`Event is not an object: ${JSON.stringify(value)?.slice(0, 80)}`)
   }
   const record = value as Record<string, unknown>
   if (typeof record.type !== 'string' || !isUiEventType(record.type)) {

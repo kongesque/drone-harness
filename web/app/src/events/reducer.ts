@@ -158,6 +158,8 @@ export interface FinishedInfo {
 
 export interface RunState {
   id: RunId
+  /** The saved mission (chat) the run belongs to, if the backend saves them. */
+  chatId?: string
   instruction: string
   strategy: Strategy
   scenarioId?: string
@@ -318,6 +320,7 @@ function applyPlan(run: RunState, plan: Plan, t: number, reason?: string): RunSt
 function createRun(event: RunStartedEvent): RunState {
   return {
     id: event.runId,
+    chatId: event.chatId,
     instruction: event.instruction,
     strategy: event.strategy,
     scenarioId: event.scenarioId,

@@ -1,0 +1,103 @@
+import { create } from 'zustand'
+import { sendCommand, type SendResult } from '@/commands/channel'
+import { createLiveChannel } from '@/commands/live'
+import { fetchChats, type ChatSummary } from '@/sources/chats'
+import { useMissionStore } from './mission'
+
+/**
+ * The saved missions the sidebar lists, as the flight server reports them. The server owns them;
+ * this is a copy, refreshed when a live run starts or finishes and after a rename or delete.
+ */
+export interface ChatsStore {
+  /** The server answered at least once. */
+  loaded: boolean
+  /** The server saves missions. */
+  saving: boolean
+  /** The chat new runs go into on the server, or null until the next run opens one. */
+  current: string | null
+  chats: ChatSummary[]
+  refresh: () => Promise<void>
+  rename: (id: string, title: string) => Promise<SendResult>
+  remove: (id: string) => Promise<SendResult>
+}
+
+/**
+ * Chat requests always go to the flight server, even while a replay is open (the replay
+ * stand-in would decline them), so a saved mission can be renamed or deleted from anywhere.
+ */
+const server = createLiveChannel()
+
+async function request(message: Parameters<typeof sendCommand>[0]): Promise<SendResult> {
+  return (await server.send(message)) ?? { accepted: true }
+}
+
+export const useChatsStore = create<ChatsStore>()((set, get) => ({
+  loaded: false,
+  saving: false,
+  current: null,
+  chats: [],
+  refresh: async () => {
+    try {
+      const list = await fetchChats()
+      set({ loaded: true, ...list })
+    } catch {
+      // Keep the last list; the server may be restarting.
+    }
+  },
+  rename: async (id, title) => {
+    const trimmed = title.trim()
+    const before = get().chats
+    if (!trimmed) return { accepted: false, reason: 'Enter a name.' }
+    set({ chats: before.map((chat) => (chat.id === id ? { ...chat, title: trimmed } : chat)) })
+    const result = await request({ type: 'chat.rename', chatId: id, title: trimmed })
+    if (!result.accepted) set({ chats: before })
+    void get().refresh()
+    return result
+  },
+  remove: async (id) => {
+    const result = await request({ type: 'chat.delete', chatId: id })
+    if (result.accepted) {
+      set((state) => ({
+        chats: state.chats.filter((chat) => chat.id !== id),
+        current: state.current === id ? null : state.current,
+      }))
+    }
+    void get().refresh()
+    return result
+  },
+}))
+
+/** Tells the server a new mission starts: the next run opens a new chat. */
+export function startNewChat(): Promise<SendResult> {
+  return request({ type: 'chat.new' })
+}
+
+/** The saved title of a chat, if the list has it. */
+export function useChatTitle(id: string | undefined): string | undefined {
+  return useChatsStore((state) => (id ? state.chats.find((chat) => chat.id === id)?.title : undefined))
+}
+
+const REFRESH_DELAY_MS = 300
+
+/**
+ * Refreshes the list when a run starts or finishes, so a new mission shows up in the sidebar
+ * and its outcome stays current. Returns a function that stops it.
+ */
+export function startChatSync(isLive: () => boolean): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const schedule = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => void useChatsStore.getState().refresh(), REFRESH_DELAY_MS)
+  }
+  const unsubscribe = useMissionStore.subscribe((state, previous) => {
+    if (!isLive()) return
+    const { runOrder, runs } = state.mission
+    if (runOrder !== previous.mission.runOrder) return schedule()
+    const last = runOrder.at(-1)
+    if (last && runs[last]?.finished && !previous.mission.runs[last]?.finished) schedule()
+  })
+  return () => {
+    clearTimeout(timer)
+    unsubscribe()
+  }
+}

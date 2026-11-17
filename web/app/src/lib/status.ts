@@ -53,10 +53,21 @@ export function droneStatus(mission: MissionState): DroneStatus {
 }
 
 /** The mission title: a friendly scenario name, else the instruction shortened, else a placeholder. */
-/** The mission is named after its first run. `since` skips runs from an earlier live mission. */
-export function missionTitle(mission: MissionState, since = 0): string {
-  const firstId = mission.runOrder[since]
-  const first = firstId ? mission.runs[firstId] : undefined
+/** The mission is named after its first run (the first one shown, in a live session). */
+/**
+ * The runs a mission view shows. `since` skips runs from before the last New mission. When runs
+ * carry a saved chat id, only the latest chat's runs are shown: the server opens a new chat for
+ * each mission, so earlier chats of the same server session stay out of the thread.
+ */
+export function visibleRunIds(mission: MissionState, since = 0): string[] {
+  const ids = since === 0 ? mission.runOrder : mission.runOrder.slice(since)
+  const latest = mission.runOrder.at(-1)
+  const chatId = latest ? mission.runs[latest]?.chatId : undefined
+  return chatId === undefined ? ids : ids.filter((id) => mission.runs[id]?.chatId === chatId)
+}
+
+export function missionTitle(mission: MissionState, firstRunId: string | undefined = mission.runOrder[0]): string {
+  const first = firstRunId ? mission.runs[firstRunId] : undefined
   if (!first) return 'New mission'
   const scenario = first.scenarioId ? SCENARIO_LABEL[first.scenarioId] : undefined
   if (scenario) return scenario

@@ -223,6 +223,8 @@ export interface RunStartedEvent extends Base {
   model?: { id: string; effort?: string }
   retryCap: number
   seed?: number
+  /** The saved mission (chat) this run belongs to, when the backend saves missions. */
+  chatId?: string
 }
 
 export interface LlmCallStartedEvent extends Base {
@@ -449,3 +451,7 @@ export type ClientMessage =
   | { type: 'safety.release' }
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
+  /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */
+  | { type: 'chat.new' }
+  | { type: 'chat.rename'; chatId: string; title: string }
+  | { type: 'chat.delete'; chatId: string }

@@ -9,7 +9,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { OUTCOME_LABEL, STRATEGY_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
-import { useLiveStore, useVisibleRunIds } from '@/store/live'
+import { useChatTitle } from '@/store/chats'
+import { useShownChatId, useVisibleRunIds } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 
 function scrollToRun(runId: string) {
@@ -21,9 +22,10 @@ function scrollToRun(runId: string) {
 
 /** The mission's name, with a menu of its runs. Choosing one scrolls the conversation to it. */
 export function MissionTitle() {
-  const since = useLiveStore((state) => (state.active ? state.since : 0))
-  const title = useMissionStore((state) => missionTitle(state.mission, since))
   const runIds = useVisibleRunIds()
+  const saved = useChatTitle(useShownChatId())
+  const fallback = useMissionStore((state) => missionTitle(state.mission, runIds[0]))
+  const title = saved ?? fallback
   const runs = useMissionStore((state) => state.mission.runs)
 
   return (
