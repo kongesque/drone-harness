@@ -12,6 +12,7 @@ import { TopNav } from '@/components/layout/TopNav'
 import { NewMissionPage } from '@/components/mission/NewMissionPage'
 import { SearchDialog } from '@/components/search/SearchDialog'
 import { SettingsDialog } from '@/components/settings/SettingsDialog'
+import { ChatSkeleton, ComposerSkeleton } from '@/components/run/ChatSkeleton'
 import { RunThread } from '@/components/run/RunThread'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useEscapeHold } from '@/hooks/useEscapeHold'
@@ -22,6 +23,7 @@ import { shortcutLabel } from '@/lib/shortcuts'
 import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
+import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession } from '@/store/layout'
 import { useHasMission, useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
@@ -49,12 +51,27 @@ function RealModeEdge() {
 }
 
 /** The open mission: replay bar, the run thread, and a box to steer it. All share one column. */
-function MissionView() {
+function MissionView({ loading }: { loading: boolean }) {
   const phase = useMissionStore((state) => {
     const id = state.mission.runOrder.at(-1)
     return id ? state.mission.runs[id]?.phase : undefined
   })
   const live = useLiveStore((state) => state.active)
+  // While a saved mission loads, skeletons stand in for the thread and the box.
+  if (loading) {
+    return (
+      <>
+        <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <div className="mx-auto w-full max-w-[760px] px-4 pt-4 pb-8 sm:px-6">
+            <ChatSkeleton />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
+          <ComposerSkeleton />
+        </div>
+      </>
+    )
+  }
   return (
     <>
       {!live && (
@@ -74,6 +91,7 @@ function App() {
   const hasMission = useHasMission()
   const live = useLiveStore((state) => state.active)
   const detected = useLiveStore((state) => state.available !== null)
+  const opening = useChatsStore((state) => state.opening !== null)
 
   // Go live if a flight server answers; otherwise open the default recording. Until the answer
   // (a moment on localhost) the page stays empty rather than flashing a replay.
@@ -86,10 +104,15 @@ function App() {
       .then((available) => {
         if (cancelled) return
         if (available) {
-          void useChatsStore.getState().refresh()
-          useLiveStore.getState().connect()
+          // The address says which mission to open: `/c/<id>`, or New mission for `/`.
+          void useChatsStore
+            .getState()
+            .refresh()
+            .then(() => openCurrentRoute())
           return
         }
+        // No flight server: there is nothing saved to open, so `/c/<id>` falls back to the replay.
+        if (window.location.pathname !== '/') window.history.replaceState(null, '', '/')
         const { fixture, load } = usePlayerStore.getState()
         if (fixture === null && FIXTURE_NAMES.length > 0) {
           load(FIXTURE_NAMES.includes(DEFAULT_FIXTURE) ? DEFAULT_FIXTURE : FIXTURE_NAMES[0])
@@ -117,6 +140,8 @@ function App() {
   // Requests go to the flight server when live, and to the replay stand-in otherwise.
   useEffect(() => setCommandChannel(live ? createLiveChannel() : createReplayEcho()), [live])
   useEffect(() => startSafetyWatcher(), [])
+  // The address bar follows the open mission, and Back and Forward move between missions.
+  useEffect(() => startRouting(), [])
   // Saved missions in the sidebar follow the live runs.
   useEffect(() => startChatSync(() => useLiveStore.getState().active), [])
   useEffect(() => startThemeSync(), [])
@@ -138,10 +163,10 @@ function App() {
         {/* The sidebar runs the full height of the window; the top bar sits beside it, not over it. */}
         <LeftRail />
         <div className="flex min-w-0 flex-1 flex-col">
-          {hasMission && <TopNav />}
+          {(hasMission || opening) && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
             <main className="relative flex min-w-0 flex-1 flex-col">
-              {hasMission ? <MissionView /> : detected ? <NewMissionPage /> : null}
+              {hasMission || opening ? <MissionView loading={opening} /> : detected ? <NewMissionPage /> : null}
             </main>
             <RightPanel />
           </div>

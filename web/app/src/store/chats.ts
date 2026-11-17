@@ -13,6 +13,10 @@ export interface ChatsStore {
   loaded: boolean
   /** The server saves missions. */
   saving: boolean
+  /** The mission being opened, until its events have arrived: the thread shows a skeleton. */
+  opening: string | null
+  /** Why the last mission could not be opened, for the sidebar. */
+  openError: string | null
   /** The chat new runs go into on the server, or null until the next run opens one. */
   current: string | null
   chats: ChatSummary[]
@@ -34,6 +38,8 @@ async function request(message: Parameters<typeof sendCommand>[0]): Promise<Send
 export const useChatsStore = create<ChatsStore>()((set, get) => ({
   loaded: false,
   saving: false,
+  opening: null,
+  openError: null,
   current: null,
   chats: [],
   refresh: async () => {

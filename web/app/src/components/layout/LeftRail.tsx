@@ -7,7 +7,8 @@ import { FIXTURE_NAMES } from '@/sources/fixtures'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
-import { newMission as openNewMission, openChat, openRecording, useLiveStore, useShownChatId } from '@/store/live'
+import { useLiveStore, useShownChatId } from '@/store/live'
+import { goHome, goToChat, goToRecording } from '@/store/navigation'
 import { usePlayerStore } from '@/store/player'
 import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
@@ -34,9 +35,12 @@ export function LeftRail() {
   const saving = useChatsStore((state) => state.saving)
   const loaded = useChatsStore((state) => state.loaded)
   const chats = useChatsStore((state) => state.chats)
+  const opening = useChatsStore((state) => state.opening)
+  // The mission being opened is the selected one right away, before its events arrive.
   const shownChat = useShownChatId()
+  const selectedChat = opening ?? shownChat
   const showChats = available === true && loaded && saving
-  const [openError, setOpenError] = useState<string | null>(null)
+  const openError = useChatsStore((state) => state.openError)
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
   const setSettingsOpen = useLayoutStore((state) => state.setSettingsOpen)
   const setSearchOpen = useLayoutStore((state) => state.setSearchOpen)
@@ -44,16 +48,16 @@ export function LeftRail() {
   const listId = useId()
 
   const newMission = () => {
-    openNewMission()
+    goHome()
     setRightOpen(false)
     dismiss()
   }
   const openMission = (name: string) => {
-    openRecording(name)
+    goToRecording(name)
     dismiss()
   }
-  const openSaved = async (id: string) => {
-    setOpenError(await openChat(id))
+  const openSaved = (id: string) => {
+    void goToChat(id)
     dismiss()
   }
 
@@ -116,10 +120,10 @@ export function LeftRail() {
                     <ChatRow
                       key={chat.id}
                       chat={chat}
-                      current={shownChat === chat.id}
-                      onOpen={() => void openSaved(chat.id)}
+                      current={selectedChat === chat.id}
+                      onOpen={() => openSaved(chat.id)}
                       onDeleted={() => {
-                        if (shownChat === chat.id) newMission()
+                        if (shownChat === chat.id) goHome()
                       }}
                     />
                   ))

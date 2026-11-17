@@ -5,7 +5,7 @@ import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
 import { describeFixtures } from '@/sources/fixtures'
 import { useLayoutStore } from '@/store/layout'
-import { openRecording } from '@/store/live'
+import { goToRecording } from '@/store/navigation'
 
 const MISSIONS = describeFixtures()
 
@@ -22,7 +22,7 @@ function Palette({ onClose }: { onClose: () => void }) {
 
   const choose = (name: string) => {
     onClose()
-    openRecording(name)
+    goToRecording(name)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

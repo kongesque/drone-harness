@@ -30,13 +30,15 @@ export interface LiveStore {
    * Follows the live stream. The backlog it starts with is the session so far; with `fresh`
    * its runs are hidden, for New mission. Without, they show, as after a page reload.
    */
-  connect: (options?: { fresh?: boolean }) => void
+  connect: (options?: { fresh?: boolean; onLoaded?: () => void }) => void
   disconnect: () => void
   /** Shows the New mission page and keeps the stream open. */
   startMission: () => void
 }
 
 let connection: LiveConnection | null = null
+
+const OPEN_TIMEOUT_MS = 10_000
 
 /** `since` while a fresh connection's backlog is still arriving: no run is shown yet. */
 const HIDE_ALL = Number.MAX_SAFE_INTEGER
@@ -56,20 +58,24 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
     usePlayerStore.getState().unload()
     // A new stream starts with session.started, which rebuilds the mission from the server.
     missionSink.replace([])
-    // For a fresh mission, hide every run until the backlog has arrived (it can take several
-    // batches), then hide just the runs it held.
+    // The backlog can take several batches. For a fresh mission, hide every run until it has
+    // arrived, then hide just the runs it held. `onLoaded` runs once, when it has all arrived.
     let backlogSeq: number | null | undefined
+    let loaded = false
     const hideBacklog = () => {
+      if (backlogSeq === undefined) return
       const { lastSeq, runOrder } = useMissionStore.getState().mission
-      if (backlogSeq === undefined || get().since !== HIDE_ALL) return
-      if (backlogSeq === null || lastSeq >= backlogSeq) set({ since: runOrder.length })
+      if (backlogSeq !== null && lastSeq < backlogSeq) return
+      if (options?.fresh && get().since === HIDE_ALL) set({ since: runOrder.length })
+      if (!loaded) {
+        loaded = true
+        options?.onLoaded?.()
+      }
     }
-    if (options?.fresh) {
-      void fetchLastSeq().then((seq) => {
-        backlogSeq = seq
-        hideBacklog()
-      })
-    }
+    void fetchLastSeq().then((seq) => {
+      backlogSeq = seq
+      hideBacklog()
+    })
     connection = new LiveConnection({
       sink: missionSink,
       onStatus: (status) => set({ status }),
@@ -154,18 +160,34 @@ export function newMission(): void {
  */
 export async function openChat(id: string): Promise<string | null> {
   const live = useLiveStore.getState()
-  if (live.available && useChatsStore.getState().current === id) {
-    if (live.active) useLiveStore.setState({ since: 0 })
-    else live.connect()
+  const chats = useChatsStore
+  chats.setState({ opening: id, openError: null })
+  // Never leave the skeleton up for good, whatever goes wrong.
+  const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
+  const done = () => {
+    clearTimeout(giveUp)
+    chats.setState((s) => (s.opening === id ? { opening: null } : s))
+  }
+  if (live.available && chats.getState().current === id) {
+    if (live.active) {
+      useLiveStore.setState({ since: 0 })
+      done()
+    } else {
+      live.connect({ onLoaded: done })
+    }
     return null
   }
   try {
     const chat = await fetchChat(id)
+    // Another mission was chosen while this one loaded: leave the screen to it.
+    if (chats.getState().opening !== id) return null
     useLiveStore.getState().disconnect()
     usePlayerStore.getState().loadEvents(`chat:${id}`, chat.events)
     return null
   } catch (error) {
     return error instanceof Error ? error.message : 'The mission could not be opened.'
+  } finally {
+    done()
   }
 }
 

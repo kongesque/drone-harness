@@ -2,6 +2,7 @@ import { StatePanel } from '@/components/state/StatePanel'
 import { useCompact } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
+import { useChatsStore } from '@/store/chats'
 import { useHasMission } from '@/store/live'
 
 /**
@@ -15,7 +16,9 @@ export function RightPanel() {
   const wanted = useLayoutStore((state) => state.rightOpen)
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
-  const open = wanted && hasMission
+  // Closed while a mission loads, so the last one's data is not shown beside its skeleton.
+  const opening = useChatsStore((state) => state.opening !== null)
+  const open = wanted && hasMission && !opening
   return (
     <>
       {compact && open && <div className="absolute inset-0 z-10 bg-overlay" onClick={() => setOpen(false)} aria-hidden />}

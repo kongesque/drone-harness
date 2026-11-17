@@ -12,7 +12,8 @@ import { OUTCOME_LABEL, STRATEGY_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
 import { useChatsStore, useRenameMission } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
-import { newMission, useShownChatId, useVisibleRunIds } from '@/store/live'
+import { useShownChatId, useVisibleRunIds } from '@/store/live'
+import { goHome } from '@/store/navigation'
 import { useMissionStore } from '@/store/mission'
 import { DeleteMissionDialog, MissionMenuContent, RenameField } from './MissionActions'
 
@@ -34,6 +35,10 @@ const CHEVRON_BOX =
 export function MissionTitle() {
   const runIds = useVisibleRunIds()
   const chatId = useShownChatId()
+  const opening = useChatsStore((state) => state.opening)
+  const openingTitle = useChatsStore((state) =>
+    state.opening ? state.chats.find((item) => item.id === state.opening)?.title : undefined,
+  )
   const chat = useChatsStore((state) => (chatId ? state.chats.find((item) => item.id === chatId) : undefined))
   const runs = useMissionStore((state) => state.mission.runs)
   const fallback = useMissionStore((state) => missionTitle(state.mission, runIds[0]))
@@ -48,6 +53,11 @@ export function MissionTitle() {
   const saveName = async (value: string) => {
     setEditing(false)
     setReason(await rename(value))
+  }
+
+  // While a mission loads its name is already known from the list; nothing else is yet.
+  if (opening) {
+    return <span className="max-w-[9rem] truncate px-1.5 font-medium sm:max-w-[18rem]">{openingTitle ?? ''}</span>
   }
 
   if (editing && chat) {
@@ -143,7 +153,7 @@ export function MissionTitle() {
           open={confirming}
           onOpenChange={setConfirming}
           onDeleted={() => {
-            newMission()
+            goHome()
             setRightOpen(false)
           }}
         />

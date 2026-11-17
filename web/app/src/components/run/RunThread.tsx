@@ -2,6 +2,7 @@ import { ArrowDown } from 'lucide-react'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
 import { useVisibleRunIds } from '@/store/live'
+import { ChatSkeleton } from './ChatSkeleton'
 import { RunCard } from './RunCard'
 
 function UserMessage({ runId }: { runId: string }) {
@@ -10,14 +11,6 @@ function UserMessage({ runId }: { runId: string }) {
   return (
     <div className="ml-auto max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
       {instruction}
-    </div>
-  )
-}
-
-function EmptyThread() {
-  return (
-    <div className="grid h-[40vh] place-items-center text-center">
-      <p className="text-text-secondary">No run yet</p>
     </div>
   )
 }
@@ -37,7 +30,7 @@ export function RunThread() {
       <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
         <div ref={contentRef} className="@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6">
           {runIds.length === 0 ? (
-            <EmptyThread />
+            <ChatSkeleton />
           ) : (
             runIds.map((runId, index) => (
               <div key={runId} className="flex flex-col gap-4">
