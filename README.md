@@ -33,9 +33,9 @@ docs/
   event-contract.md     Shared event and command contract
   hardware-context.md   RoboMaster TT capabilities and limits
   papers/               Reference papers (Talk-to-Fly)
+  references/
+    robomaster-tt-toolkit/ DJI RoboMaster TT toolkit reference code and docs
   ui-reference/         Original UI reference notes and manifest
-references/
-  robomaster-tt-toolkit/ DJI RoboMaster TT toolkit reference code and docs
 server/                 Python flight server (src/drone_harness), tests, launch scripts
 web/
   app/                  React + TypeScript + Vite application
@@ -49,7 +49,7 @@ The reference notes describe an original screenshot pack; its JPEGs and gallery 
 
 ## Hardware reference
 
-The [RoboMaster TT Toolkit](https://github.com/kongesque/robomaster-tt-toolkit) is kept as a trimmed [local reference](references/robomaster-tt-toolkit/README.md), from commit `623bdc1`. It includes the core toolkit, numbered examples, requirements, and hardware docs. Setup scripts, nested Git metadata, and older standalone samples are omitted. See the upstream repository for environment setup instructions.
+The [RoboMaster TT Toolkit](https://github.com/kongesque/robomaster-tt-toolkit) is kept as a trimmed [local reference](docs/references/robomaster-tt-toolkit/README.md), from commit `623bdc1`. It includes the core toolkit, numbered examples, requirements, and hardware docs. Setup scripts, nested Git metadata, and older standalone samples are omitted. See the upstream repository for environment setup instructions.
 
 ## Web development commands
 

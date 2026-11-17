@@ -18,11 +18,11 @@ The TT fits this project's short indoor experiments in rotation and vertical mov
 | Expansion peripherals | RGB LED, 8 × 8 red/blue matrix; 14-pin I²C/UART/SPI/GPIO/PWM interface | Useful for visible status and lightweight sensors. |
 | Expansion range sensor | ToF up to 1.2 m against an indoor white target; DJI quotes 2 cm accuracy | A short-range measurement in one direction, not a room map or all-direction obstacle system. |
 
-Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf), [DJI support FAQ](https://www.dji.com/support/product/robomaster-tt), and [official expansion-kit specifications](https://store.dji.com/product/robomaster-tt-expansion-kit). DJI's support-page specification footnote is inconsistent with its FAQ; the manual and FAQ agree on approximately **8 minutes equipped / 13 minutes bare**. The existing local [drone specification](../references/robomaster-tt-toolkit/docs/drone-spec.md) also records that distinction.
+Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf), [DJI support FAQ](https://www.dji.com/support/product/robomaster-tt), and [official expansion-kit specifications](https://store.dji.com/product/robomaster-tt-expansion-kit). DJI's support-page specification footnote is inconsistent with its FAQ; the manual and FAQ agree on approximately **8 minutes equipped / 13 minutes bare**. The existing local [drone specification](references/robomaster-tt-toolkit/docs/drone-spec.md) also records that distinction.
 
 ## 2. What the project can verify
 
-The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf); a [local SDK guide](../references/robomaster-tt-toolkit/docs/user-guide.pdf) is included in the repository.
+The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf); a [local SDK guide](references/robomaster-tt-toolkit/docs/user-guide.pdf) is included in the repository.
 
 The following are engineering conclusions from those interfaces, not manufacturer accuracy guarantees:
 
@@ -98,7 +98,7 @@ The ESP32 is an expansion controller, not an open replacement flight controller.
 
 ## 6. Local toolkit findings
 
-These observations are from the checked-in [kit.py](../references/robomaster-tt-toolkit/kit.py), not results of hardware tests:
+These observations are from the checked-in [kit.py](references/robomaster-tt-toolkit/kit.py), not results of hardware tests:
 
 | Finding | Consequence for reuse |
 | --- | --- |

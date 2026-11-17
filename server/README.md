@@ -7,7 +7,7 @@ flight-plan DSL, the plan is checked against an indoor flight area, and the dron
 flies it one step at a time while live telemetry checks each step.
 
 It runs on the Tello SDK 3.0 through [djitellopy](https://github.com/damiafuentes/DJITelloPy),
-the same library as the [toolkit reference](../references/robomaster-tt-toolkit/README.md).
+the same library as the [toolkit reference](../docs/references/robomaster-tt-toolkit/README.md).
 A built-in simulator speaks the same SDK commands, so everything works without
 the drone. The bundled web UI shows a live 3D view, the plan, each step's
 result, and safety controls.

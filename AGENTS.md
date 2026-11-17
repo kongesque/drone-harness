@@ -9,8 +9,8 @@ React web UI. Read [README.md](README.md) first.
 |---|---|---|
 | `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API, built-in flight console | [server/README.md](server/README.md) |
 | `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
-| `docs/` | Proposal, design decisions, event contract, hardware context, papers, UI reference notes | |
-| `references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
+| `docs/` | Proposal, design decisions, event contract, hardware context, papers, UI reference notes, TT toolkit reference | |
+| `docs/references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
 
 The server and the React app are not wired together yet. Both follow
 [docs/event-contract.md](docs/event-contract.md); keep event names aligned with it.
