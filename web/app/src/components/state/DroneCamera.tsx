@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useState } from 'react'
 import { Drone } from 'lucide-react'
 import { useMissionStore } from '@/store/mission'
 
-/** Three.js and the view load on demand, as their own chunk, and only in SIM mode. */
+/** Three.js and the view load on demand, as their own chunk. */
 const SimulationView = lazy(() => import('./SimulationView'))
 
 /** The quiet surface the box shows when there is nothing to draw: a disc and one line of status. */
@@ -21,37 +21,33 @@ function Placeholder({ text }: { text: string }) {
   )
 }
 
+const CAPTION = {
+  sim: 'Tello SDK 3.0 · Simulated TT',
+  real: 'Tello SDK 3.0 · Real drone',
+} as const
+
 /**
- * The drone camera preview: a 4:3 surface with a caption underneath. The viewport is 4:3 like the
- * Tello's 960 x 720 stream, so real video will not shift the layout.
- *
- * In SIM mode it shows the simulated TT in 3D (SimulationView), flying from the run's telemetry.
- * With a real drone it is the camera preview. There is no switch: whether video runs is the
- * backend's decision, because video adds traffic to the same 2.4 GHz link that carries commands
- * and telemetry and could skew the delay and loss results. Nothing is streamed yet, so the real
- * camera says "Connecting…" and stays there. If WebGL is unavailable the simulation falls back to
- * the same placeholder.
+ * The drone in 3D (SimulationView): a 4:3 box, flown from the run's telemetry, in every mode.
+ * There is no camera preview; video would add traffic to the 2.4 GHz link that carries commands
+ * and telemetry and could skew the delay and loss results. Without WebGL the box says so.
  */
 export function DroneCamera() {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
-  const simulated = mode === 'sim'
 
   return (
-    <section aria-label={simulated ? 'Simulated drone' : 'Drone camera'}>
+    <section aria-label="Drone in 3D">
       <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
-        {simulated && !webglFailed ? (
-          <Suspense fallback={<Placeholder text="Loading the simulation…" />}>
+        {webglFailed ? (
+          <Placeholder text="3D view unavailable in this browser" />
+        ) : (
+          <Suspense fallback={<Placeholder text="Loading the 3D view…" />}>
             <SimulationView onUnavailable={onUnavailable} />
           </Suspense>
-        ) : (
-          <Placeholder text={simulated ? '3D view unavailable in this browser' : 'Connecting…'} />
         )}
       </div>
-      <p className="mt-2 text-center text-sm text-muted-foreground">
-        {simulated ? 'Tello SDK 3.0 · Simulated TT' : 'Drone camera'}
-      </p>
+      <p className="mt-2 text-center text-sm text-muted-foreground">{mode ? CAPTION[mode] : 'Tello SDK 3.0'}</p>
     </section>
   )
 }
