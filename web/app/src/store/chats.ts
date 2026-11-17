@@ -72,6 +72,16 @@ export function startNewChat(): Promise<SendResult> {
   return request({ type: 'chat.new' })
 }
 
+/** Renames a saved mission; resolves with the reason when the server declined. */
+export function useRenameMission(chat: ChatSummary | undefined) {
+  const rename = useChatsStore((state) => state.rename)
+  return async (title: string): Promise<string | null> => {
+    if (!chat || !title.trim() || title.trim() === chat.title) return null
+    const result = await rename(chat.id, title)
+    return result.accepted ? null : (result.reason ?? 'Not renamed.')
+  }
+}
+
 /** The saved title of a chat, if the list has it. */
 export function useChatTitle(id: string | undefined): string | undefined {
   return useChatsStore((state) => (id ? state.chats.find((chat) => chat.id === id)?.title : undefined))
