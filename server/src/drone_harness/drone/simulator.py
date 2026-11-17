@@ -133,7 +133,18 @@ class SimTello:
     def get_flight_time(self) -> int:
         return self.get_current_state()["time"]
 
-    # ---- ground truth (simulator only) ---------------------------------------
+    # ---- ground truth and scenario setup (simulator only) --------------------
+    def teleport(self, *, x_m: float = 0.0, y_m: float = 0.0, z_m: float | None = None, yaw_deg: float | None = None):
+        """Place the drone instantly (evaluation setup). Does not change flying state."""
+        with self._lock:
+            self._segment = None
+            self._pose.x, self._pose.y = x_m * 100, y_m * 100
+            if z_m is not None:
+                self._pose.z = z_m * 100
+            if yaw_deg is not None:
+                self._pose.yaw = yaw_deg
+            self._last_command = time.monotonic()
+
     def truth(self) -> dict:
         """Actual simulated pose in metres/degrees, independent of the driver's estimate."""
         pose = self._current()

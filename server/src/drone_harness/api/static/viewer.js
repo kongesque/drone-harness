@@ -177,7 +177,8 @@ function updateControls() {
   document.querySelectorAll('[data-preset]').forEach((button) => { button.disabled = !idle || data?.flying; });
   $('mission-input').disabled = !live;
   $('mission-send').disabled = !idle;
-  $('land').disabled = !live || (!data?.flying && !data?.busy);
+  const benchmarkRunning = data?.benchmark?.status === 'running';
+  $('land').disabled = benchmarkRunning ? Boolean(data.benchmark.cancel_requested) : (!live || (!data?.flying && !data?.busy));
   $('emergency').disabled = !live || !data?.flying;
   $('quit').disabled = ended;
 }
@@ -287,6 +288,29 @@ function updateRun(run, log) {
   }
 }
 
+function updateBenchmark(b) {
+  $('benchmark-panel').hidden = !b;
+  document.querySelector('.presets').hidden = Boolean(b);
+  $('mission-form').hidden = Boolean(b);
+  document.querySelector('.aside-intro').hidden = Boolean(b);
+  if (!b) return;
+  if (!following) follow(true);
+  document.querySelector('aside .panel-title h2').textContent = 'Baseline';
+  $('benchmark-label').textContent = `${b.mode === 'one_shot' ? 'ONE-SHOT' : 'AGENTIC'} BASELINE · ${b.scenario_count} SCENARIOS × ${b.repetitions}`;
+  $('benchmark-count').textContent = `${b.completed} / ${b.total} complete`;
+  $('benchmark-progress').max = b.total; $('benchmark-progress').value = b.completed;
+  $('benchmark-passed').textContent = b.passed; $('benchmark-failed').textContent = b.failed;
+  $('benchmark-rate').textContent = b.completed ? `${Math.round(100 * b.passed / b.completed)}%` : '—';
+  $('benchmark-categories').textContent = Object.entries(b.by_category || {}).map(([k, v]) => `${k} ${v.passed}/${v.total}`).join(' · ');
+  const c = b.current;
+  $('benchmark-context').textContent = c ? `Run ${c.repetition}/${b.repetitions} · ${c.category} · episode ${c.index}/${b.total} · ${c.id}` :
+    (b.error || `Baseline ${b.status}. Results: ${b.results_path}`);
+  const minutes = Math.floor(b.elapsed_s / 60);
+  const eta = b.completed ? Math.ceil(b.elapsed_s / b.completed * (b.total - b.completed) / 60) : null;
+  $('benchmark-time').textContent = `${b.model} · ${minutes} min elapsed${b.status === 'running' && eta !== null ? ` · ~${eta} min left` : ''}${b.provider_errors ? ` · ${b.provider_errors} API errors` : ''}`;
+  $('land').textContent = b.status === 'running' ? (b.cancel_requested ? 'Stopping baseline…' : 'Stop baseline and land') : 'Land now';
+}
+
 function updateStatus() {
   const sim = data.mode === 'sim';
   $('mode-label').textContent = sim ? 'BUILT-IN SIMULATOR' : 'ROBOMASTER TT · LIVE';
@@ -321,6 +345,7 @@ async function poll() {
     $('battery').textContent = live && data.battery != null ? `${data.battery}%` : '—';
     $('telemetry-health').textContent = live ? 'Live · 5 Hz display' : 'Waiting for state packets';
     updateStatus();
+    updateBenchmark(data.benchmark);
     updateRun(data.run, data.log);
     updatePrompt(data.prompt);
     renderer.domElement.dataset.rotorState = rotorAngularSpeed > 0.1 ? 'spinning' : 'stopped';

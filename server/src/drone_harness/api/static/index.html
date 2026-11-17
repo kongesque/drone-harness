@@ -48,6 +48,15 @@
     <aside>
       <div class="panel-title"><h2>Flight control</h2><span id="armed" class="badge">LANDED</span></div>
       <p class="aside-intro">Quick test flights. Each takes off to 1 m and lands when it finishes.</p>
+      <section id="benchmark-panel" class="benchmark-panel" hidden aria-label="Baseline progress">
+        <span id="benchmark-label" class="eyebrow">BASELINE</span>
+        <h3 id="benchmark-count" aria-live="polite">0 / 0 complete</h3>
+        <progress id="benchmark-progress" max="1" value="0" aria-label="Baseline progress"></progress>
+        <div class="benchmark-totals"><span><strong id="benchmark-passed">0</strong> passed</span><span><strong id="benchmark-failed">0</strong> failed</span><span><strong id="benchmark-rate">—</strong> pass rate</span></div>
+        <p id="benchmark-categories"></p>
+        <p id="benchmark-context"></p>
+        <p id="benchmark-time"></p>
+      </section>
       <div class="presets">
         <button data-preset="hop" disabled><span class="preset-icon">↕</span><span><strong>Take off & land</strong><small>1 m height · 2 s hover</small></span><span class="arrow">↗</span></button>
         <button data-preset="forward_back" disabled><span class="preset-icon">⇄</span><span><strong>Forward & back</strong><small>1 m height · 1 m each way</small></span><span class="arrow">↗</span></button>

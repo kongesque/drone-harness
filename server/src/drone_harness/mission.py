@@ -88,12 +88,17 @@ def _describe(event: dict) -> str:
 
 class FlightSession:
     def __init__(self, drone: TelloDriver, *, planner=None, envelope: Envelope | None = None,
-                 require_approval: bool = False, review: bool = True, runtime_dir: Path | None = None):
+                 require_approval: bool = False, review: bool = True, runtime_dir: Path | None = None,
+                 interactive: bool = True, one_shot: bool = False):
+        """`interactive=False` fails a run instead of waiting for an operator's answer.
+        `one_shot=True` flies the first plan as drafted: no review and no replanning."""
         self.drone = drone
         self.planner = planner
         self.envelope = envelope or Envelope()
         self.require_approval = require_approval
-        self.review_enabled = review
+        self.review_enabled = review and not one_shot
+        self.interactive = interactive
+        self.plan_attempts = 1 if one_shot else 4
         self.events = EventLog()
         self.history: list[dict] = []
         self.run: Run | None = None
@@ -316,7 +321,7 @@ class FlightSession:
     def _plan(self, run: Run) -> str | None:
         """Draft, check, and review a plan. Returns DSL, or None after finishing the run."""
         task, feedback, questions = run.text, None, 0
-        for _ in range(4):
+        for _ in range(self.plan_attempts):
             if self._cancel.is_set():
                 return None
             self._update(run, phase="planning", summary="Planning…")
@@ -361,6 +366,10 @@ class FlightSession:
                 if question is None:
                     self.history.append({"role": "user", "content": task})
                     return dsl
+            if not self.interactive:
+                self.events.emit("message.agent", runId=run.id, text=question, summary=f"Question: {question}")
+                self._finish(run, "failed", f"Asked for clarification with no operator present: {question}")
+                return None
             if questions >= MAX_QUESTIONS:
                 self._finish(run, "failed", f"Still unclear after {MAX_QUESTIONS} questions: {question}")
                 return None

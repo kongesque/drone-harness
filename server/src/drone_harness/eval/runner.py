@@ -1,0 +1,179 @@
+"""Run the scenario suite against the simulator and grade every episode.
+
+Each episode gets a fresh simulated TT and flight session, so nothing carries
+over between episodes except what the scenario seeds as conversation history.
+The planner cannot ask the operator anything: a clarification question fails
+the episode, as in the upstream baseline. Results are written continuously.
+"""
+from __future__ import annotations
+
+import csv
+from dataclasses import asdict
+from datetime import datetime
+import json
+from pathlib import Path
+import threading
+import time
+
+from drone_harness.drone.driver import TelloDriver
+from drone_harness.flight.dsl import Envelope
+from drone_harness.mission import FlightSession
+from drone_harness.eval.grading import TruthRecorder, grade
+from drone_harness.eval.scenarios import Scenario
+
+CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "run_result", "provider_error",
+              "plan", "path_length_m", "end_distance_m", "max_alt_m", "yaw_total_abs_deg",
+              "hover_low_speed_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary"]
+
+
+def _write_json(path: Path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, default=str))
+    tmp.replace(path)
+
+
+class BaselineRunner:
+    def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 5, time_scale: float = 0.1,
+                 one_shot: bool = False, envelope: Envelope | None = None, speed_cm_s: int = 50,
+                 runtime_dir: Path, on_session=None):
+        self.planner = planner
+        self.scenarios = scenarios
+        self.repetitions = repetitions
+        self.time_scale = time_scale
+        self.one_shot = one_shot
+        self.envelope = envelope or Envelope()
+        self.speed_cm_s = speed_cm_s
+        self.on_session = on_session or (lambda session: None)
+        self.folder = runtime_dir / "baselines" / datetime.now().strftime("%Y%m%d_%H%M%S")
+        (self.folder / "episodes").mkdir(parents=True)
+        self._cancel = threading.Event()
+        self._lock = threading.Lock()
+        self.session: FlightSession | None = None
+        self._started = time.time()
+        self.progress = {
+            "status": "running", "mode": "one_shot" if one_shot else "agentic",
+            "model": getattr(planner, "model", None), "scenario_count": len(scenarios),
+            "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
+            "passed": 0, "failed": 0, "provider_errors": 0, "by_category": {}, "current": None,
+            "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
+        }
+        _write_json(self.folder / "config.json", {
+            "mode": self.progress["mode"], "model": self.progress["model"], "repetitions": repetitions,
+            "time_scale": time_scale, "speed_cm_s": speed_cm_s, "envelope": vars(self.envelope),
+            "scenarios": [asdict(s) for s in scenarios], "started": self._started})
+        with (self.folder / "results.csv").open("w", newline="") as handle:
+            csv.DictWriter(handle, CSV_FIELDS).writeheader()
+
+    # ---- control -------------------------------------------------------------
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {**self.progress, "elapsed_s": round(time.time() - self._started),
+                    "by_category": {k: dict(v) for k, v in self.progress["by_category"].items()}}
+
+    def cancel(self):
+        with self._lock:
+            self.progress["cancel_requested"] = True
+        self._cancel.set()
+        if self.session is not None:
+            self.session.land()
+
+    @property
+    def running(self) -> bool:
+        return self.progress["status"] == "running"
+
+    # ---- run -----------------------------------------------------------------
+    def run(self):
+        index = 0
+        try:
+            for repetition in range(1, self.repetitions + 1):
+                for scenario in self.scenarios:
+                    if self._cancel.is_set():
+                        break
+                    index += 1
+                    with self._lock:
+                        self.progress["current"] = {"index": index, "repetition": repetition, "id": scenario.id,
+                                                    "category": scenario.category, "command": scenario.command}
+                    self._record(self._episode(index, repetition, scenario))
+            status = "cancelled" if self._cancel.is_set() else "completed"
+        except Exception as exc:  # keep partial results; report why it stopped
+            status = "error"
+            with self._lock:
+                self.progress["error"] = f"{type(exc).__name__}: {exc}"
+        with self._lock:
+            self.progress.update(status=status, current=None)
+        _write_json(self.folder / "summary.json", self.snapshot())
+        return self.snapshot()
+
+    def _episode(self, index: int, repetition: int, scenario: Scenario) -> dict:
+        ts = self.time_scale
+        driver = TelloDriver.open("sim", time_scale=ts, speed_cm_s=self.speed_cm_s, keepalive_s=5 * ts)
+        driver.connect()
+        sim = driver.tello
+        init = scenario.initial_state or {}
+        north, east = (init.get("position_ne_m") or [0.0, 0.0])
+        heading = init.get("heading_deg")
+        if scenario.airborne:
+            driver.takeoff()  # sets the heading reference; the scenario heading is relative to it
+            sim.teleport(x_m=north, y_m=east, z_m=init.get("altitude_m") or 1.0, yaw_deg=heading or 0.0)
+            driver.set_position_estimate(north, east)
+        else:
+            sim.teleport(x_m=north, y_m=east, yaw_deg=heading or 0.0)
+        session = FlightSession(driver, planner=self.planner, envelope=self.envelope, review=True,
+                                interactive=False, one_shot=self.one_shot)
+        session.history = [{"role": "assistant", "kind": "history_seed", "content": line}
+                           for line in scenario.visible_history]
+        self.session = session
+        self.on_session(session)
+        started = time.monotonic()
+        executing = lambda: session.run is not None and session.run.phase == "executing"
+        with TruthRecorder(sim, time_scale=ts, active=executing) as recorder:
+            session.submit(scenario.command)
+            deadline = started + max(60.0, scenario.timeout_s)
+            time.sleep(0.05)
+            while session.busy and time.monotonic() < deadline:
+                time.sleep(0.05)
+            timed_out = session.busy
+            if timed_out:
+                session.land()
+                while session.busy:
+                    time.sleep(0.05)
+        run = session.run
+        events = session.events_after(0)
+        llm = [e for e in events if e["type"] == "llm.call_finished"]
+        session.close()  # lands if still flying (cleanup is not graded)
+        metrics = recorder.metrics()
+        passed, checks = grade(scenario.oracle, metrics, run.plan if run else None)
+        summary = run.summary if run else "No run"
+        record = {
+            "index": index, "repetition": repetition, "scenario": scenario.id, "category": scenario.category,
+            "command": scenario.command, "passed": passed,
+            "run_result": "timeout" if timed_out else (run.result if run else None),
+            "provider_error": bool(run and run.summary.startswith("Planner request failed")),
+            "plan": run.plan if run else None, "steps": run.steps if run else [],
+            "review": run.review if run else None, "summary": summary, "metrics": metrics, "checks": checks,
+            "llm_calls": len(llm), "llm_ms": sum(e.get("latency_ms") or 0 for e in llm),
+            "wall_s": round(time.monotonic() - started, 1),
+        }
+        _write_json(self.folder / "episodes" / f"{index:03d}_r{repetition}_{scenario.id}.json",
+                    {**record, "oracle": scenario.oracle, "initial_state": scenario.initial_state,
+                     "visible_history": scenario.visible_history, "events": events, "truth": recorder.samples})
+        return record
+
+    def _record(self, record: dict):
+        with self._lock:
+            p = self.progress
+            p["completed"] += 1
+            p["passed" if record["passed"] else "failed"] += 1
+            p["provider_errors"] += int(record["provider_error"])
+            cat = p["by_category"].setdefault(record["category"], {"passed": 0, "total": 0})
+            cat["total"] += 1
+            cat["passed"] += int(record["passed"])
+        with (self.folder / "results.jsonl").open("a") as handle:
+            handle.write(json.dumps(record, default=str) + "\n")
+        row = {k: record.get(k) for k in CSV_FIELDS}
+        row.update({k: record["metrics"].get(k) for k in ("path_length_m", "end_distance_m", "max_alt_m",
+                                                          "yaw_total_abs_deg", "hover_low_speed_s")})
+        row["failed_checks"] = ";".join(k for k, c in record["checks"].items() if not c["ok"])
+        with (self.folder / "results.csv").open("a", newline="") as handle:
+            csv.DictWriter(handle, CSV_FIELDS).writerow(row)
+        _write_json(self.folder / "summary.json", self.snapshot())

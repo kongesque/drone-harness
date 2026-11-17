@@ -34,7 +34,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-radius", type=float, default=5.0,
                         help="Distance limit from takeoff in metres (default %(default)s)")
     parser.add_argument("--speed", type=int, default=50, help="Horizontal speed in cm/s, 10–100 (default %(default)s)")
+    baseline = parser.add_argument_group("baseline evaluation (simulator only)")
+    baseline.add_argument("--baseline", action="store_true",
+                          help="Run the 75-scenario suite in the simulator, graded from ground truth")
+    baseline.add_argument("--repetitions", type=int, default=5, help="Runs of each scenario (default %(default)s)")
+    baseline.add_argument("--categories", default="simple,compound,complex",
+                          help="Comma-separated scenario categories (default %(default)s)")
+    baseline.add_argument("--limit", type=int, help="Only the first N scenarios (for a quick check)")
+    baseline.add_argument("--one-shot", action="store_true", help="No review and no replanning: fly the first plan")
+    baseline.add_argument("--time-scale", type=float, default=0.1,
+                          help="Real seconds per simulated second (default %(default)s = 10x faster)")
     args = parser.parse_args(argv)
+    if args.baseline and args.drone:
+        parser.error("--baseline runs in the simulator only")
+    if args.baseline and "--max-height" not in (argv if argv is not None else sys.argv):
+        args.max_height = 3.0  # one scenario climbs to 2.6 m
     if not 10 <= args.speed <= 100:
         parser.error("--speed must be 10–100 cm/s")
 
@@ -74,6 +88,29 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=app.shutdown, daemon=True).start())
     print(f"Web UI: {app.url}  (Ctrl+C lands and quits)", flush=True)
+    if args.baseline:
+        if planner is None:
+            app.shutdown()
+            print("--baseline needs DEEPSEEK_API_KEY in .env.", file=sys.stderr)
+            return 1
+        from drone_harness.eval import BaselineRunner, load_scenarios
+
+        scenarios = load_scenarios(tuple(c.strip() for c in args.categories.split(",") if c.strip()))
+        if args.limit:
+            scenarios = scenarios[: args.limit]
+        runner = BaselineRunner(planner, scenarios, repetitions=args.repetitions, time_scale=args.time_scale,
+                                one_shot=args.one_shot, envelope=envelope, speed_cm_s=args.speed,
+                                runtime_dir=ROOT / "runtime", on_session=lambda s: setattr(app, "session", s))
+        app.benchmark = runner
+
+        def run_baseline():
+            result = runner.run()
+            print(f"Baseline {result['status']}: {result['passed']}/{result['completed']} passed. "
+                  f"Results: {runner.folder}", flush=True)
+
+        print(f"Baseline: {len(scenarios)} scenarios x {args.repetitions} = {len(scenarios) * args.repetitions} "
+              f"episodes ({runner.progress['mode']}). Results: {runner.folder}", flush=True)
+        threading.Thread(target=run_baseline, name="baseline", daemon=True).start()
     if not args.no_browser:
         webbrowser.open(app.url)
     try:

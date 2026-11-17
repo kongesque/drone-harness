@@ -37,12 +37,13 @@ class _Motion:
 
 class TelloDriver:
     def __init__(self, tello, *, kind: str, speed_cm_s: int = 50, keepalive_s: float = 5.0,
-                 land_battery: int = 10):
+                 land_battery: int = 10, time_scale: float = 1.0):
         self.tello = tello
         self.kind = kind                      # "sim" or "tt"
         self.speed_cm_s = speed_cm_s
         self.keepalive_s = keepalive_s
         self.land_battery = land_battery
+        self.time_scale = time_scale          # <1 only for an accelerated simulator
         self.expansion = False
         self._lock = threading.Lock()
         self._state_lock = threading.RLock()
@@ -64,7 +65,7 @@ class TelloDriver:
     def open(cls, kind: str, *, host: str = "192.168.10.1", time_scale: float = 1.0, **options):
         if kind == "sim":
             from .simulator import SimTello
-            return cls(SimTello(time_scale=time_scale), kind="sim", **options)
+            return cls(SimTello(time_scale=time_scale), kind="sim", time_scale=time_scale, **options)
         if kind == "tt":
             from djitellopy import Tello  # imported lazily: it pulls in PyAV and NumPy
             return cls(Tello(host=host, retry_count=1), kind="tt", **options)
@@ -210,12 +211,18 @@ class TelloDriver:
 
     def hover(self, seconds: float, cancel: threading.Event | None = None):
         self._require_flying()
-        deadline = time.monotonic() + seconds
+        deadline = time.monotonic() + seconds * self.time_scale
         while time.monotonic() < deadline:
             if cancel is not None and cancel.is_set():
                 raise DroneError("Hover cancelled")
             time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         self._require_flying()
+
+    def set_position_estimate(self, x: float, y: float):
+        """Reset the dead-reckoned position (metres from takeoff); used for evaluation setup."""
+        with self._state_lock:
+            self._x, self._y = x, y
+            self._motion = None
 
     def led(self, r: int, g: int, b: int):
         """Set the TT expansion module's top LED (ignored without the module)."""
@@ -236,7 +243,7 @@ class TelloDriver:
             start = (self._x, self._y)
             end = (start[0] + forward * math.cos(yaw) - right * math.sin(yaw),
                    start[1] + forward * math.sin(yaw) + right * math.cos(yaw))
-            self._motion = _Motion(start, end, time.monotonic(), expected)
+            self._motion = _Motion(start, end, time.monotonic(), expected * self.time_scale)
         try:
             self._command(command, timeout=timeout)
         except DroneError:

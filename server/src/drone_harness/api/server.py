@@ -7,6 +7,9 @@ POST /api/preset           {"name": "square"}
 POST /api/reply            {"id": 1, "text": "..."} or {"id": 1, "approve": true}
 POST /api/safety           {"action": "land" | "emergency"}
 POST /api/shutdown         land if needed and stop the server
+
+During a baseline run, /api/state adds a "benchmark" progress block and follows
+the current episode; "land" stops the baseline after landing.
 """
 from __future__ import annotations
 
@@ -59,7 +62,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         session = self.app.session
         if url.path == "/api/state":
-            return self._json(200, session.snapshot())
+            state = session.snapshot()
+            if self.app.benchmark is not None:
+                state["benchmark"] = self.app.benchmark.snapshot()
+            return self._json(200, state)
         if url.path == "/api/events":
             try:
                 after = int(parse_qs(url.query).get("after", ["0"])[0])
@@ -87,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "Expected a small JSON object"})
         session = self.app.session
+        benchmark = self.app.benchmark
+        if benchmark is not None and benchmark.running and self.path in ("/api/mission", "/api/preset", "/api/reply"):
+            return self._json(409, {"error": "A baseline is running. Stop it first."})
         try:
             if self.path == "/api/mission":
                 text = body.get("text")
@@ -105,7 +114,10 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/safety":
                 action = body.get("action")
                 if action == "land":
-                    session.land()
+                    if benchmark is not None and benchmark.running:
+                        benchmark.cancel()
+                    else:
+                        session.land()
                 elif action == "emergency":
                     session.emergency()
                 else:
@@ -123,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766):
-        self.session = session
+        self.session = session          # replaced per episode during a baseline
+        self.benchmark = None           # a BaselineRunner while one is attached
         self.server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, app=self))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.stopped = threading.Event()
@@ -138,5 +151,7 @@ class WebApp:
         if self.stopped.is_set():
             return
         self.stopped.set()
+        if self.benchmark is not None and self.benchmark.running:
+            self.benchmark.cancel()
         self.session.close()  # lands if flying
         self.server.shutdown()

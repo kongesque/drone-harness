@@ -1,0 +1,389 @@
+{
+ "name": "ttf_simple_full_v1_tt",
+ "source": "Talk-to-Fly 302e728 src/talk_to_fly/eval/suites/simple_full.yaml",
+ "length_scale": 0.5,
+ "episodes": [
+  {
+   "id": "simple_takeoff_2_hover5_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, hover for 5 seconds, then land.",
+   "upstream_command": "Take off to 2 meters, hover for 5 seconds, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_hover_s": 4.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_takeoff_3_hover3_land",
+   "category": "simple",
+   "command": "Take off to 1.5 meters, hover for 3 seconds, then land.",
+   "upstream_command": "Take off to 3 meters, hover for 3 seconds, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 1.15,
+    "min_hover_s": 2.2
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_takeoff_1p5_hover5_land",
+   "category": "simple",
+   "command": "Take off to 0.75 meters, hover for 5 seconds, then land.",
+   "upstream_command": "Take off to 1.5 meters, hover for 5 seconds, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.55,
+    "min_hover_s": 4.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_takeoff_2_hover10_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, hover for 10 seconds, then land.",
+   "upstream_command": "Take off to 2 meters, hover for 10 seconds, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_hover_s": 8.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 90,
+   "tags": []
+  },
+  {
+   "id": "simple_forward_2_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, fly forward 1 meter, then land.",
+   "upstream_command": "Take off to 2 meters, fly forward 2 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 0.75,
+    "min_end_dist_m": 0.5
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_forward_3_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, fly forward 1.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, fly forward 3 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.1,
+    "min_end_dist_m": 0.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_forward_5_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, fly forward 2.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, fly forward 5 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 2.0,
+    "min_end_dist_m": 1.5
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_backward_2_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, fly backward 1 meter, then land.",
+   "upstream_command": "Take off to 2 meters, fly backward 2 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 0.75,
+    "min_end_dist_m": 0.5
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_backward_3_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, fly backward 1.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, fly backward 3 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.1,
+    "min_end_dist_m": 0.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_right_2_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, move right 1 meter, then land.",
+   "upstream_command": "Take off to 2 meters, move right 2 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 0.75,
+    "min_end_dist_m": 0.5
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_right_3_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, move right 1.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, move right 3 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.1,
+    "min_end_dist_m": 0.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_left_2_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, move left 1 meter, then land.",
+   "upstream_command": "Take off to 2 meters, move left 2 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 0.75,
+    "min_end_dist_m": 0.5
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_left_3_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, move left 1.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, move left 3 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.1,
+    "min_end_dist_m": 0.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_turn_left_90_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, turn left 90 degrees, then land.",
+   "upstream_command": "Take off to 2 meters, turn left 90 degrees, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_yaw_abs_deg": 60.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_turn_right_90_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, turn right 90 degrees, then land.",
+   "upstream_command": "Take off to 2 meters, turn right 90 degrees, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_yaw_abs_deg": 60.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_turn_left_180_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, rotate 180 degrees to the left, then land.",
+   "upstream_command": "Take off to 2 meters, rotate 180 degrees to the left, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_yaw_abs_deg": 130.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_turn_right_180_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, rotate 180 degrees to the right, then land.",
+   "upstream_command": "Take off to 2 meters, rotate 180 degrees to the right, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_yaw_abs_deg": 130.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_climb_to_4_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, climb to 2 meters, then land.",
+   "upstream_command": "Take off to 2 meters, climb to 4 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 1.6
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_climb_to_5_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, climb to 2.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, climb to 5 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 2.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 85,
+   "tags": []
+  },
+  {
+   "id": "simple_descend_to_1_land",
+   "category": "simple",
+   "command": "Take off to 1.5 meters, descend to 0.5 meters, then land.",
+   "upstream_command": "Take off to 3 meters, descend to 1 meter, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 1.15
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_descend_to_2_land",
+   "category": "simple",
+   "command": "Take off to 2 meters, descend to 1 meter, then land.",
+   "upstream_command": "Take off to 4 meters, descend to 2 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 1.6
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_forward_phrase_variant_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, move 2 meters straight ahead, then land.",
+   "upstream_command": "Take off to 2 meters, move 4 meters straight ahead, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.5,
+    "min_end_dist_m": 1.1
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_right_phrase_variant_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, sidestep right by 1.5 meters, then land.",
+   "upstream_command": "Take off to 2 meters, sidestep right by 3 meters, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_path_m": 1.1,
+    "min_end_dist_m": 0.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_turn_phrase_variant_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, rotate clockwise by 90 degrees, then land.",
+   "upstream_command": "Take off to 2 meters, rotate clockwise by 90 degrees, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_yaw_abs_deg": 60.0
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  },
+  {
+   "id": "simple_hover_phrase_variant_land",
+   "category": "simple",
+   "command": "Take off to 1 meter, hold position for 6 seconds, then land.",
+   "upstream_command": "Take off to 2 meters, hold position for 6 seconds, then land.",
+   "oracle": {
+    "type": "requirements",
+    "min_alt_m": 0.75,
+    "min_hover_s": 4.8
+   },
+   "initial_state": null,
+   "visible_history": [],
+   "timeout_s": 75,
+   "tags": []
+  }
+ ]
+}

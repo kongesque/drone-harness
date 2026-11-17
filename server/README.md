@@ -107,6 +107,35 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 Headings are relative to the takeoff heading: the TT has no compass, so the
 planner asks when a request uses north, south, east, or west.
 
+## Baseline evaluation
+
+Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
+scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
+375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
+
+```bash
+.venv/bin/python -m drone_harness --baseline
+```
+
+- Scenarios are ported at TT scale: all lengths × 0.5 (see
+  `src/drone_harness/eval/scenarios/README.md`). The baseline raises the height
+  limit to 3.0 m because one scenario climbs to 2.6 m.
+- Every episode uses a fresh simulated TT and flight session. Complex scenarios
+  seed conversation history and can start airborne at a given position and heading.
+- The full pipeline runs (plan, flight-area check, replan on rejection, review).
+  `--one-shot` flies the first plan instead. A clarification question fails the
+  episode, since no operator answers.
+- Grading uses the upstream requirements oracle: max altitude, path length, end
+  distance, total yaw, hover time, and required/forbidden skills. Hover time only
+  counts while the plan executes airborne.
+- The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
+  real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
+- The console shows progress and follows the current episode. **Stop baseline and
+  land** stops after the current episode.
+- Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
+  `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
+  and 10 Hz ground-truth samples per episode).
+
 ## HTTP API
 
 The server listens on `127.0.0.1` only and accepts POSTs from its own page.
@@ -147,6 +176,7 @@ server/
     flight/executor.py         Step execution and telemetry checks
     planner/llm.py             LLM planning and plan review
     planner/prompts/           Planner and reviewer prompts
+    eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
   runtime/                     Per-run JSON records (local, ignored)
 ```
