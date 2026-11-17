@@ -40,7 +40,7 @@ The reference notes describe an original screenshot pack; its JPEGs and gallery 
 
 ## Hardware reference
 
-The [RoboMaster TT Toolkit](https://github.com/kongesque/robomaster-tt-toolkit) is kept as a trimmed [local reference](references/robomaster-tt-toolkit/README.md), from commit `623bdc1`. It includes the core toolkit, numbered examples, requirements, and hardware docs. Setup scripts, nested Git metadata, and older standalone samples are omitted. Dependencies and example scripts have not been run.
+The [RoboMaster TT Toolkit](https://github.com/kongesque/robomaster-tt-toolkit) is kept as a trimmed [local reference](references/robomaster-tt-toolkit/README.md), from commit `623bdc1`. It includes the core toolkit, numbered examples, requirements, and hardware docs. Setup scripts, nested Git metadata, and older standalone samples are omitted. See the upstream repository for environment setup instructions.
 
 ## Development commands
 

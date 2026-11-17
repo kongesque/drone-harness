@@ -2,7 +2,7 @@
 
 Source: [kongesque/robomaster-tt-toolkit](https://github.com/kongesque/robomaster-tt-toolkit), commit `623bdc1`.
 
-This is a trimmed reference copy for Drone Harness. It keeps `kit.py`, the numbered Python examples, `requirements.txt`, and the hardware documentation in `docs/`. The upstream setup scripts, Git metadata, and older standalone samples have been removed. No dependencies have been installed and no scripts have been run.
+This is a trimmed reference copy for Drone Harness. It keeps `kit.py`, the numbered Python examples, `requirements.txt`, and the hardware documentation in `docs/`. The upstream setup scripts, Git metadata, and older standalone samples have been removed.
 
 See the upstream repository for complete setup instructions and the original samples.
 
