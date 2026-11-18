@@ -9,30 +9,36 @@ const TONE: Record<MetricTone, string> = {
 }
 
 /**
- * One live number with its label, as plain text with no box around it. When the value needs
- * attention the label says why in words ("Battery · low"), so color is never the only signal.
+ * One reading as a line of a list: the label at the left, the value at the right, a hairline
+ * above every line but the first. A reading with a limit shows it after the value ("150 / 250 cm").
+ * When the value needs attention the label says why in words ("Altitude · near limit"), so color
+ * is never the only signal.
  */
 export function Metric({
   label,
   value,
+  limit,
   note,
   tone = 'neutral',
 }: {
   label: string
   value: string
+  /** The limit this reading is held to, with its unit. */
+  limit?: string
   /** A word that explains a warn or danger tone. */
   note?: string
   tone?: MetricTone
 }) {
   return (
-    <div>
-      <p className="text-xs text-muted-foreground">
+    <div className="flex h-9 items-center justify-between gap-4 border-t-[0.5px] border-border first:border-t-0">
+      <dt className="text-muted-foreground">
         {label}
         {note && <span className={TONE[tone]}> · {note}</span>}
-      </p>
-      <p className={cn('mt-0.5 text-lg font-medium tabular-nums', tone !== 'neutral' && TONE[tone])}>
+      </dt>
+      <dd className={cn('tabular-nums', tone !== 'neutral' && TONE[tone])}>
         {value}
-      </p>
+        {limit && <span className={tone === 'neutral' ? 'text-muted-foreground' : undefined}> / {limit}</span>}
+      </dd>
     </div>
   )
 }

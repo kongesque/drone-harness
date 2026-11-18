@@ -23,8 +23,8 @@ function Placeholder({ text, quiet = false }: { text: string; quiet?: boolean })
 }
 
 const CAPTION = {
-  sim: 'Tello SDK 3.0 · Simulated TT',
-  real: 'Tello SDK 3.0 · Real drone',
+  sim: 'Simulated TT',
+  real: 'RoboMaster TT',
 } as const
 
 /**
@@ -57,7 +57,7 @@ export function DroneCamera() {
           </Suspense>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'Tello SDK 3.0'}</p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'No drone'}</p>
     </section>
   )
 }

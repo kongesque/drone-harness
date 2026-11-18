@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, linePath, paddedDomain, scaleLinear, timeTicks } from './chart.ts'
+import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from './chart.ts'
 
 describe('scaleLinear', () => {
   it('maps a domain onto a range, including inverted ranges', () => {
@@ -78,5 +78,16 @@ describe('timeTicks', () => {
 
   it('has just the origin for a zero duration', () => {
     expect(timeTicks(0, 5)).toEqual([0])
+  })
+})
+
+describe('niceTicks', () => {
+  it('picks round values inside the domain', () => {
+    expect(niceTicks([0, 256], 4)).toEqual([0, 100, 200])
+    expect(niceTicks([-8, 106], 4, [15, 30, 45, 90, 180])).toEqual([0, 45, 90])
+  })
+
+  it('has one tick for an empty domain', () => {
+    expect(niceTicks([5, 5], 4)).toEqual([5])
   })
 })

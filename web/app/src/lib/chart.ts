@@ -59,3 +59,20 @@ export function timeTicks(durationMs: number, maxTicks: number): number[] {
   for (let s = 0; s <= seconds + 1e-9; s += step) ticks.push(s * 1000)
   return ticks
 }
+
+const TICK_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]
+
+/**
+ * Round tick values inside a y-domain: multiples of a round step, at most `maxTicks` of them, so
+ * an axis reads 0, 100, 200 rather than 0, 128, 256. Pass `steps` for a unit with its own round
+ * numbers (degrees: 15, 30, 45, 90).
+ */
+export function niceTicks(domain: Domain, maxTicks: number, steps: readonly number[] = TICK_STEPS): number[] {
+  const [low, high] = domain
+  const span = high - low
+  if (!(span > 0)) return [Math.round(low)]
+  const step = steps.find((candidate) => span / candidate <= maxTicks - 1) ?? steps[steps.length - 1]
+  const ticks: number[] = []
+  for (let value = Math.ceil(low / step) * step; value <= high + 1e-9; value += step) ticks.push(value + 0) // + 0 turns -0 into 0
+  return ticks
+}

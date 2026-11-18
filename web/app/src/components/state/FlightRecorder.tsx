@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Marker, TaskState, TelemetryPoint, TruthPoint } from '@/events'
-import { decimate, linePath, paddedDomain, scaleLinear, timeTicks } from '@/lib/chart'
+import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from '@/lib/chart'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 
@@ -104,12 +104,12 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
       telemetryPath: toPath(telemetry),
       truthPath: toPath(truth),
       xTicks: timeTicks(end - startedAt, 5),
+      yTicks: niceTicks(domain, 4, kind === 'yaw' ? [15, 30, 45, 90, 180] : undefined),
     }
   }, [kind, read, startedAt, telemetry, truth, tasks, order, limitCm])
 
-  const { x, y, domain, bands, lastT, telemetryPath, truthPath, xTicks, end } = geometry
+  const { x, y, bands, lastT, telemetryPath, truthPath, xTicks, yTicks, end } = geometry
   const last = telemetry.at(-1)
-  const yTicks = [domain[0], (domain[0] + domain[1]) / 2, domain[1]].map((v) => Math.round(v))
   const unit = kind === 'altitude' ? ' cm' : '°'
   const title = kind === 'altitude' ? 'Altitude' : 'Yaw'
   const baseline = H - MARGIN.bottom
@@ -196,7 +196,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               strokeDasharray="4 3"
             />
             <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className="fill-danger/80 text-xs">
-              limit {limitCm}
+              limit
             </text>
           </g>
         )}
@@ -284,9 +284,9 @@ export function FlightRecorder({ runId }: { runId: string }) {
   const shared = { startedAt, telemetry, truth, markers, tasks, order, limitCm }
   return (
     <section aria-label="Flight recorder" className="space-y-3">
-      <h3 className="font-medium">Flight recorder</h3>
+      <h3 className="text-xs text-muted-foreground">Flight</h3>
       {telemetry.length === 0 ? (
-        <p className="text-text-secondary">Waiting for telemetry…</p>
+        <p className="text-text-secondary">No telemetry yet</p>
       ) : (
         <>
           <Chart kind="altitude" {...shared} />

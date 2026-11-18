@@ -127,7 +127,7 @@ export function LeftRail() {
                     />
                   ))}
               {!listPending && (!showChats || chats.length === 0) && (
-                <li className="px-3 py-2 text-sm text-muted-foreground">No missions yet</li>
+                <li className="px-3 py-2 text-sm text-muted-foreground">No missions</li>
               )}
             </ul>
             {openError && (
