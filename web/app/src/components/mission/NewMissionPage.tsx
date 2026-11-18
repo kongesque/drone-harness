@@ -33,24 +33,31 @@ function PassedSummary() {
 }
 
 /**
- * Three ready prompts for a demo. Each is sent exactly as if it were typed: the LLM plans it, the
- * safety layer checks it, and the agent verifies each step, so nothing here is canned. Each shows
- * off something different:
- * - a request turned into a named manoeuvre (the planner's square),
- * - moves and a 180° turn that the agent checks against telemetry,
- * - flying back to the take-off point from its own position estimate.
+ * Three ready prompts for a demo, in the order that tells the project's story. Each is sent exactly
+ * as if it were typed: the LLM plans it, the safety layer checks it, and the agent verifies each
+ * step, so nothing here is canned.
+ * - Turn right: short, and the agent's check is visible at once (the yaw it read against 90°),
+ * - Square, climb and home: one long plan, a named manoeuvre, a climb, a turn, a hover and the
+ *   flight home, verified step by step,
+ * - Beyond the ceiling: asks for more height than the flight area allows, so the agent stops and
+ *   asks instead of flying, which shows the safety limit and the question card.
  */
 const QUICK_FLIGHTS = [
-  { id: 'square', title: 'Fly a square', prompt: 'Take off, fly a 1 metre square, then land.' },
   {
-    id: 'out-and-back',
-    title: 'Out and back',
-    prompt: 'Take off, fly forward 2 metres, turn around, fly back, and land.',
+    id: 'turn-right',
+    title: 'Turn right',
+    prompt: 'Take off to 1 meter, turn right 90 degrees, then land.',
   },
   {
-    id: 'return-home',
-    title: 'Return home',
-    prompt: 'Take off to 1.5 metres, fly forward 1 metre and right 1 metre, then return home and land.',
+    id: 'square-climb-home',
+    title: 'Square, climb and home',
+    prompt:
+      'Take off to 1 meter, fly a 1 meter square, climb to 2 meters, fly forward 1.5 meters, turn around, hover for 3 seconds, then return home and land.',
+  },
+  {
+    id: 'beyond-the-ceiling',
+    title: 'Beyond the ceiling',
+    prompt: 'Take off, climb to 4 meters, turn right 90 degrees, then land.',
   },
 ] as const
 
