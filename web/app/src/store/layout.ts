@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { DEFAULT_MODEL } from '@/lib/models'
 import { parseRoute } from '@/lib/routes'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
@@ -51,12 +52,15 @@ export interface LayoutStore {
    * every visit starts in the simulator and the real drone is always a choice made this time.
    */
   flightMode: Mode
+  /** The model the next run plans with (the start box's picker). Not remembered. */
+  model: string
   settingsOpen: boolean
   searchOpen: boolean
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
   railDrawerOpen: boolean
   setAutoOpenLivePanel: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
+  setModel: (model: string) => void
   setSettingsOpen: (open: boolean) => void
   setSearchOpen: (open: boolean) => void
   setRailDrawerOpen: (open: boolean) => void
@@ -85,6 +89,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   autoOpenLivePanel: remembered.autoOpenLivePanel,
   flightMode: 'sim',
+  model: DEFAULT_MODEL,
   settingsOpen: false,
   searchOpen: false,
   railDrawerOpen: false,
@@ -93,6 +98,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
+  setModel: (model) => set({ model }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),
   setRailDrawerOpen: (railDrawerOpen) => set({ railDrawerOpen }),

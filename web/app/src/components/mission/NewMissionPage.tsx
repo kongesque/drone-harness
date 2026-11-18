@@ -33,31 +33,30 @@ function PassedSummary() {
 }
 
 /**
- * Three ready prompts for a demo, in the order that tells the project's story. Each is sent exactly
- * as if it were typed: the LLM plans it, the safety layer checks it, and the agent verifies each
- * step, so nothing here is canned.
- * - Turn right: short, and the agent's check is visible at once (the yaw it read against 90°),
- * - Square, climb and home: one long plan, a named manoeuvre, a climb, a turn, a hover and the
- *   flight home, verified step by step,
- * - Beyond the ceiling: asks for more height than the flight area allows, so the agent stops and
- *   asks instead of flying, which shows the safety limit and the question card.
+ * Three ready prompts for a demo, simple, medium and complex, each a job people really give a
+ * small indoor drone. Each is sent exactly as if it were typed: the LLM plans it, the safety layer
+ * checks it, and the agent verifies each step, so nothing here is canned.
+ * - Look around (simple): climb and turn a full circle, to see the room from height,
+ * - Sweep and return (medium): a pass over a strip and back, then the flight home from where it
+ *   ended,
+ * - Inspect the corners (complex): a 2 m square with a stop at each corner, a loop of move, hover
+ *   and turn that the agent verifies on every lap.
  */
 const QUICK_FLIGHTS = [
   {
-    id: 'turn-right',
-    title: 'Turn right',
-    prompt: 'Take off to 1 meter, turn right 90 degrees, then land.',
+    id: 'look-around',
+    title: 'Look around',
+    prompt: 'Take off to 1.5 meters, turn a full circle to look around, then land.',
   },
   {
-    id: 'square-climb-home',
-    title: 'Square, climb and home',
-    prompt:
-      'Take off to 1 meter, fly a 1 meter square, climb to 2 meters, fly forward 1.5 meters, turn around, hover for 3 seconds, then return home and land.',
+    id: 'sweep-and-return',
+    title: 'Sweep and return',
+    prompt: 'Fly forward 2 meters, move right 0.5 meters, fly back 2 meters, then return home and land.',
   },
   {
-    id: 'beyond-the-ceiling',
-    title: 'Beyond the ceiling',
-    prompt: 'Take off, climb to 4 meters, turn right 90 degrees, then land.',
+    id: 'inspect-corners',
+    title: 'Inspect the corners',
+    prompt: 'Fly a 2 meter square at 1.5 meters, stopping for 2 seconds at each corner, then land.',
   },
 ] as const
 
