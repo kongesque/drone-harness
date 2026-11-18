@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import { formatModel } from '@/lib/labels'
+import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { RunReport } from './RunReport'
@@ -21,44 +20,38 @@ function Reveal({ show, children }: { show: boolean; children: ReactNode }) {
 }
 
 /**
- * One run of the agent, as the agent's answer. From the first moment it says which run this is
- * and whether a fault is being injected, and one status line says what the agent is doing:
- * planning, the step under way, replanning. When the plan arrives it is revealed above that line:
- * a sentence on the plan and the steps in a plain list, with any diagnosis and correction right
- * under the step they belong to. A log sits behind the status line. The report closes the run.
+ * One run of the agent, as the agent's answer, under your message. No header: the model is in the
+ * message box and the order is the thread's. While the run goes, one status line says what the
+ * agent is doing (planning, the step under way, replanning); when the plan arrives it is revealed
+ * above that line: a sentence on the plan and the steps in a plain list, with any diagnosis and
+ * correction under the step they belong to. When the run ends the report closes it, and a
+ * successful run's steps fold away behind the report's "N steps" toggle. A run that failed or was
+ * stopped keeps them open, since that is where its diagnosis is.
  */
 export function RunCard({ runId, number }: { runId: string; number: number }) {
-  const model = useRun(runId, (run) => run.model)
   const fault = useRun(runId, (run) => run.fault)
   const order = useRun(runId, (run) => run.taskOrder)
-  const planVersion = useRun(runId, (run) => run.plan?.version)
   const rationale = useRun(runId, (run) => run.planRationale)
-  const modelLabel = formatModel(model)
+  const outcome = useRun(runId, (run) => run.finished?.outcome)
   const hasPlan = !!order && order.length > 0
+  // null: follow the outcome (open while it runs, folded once it succeeds); a click decides after.
+  const [stepsChoice, setStepsChoice] = useState<boolean | null>(null)
+  const stepsOpen = stepsChoice ?? outcome !== 'success'
 
   return (
     <section id={`run-${runId}`} aria-label={`Run ${number}`}>
-      <header className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-        {/* Just the run and, once revised, the plan version. The model is at the right. */}
-        <span>
-          Run {number}
-          {planVersion && planVersion > 1 && <> · plan v{planVersion}</>}
-        </span>
-        {modelLabel && <span className="ml-auto hidden @lg:inline">{modelLabel}</span>}
-      </header>
-
       {fault && (
-        <p className="mt-2 flex items-center gap-2 text-text-secondary">
+        <p className="mb-3 flex items-center gap-2 text-text-secondary">
           <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
           Fault injected: {fault.label}
         </p>
       )}
 
-      <Reveal show={hasPlan}>
+      <Reveal show={hasPlan && stepsOpen}>
         {/* Missions saved earlier carry the plan's DSL as its rationale; the steps already say it. */}
-        {rationale && !rationale.startsWith('Flight plan: ') && <p className="mt-3 leading-6">{rationale}</p>}
+        {rationale && !rationale.startsWith('Flight plan: ') && <p className="mb-3 leading-6">{rationale}</p>}
         {hasPlan && (
-          <ol className="mt-3 space-y-0.5 rounded-dialog border-[0.5px] border-border px-4 py-3">
+          <ol className="space-y-0.5 rounded-dialog border-[0.5px] border-border px-4 py-3">
             {order.map((taskId) => (
               <TaskRow key={taskId} runId={runId} taskId={taskId} />
             ))}
@@ -67,7 +60,10 @@ export function RunCard({ runId, number }: { runId: string; number: number }) {
       </Reveal>
 
       <RunStatus runId={runId} />
-      <RunReport runId={runId} />
+      <RunReport
+        runId={runId}
+        steps={hasPlan ? { count: order.length, open: stepsOpen, toggle: () => setStepsChoice(!stepsOpen) } : undefined}
+      />
     </section>
   )
 }

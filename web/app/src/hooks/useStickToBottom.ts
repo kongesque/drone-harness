@@ -20,24 +20,34 @@ export function useStickToBottom() {
     const content = contentRef.current
     if (!scroller || !content) return
 
+    const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX
     const onScroll = () => {
-      const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX
+      const near = nearBottom()
       stuck.current = near
       setAtBottom(near)
     }
+    // Using a control in the thread (opening a run's steps, say) means reading, not following:
+    // the content that grows is the thing you opened, so it must not be scrolled away from you.
+    const onClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('button')) stuck.current = false
+    }
     // The first call comes with the first layout, before anything is painted: an opened mission
     // starts at its latest message rather than visibly scrolling down to it. Growth after that
-    // (a run going on) glides.
+    // (a run going on) glides. When not following, growth can still move the bottom away, so the
+    // jump button follows the geometry, not just scrolling.
     let first = true
     const observer = new ResizeObserver(() => {
       if (stuck.current) scroller.scrollTo({ top: scroller.scrollHeight, behavior: first ? 'instant' : behavior() })
+      else setAtBottom(nearBottom())
       first = false
     })
 
     scroller.addEventListener('scroll', onScroll, { passive: true })
+    scroller.addEventListener('click', onClick, { capture: true })
     observer.observe(content)
     return () => {
       scroller.removeEventListener('scroll', onScroll)
+      scroller.removeEventListener('click', onClick, { capture: true })
       observer.disconnect()
     }
   }, [])

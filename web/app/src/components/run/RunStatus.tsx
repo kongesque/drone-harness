@@ -171,7 +171,7 @@ export function RunStatus({ runId }: { runId: string }) {
 
   return (
     // Under the list it lines up with the step icons; before there is a list it sits at the left edge.
-    <div className={cn('mt-3 transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'px-4' : 'px-0')}>
+    <div className={cn('transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'mt-3 px-4' : 'px-0')}>
       <div className="flex items-center gap-3">
         <ActivityDots />
         {/* Nothing to open until a step has finished, so there is no chevron to promise one. */}

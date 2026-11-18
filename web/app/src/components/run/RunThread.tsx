@@ -54,13 +54,15 @@ export function RunThread() {
         </div>
 
         {!atBottom && (
+          // Just the arrow, in a 40 px circle: what it does is plain from where it sits.
           <button
             type="button"
             onClick={scrollToBottom}
-            className="absolute bottom-4 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border-[0.5px] border-border-strong bg-card px-3 text-xs text-text-secondary shadow-lg transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:animate-in motion-safe:fade-in"
+            aria-label="Jump to latest"
+            title="Jump to latest"
+            className="absolute bottom-4 left-1/2 grid size-10 -translate-x-1/2 place-items-center rounded-full border-[0.5px] border-border-strong bg-background text-foreground shadow-lg transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:animate-in motion-safe:fade-in"
           >
-            <ArrowDown className="size-3.5" aria-hidden />
-            Jump to latest
+            <ArrowDown className="size-5" aria-hidden />
           </button>
         )}
       </div>
