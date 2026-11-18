@@ -57,12 +57,15 @@ export function droneStatus(mission: MissionState): DroneStatus {
 /**
  * The runs a mission view shows. `since` skips runs from before the last New mission. When runs
  * carry a saved chat id, only the latest chat's runs are shown: the server opens a new chat for
- * each mission, so earlier chats of the same server session stay out of the thread.
+ * each mission, so earlier chats of the same server session stay out of the thread. A resumed
+ * chat shows only the runs from its last `chat.resumed` on: the server re-sent its whole mission
+ * there, so any copies of its runs from before would show twice.
  */
 export function visibleRunIds(mission: MissionState, since = 0): string[] {
-  const ids = since === 0 ? mission.runOrder : mission.runOrder.slice(since)
   const latest = mission.runOrder.at(-1)
   const chatId = latest ? mission.runs[latest]?.chatId : undefined
+  const from = Math.max(since, chatId === undefined ? 0 : (mission.resumedAt[chatId] ?? 0))
+  const ids = from === 0 ? mission.runOrder : mission.runOrder.slice(from)
   return chatId === undefined ? ids : ids.filter((id) => mission.runs[id]?.chatId === chatId)
 }
 

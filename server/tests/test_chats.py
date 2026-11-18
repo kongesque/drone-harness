@@ -197,3 +197,57 @@ def test_naming_failure_keeps_the_request_as_the_name(sim_drone, store):
     finally:
         session.close()
         bridge.close()
+
+
+def run_ids(events):
+    return [e["runId"] for e in events if e["type"] == "run.started"]
+
+
+def test_resuming_a_chat_continues_it(bridge, store):
+    fly(bridge, "/dsl tk(1);ld;", 1)
+    fly(bridge, "/dsl tk(1);ld;", 2)
+    first = bridge.chat_id
+    history = list(bridge.session.history)
+    assert bridge.handle({"type": "chat.new"}) == (True, None)
+    fly(bridge, "/dsl tk(1);ld;", 3)
+    other = bridge.chat_id
+    assert other != first and bridge.session.history != history
+    saved_before = store.get(first)["events"]
+    live_before = bridge.last_seq
+
+    assert bridge.handle({"type": "chat.resume", "chatId": first}) == (True, None)
+    assert bridge.chat_id == first and bridge.session.history == history
+    resent = bridge.events_after(live_before)
+    assert resent[0] == {**resent[0], "type": "chat.resumed", "chatId": first}
+    # The saved runs come back with fresh ids, unused anywhere in this live log so far.
+    earlier = set(run_ids(bridge.events_after(0)[: -len(resent)]))
+    assert len(run_ids(resent)) == 2 and not earlier & set(run_ids(resent))
+    assert all(e.get("chatId") == first for e in resent if e["type"] == "run.started")
+    assert all(e["t"] <= resent[-1]["t"] for e in resent)  # backdated, not in the future
+    assert store.get(first)["events"] == saved_before  # nothing saved twice
+    assert bridge.handle({"type": "chat.resume", "chatId": first}) == (True, None)  # already current
+
+    # A follow-up flies in the resumed mission and is saved after its earlier runs.
+    fly(bridge, "/dsl tk(1);ld;", 6)  # 3 flown + 2 re-sent + this one
+    saved = store.get(first)["events"]
+    ids = run_ids(saved)
+    assert len(ids) == 3 and len(set(ids)) == 3
+    seqs = [e["seq"] for e in saved]
+    assert seqs == list(range(1, len(saved) + 1))
+    times = [e["t"] for e in saved]
+    assert times == sorted(times)
+    assert store.list()[0]["id"] == first and store.list()[0]["runs"] == 3
+
+
+def test_resume_is_refused_while_flying_or_for_an_unknown_chat(bridge):
+    fly(bridge, "/dsl tk(1);ld;", 1)
+    first = bridge.chat_id
+    assert bridge.handle({"type": "chat.new"}) == (True, None)
+    assert bridge.handle({"type": "chat.resume", "chatId": "nope"}) == (False, "That mission no longer exists.")
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);hv(30);ld;", "strategy": "rule_based"}) == (True, None)
+    deadline = time.monotonic() + 5
+    while not bridge.session.busy:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    accepted, reason = bridge.handle({"type": "chat.resume", "chatId": first})
+    assert not accepted and "Finish" in reason and bridge.chat_id != first

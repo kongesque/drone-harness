@@ -101,4 +101,17 @@ describe('visibleRunIds', () => {
     expect(visibleRunIds(mission({ r1: 'a', r2: 'b', r3: 'b' }))).toEqual(['r2', 'r3'])
     expect(visibleRunIds(mission({ r1: 'a', r2: 'a' }), 2)).toEqual([])
   })
+
+  it('shows a resumed chat from its re-sent runs on, so nothing shows twice', () => {
+    // r1, r2: chat a as first flown; r3: chat b; then a resumed (r4, r5 re-sent) and r6 new.
+    const state = { ...mission({ r1: 'a', r2: 'a', r3: 'b', r4: 'a', r5: 'a', r6: 'a' }), resumedAt: { a: 3 } }
+    expect(visibleRunIds(state)).toEqual(['r4', 'r5', 'r6'])
+    expect(visibleRunIds(state, 5)).toEqual(['r6'])
+  })
+
+  it('records where a chat was resumed', () => {
+    const start = reduceAll(events.slice(0, events.findIndex((event) => event.type === 'run.started') + 1))
+    const after = reduce(start, { type: 'chat.resumed', seq: start.lastSeq + 1, t: start.now, chatId: 'a' })
+    expect(after.resumedAt).toEqual({ a: start.runOrder.length })
+  })
 })

@@ -191,7 +191,10 @@ class ContractBridge:
         self._cond = threading.Condition()
         self._seq = itertools.count(1)
         self._t0 = time.monotonic()
-        self._runs: dict[int, _Run] = {}
+        self._runs: dict[int, _Run] = {}  # by the session's run number
+        # Contract run ids ("r1", "r2", ...) only ever go up, so they are unique in this live log,
+        # and a resumed mission's new runs can start above the ids it already saved.
+        self._next_run = 1
         self._latest: _Run | None = None
         self._last_flight_state: str | None = None
         self._stop = threading.Event()
@@ -241,13 +244,21 @@ class ContractBridge:
     def _now(self) -> int:
         return int((time.monotonic() - self._t0) * 1000)
 
-    def _emit(self, type_: str, **data) -> dict:
+    def _new_run_id(self) -> str:
         with self._cond:
-            event = {"type": type_, "seq": next(self._seq), "t": self._now(), **data}
+            number, self._next_run = self._next_run, self._next_run + 1
+        return f"r{number}"
+
+    def _emit(self, type_: str, *, at_: int | None = None, record_: bool = True, **data) -> dict:
+        """Append an event. `at_` backdates it (re-sent history); `record_=False` keeps it out of
+        the saved chat (it is already there)."""
+        with self._cond:
+            event = {"type": type_, "seq": next(self._seq), "t": self._now() if at_ is None else at_, **data}
             self._log.append(event)
             if type_ in _SAMPLE_TYPES:
                 self._trim_samples()
-            self._record(event)
+            if record_:
+                self._record(event)
             self._cond.notify_all()
             return event
 
@@ -361,11 +372,12 @@ class ContractBridge:
             return
         if kind == "system.notice":
             level = {"warning": "warn"}.get(e.get("level"), e.get("level", "info"))
-            data = {"runId": f"r{e['runId']}"} if "runId" in e else {}
+            run = self._runs.get(e.get("runId"))
+            data = {"runId": run.id} if run is not None else {}
             self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
             return
         if kind == "run.started":
-            run = _Run(f"r{e['runId']}", e.get("source", "operator"), self._now())
+            run = _Run(self._new_run_id(), e.get("source", "operator"), self._now())
             self._runs[e["runId"]] = run
             self._latest = run
             planner = self.session.planner
@@ -651,6 +663,20 @@ class ContractBridge:
                 self._save_history()
                 self._chat = None
                 s.history.clear()  # the planner starts the new mission without the old conversation
+            elif kind == "chat.resume":
+                chat_id = message.get("chatId")
+                if self.store is None:
+                    return False, "Missions are not being saved on this server."
+                if not isinstance(chat_id, str):
+                    return False, "Name the mission."
+                if self._chat is not None and self._chat.id == chat_id:
+                    return True, None  # already the current mission
+                if s.busy:
+                    return False, "Finish or stop the current run first."
+                saved = self.store.get(chat_id)
+                if saved is None:
+                    return False, "That mission no longer exists."
+                self._resume_chat(saved)
             elif kind in ("chat.rename", "chat.delete"):
                 chat_id = message.get("chatId")
                 if self.store is None:
@@ -679,6 +705,38 @@ class ContractBridge:
         return True, None
 
     def _run_of(self, run_id):
-        if not isinstance(run_id, str) or not run_id.startswith("r") or not run_id[1:].isdigit():
-            return None
-        return self.session.run if self.session.run and self.session.run.id == int(run_id[1:]) else None
+        """The session's current run, if `run_id` (a contract id) names it."""
+        current = self.session.run
+        run = self._runs.get(current.id) if current else None
+        return current if run is not None and run.id == run_id else None
+
+    # ---- resuming a saved chat -----------------------------------------------
+    def _resume_chat(self, saved: dict):
+        """Make a saved chat the current one again: its planner conversation comes back, and its
+        runs are re-sent on the live stream (after a `chat.resumed` marker) so the UI shows the
+        whole mission, then new runs follow. Re-sent events are backdated, keep their spacing, get
+        fresh run ids, and are not saved again. New runs get ids above every id the chat saved."""
+        self._save_history()  # the chat being left
+        self.session.history[:] = list(saved.get("history") or [])
+        events = saved["events"]
+        last_seq = events[-1]["seq"] if events else 0
+        last_t = events[-1]["t"] if events else 0
+        saved_numbers = [int(rid[1:]) for rid in (e.get("runId") for e in events)
+                         if isinstance(rid, str) and rid.startswith("r") and rid[1:].isdigit()]
+        with self._cond:
+            self._next_run = max(self._next_run, max(saved_numbers, default=0) + 1)
+        now = self._now()
+        self._chat = None  # nothing below belongs to the chat being left
+        self._emit("chat.resumed", chatId=saved["id"])
+        fresh: dict[str, str] = {}
+        for e in events:
+            rid = e.get("runId")
+            if not isinstance(rid, str):
+                continue  # session-scope events (session.started, notices) are not runs
+            if rid not in fresh:
+                fresh[rid] = self._new_run_id()
+            data = {k: v for k, v in e.items() if k not in ("type", "seq", "t")}
+            data["runId"] = fresh[rid]
+            self._emit(e["type"], at_=max(0, now - (last_t - e["t"])), record_=False, **data)
+        # New events continue the saved log: seq after its last, time after its last.
+        self._chat = _Chat(saved["id"], now - last_t - 1, set(), last_seq)

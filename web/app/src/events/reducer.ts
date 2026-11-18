@@ -214,6 +214,8 @@ export interface MissionState {
   notices: { t: number; level: 'info' | 'warn' | 'error'; text: string; code?: string; runId?: RunId }[]
   runOrder: RunId[]
   runs: Record<RunId, RunState>
+  /** Chat id → the index in runOrder where its runs were last re-sent (`chat.resumed`). */
+  resumedAt: Record<string, number>
 }
 
 export function createInitialState(): MissionState {
@@ -227,6 +229,7 @@ export function createInitialState(): MissionState {
     notices: [],
     runOrder: [],
     runs: {},
+    resumedAt: {},
   }
 }
 
@@ -419,6 +422,10 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
     // For the mission list (see the live store), not the mission itself.
     case 'chat.titled':
       return advanced
+
+    // The runs re-sent after this marker replace the chat's earlier copies (see visibleRunIds).
+    case 'chat.resumed':
+      return { ...advanced, resumedAt: { ...advanced.resumedAt, [event.chatId]: advanced.runOrder.length } }
 
     case 'safety.state':
       return {

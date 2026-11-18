@@ -222,6 +222,16 @@ export interface ChatTitledEvent extends Base {
   title: string
 }
 
+/**
+ * A saved mission was made the current one again. The server then re-sends its runs (fresh run
+ * ids, same chat id), so the runs of that chat before this marker are superseded by the copies
+ * after it. A live notice; not part of saved logs.
+ */
+export interface ChatResumedEvent extends Base {
+  type: 'chat.resumed'
+  chatId: string
+}
+
 // ---- Run scope
 
 export interface RunStartedEvent extends Base {
@@ -430,6 +440,7 @@ export type UiEvent =
   | SafetyStateEvent
   | SystemNoticeEvent
   | ChatTitledEvent
+  | ChatResumedEvent
   | RunStartedEvent
   | LlmCallStartedEvent
   | LlmCallFinishedEvent
@@ -476,5 +487,7 @@ export type ClientMessage =
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */
   | { type: 'chat.new' }
+  /** Make a saved mission the current one again, so the next instruction continues it. */
+  | { type: 'chat.resume'; chatId: string }
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }

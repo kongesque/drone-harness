@@ -21,7 +21,7 @@ import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
 import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
-import { useHasMission, useLiveStore } from '@/store/live'
+import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { startSafetyWatcher } from '@/store/safety'
 import { startThemeSync } from '@/store/theme'
@@ -48,8 +48,10 @@ function MissionView({ loading }: { loading: boolean }) {
     const id = state.mission.runOrder.at(-1)
     return id ? state.mission.runs[id]?.phase : undefined
   })
-  // Not following the live stream means an earlier mission, shown as it was saved.
-  const ended = !useLiveStore((state) => state.active)
+  // Not following the live stream means an earlier mission, shown as it was saved; an
+  // instruction there continues it.
+  const live = useLiveStore((state) => state.active)
+  const chatId = useShownChatId()
   if (loading) return <ChatLoading />
   return (
     <>
@@ -57,9 +59,9 @@ function MissionView({ loading }: { loading: boolean }) {
       <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
         <Composer
           mode="steer"
-          ended={ended}
-          placeholder={ended ? 'This mission has finished. Type / for drone commands' : composerPlaceholder(phase)}
-          focusWhen={!ended && phase === 'finished'}
+          continueChat={live ? undefined : chatId}
+          placeholder={composerPlaceholder(phase)}
+          focusWhen={phase === 'finished'}
         />
       </div>
     </>

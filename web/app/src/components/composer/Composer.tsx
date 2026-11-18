@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
+import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
@@ -44,7 +45,7 @@ export function Composer({
   placeholder,
   autoFocus,
   focusWhen,
-  ended,
+  continueChat,
 }: {
   mode: 'start' | 'steer'
   placeholder: string
@@ -52,11 +53,10 @@ export function Composer({
   /** Moves the cursor into the box when this turns true (a run finishing), unless you are busy elsewhere. */
   focusWhen?: boolean
   /**
-   * An earlier mission, shown as it was saved: the server only continues its current one, so an
-   * instruction is declined here (with the reason) instead of being sent. Drone commands still
-   * go to the server, since they act on the drone, not the mission.
+   * An earlier saved mission (its id), shown as it was saved. An instruction continues it: the
+   * server makes it current again, then flies the instruction as its next run (continueMission).
    */
-  ended?: boolean
+  continueChat?: string
 }) {
   const [text, setText] = useState('')
   const [reason, setReason] = useState<string | null>(null)
@@ -141,20 +141,21 @@ export function Composer({
       return
     }
 
-    if (ended) {
-      setReason("This mission has finished, so it can't take new instructions. Start a new mission to keep flying.")
-      return
-    }
-
     setSending(true)
-    const result = await sendCommand(
-      mode === 'start'
-        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode }
-        : { type: 'user.message', text: value },
-    )
+    let declined: string | null
+    if (continueChat) {
+      declined = await continueMission(continueChat, value)
+    } else {
+      const result = await sendCommand(
+        mode === 'start'
+          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode }
+          : { type: 'user.message', text: value },
+      )
+      declined = result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
+    }
     setSending(false)
-    if (result && !result.accepted) {
-      setReason(result.reason ?? 'The request was not sent.')
+    if (declined) {
+      setReason(declined)
       return
     }
     setText('')

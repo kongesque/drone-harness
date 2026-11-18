@@ -20,6 +20,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor) |
 | Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
+| Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
 | Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
@@ -61,6 +62,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `preflight.confirm` | Human confirmation of "area clear" |
 | `stream.resume` | Ask for events after a given `seq` |
 | `chat.new` | Start a new mission: later runs go into a new saved chat, and the planner forgets the old conversation |
+| `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 
 ## Derived in the UI (not sent)
