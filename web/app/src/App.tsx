@@ -42,18 +42,25 @@ function RealModeEdge() {
   return real ? <div className="absolute inset-x-0 top-0 z-30 h-0.5 bg-warn" aria-hidden /> : null
 }
 
-/** The open mission: replay bar, the run thread, and a box to steer it. All share one column. */
+/** The open mission: the run thread and a box to steer it. Both share one column. */
 function MissionView({ loading }: { loading: boolean }) {
   const phase = useMissionStore((state) => {
     const id = state.mission.runOrder.at(-1)
     return id ? state.mission.runs[id]?.phase : undefined
   })
+  // Not following the live stream means an earlier mission, shown as it was saved.
+  const ended = !useLiveStore((state) => state.active)
   if (loading) return <ChatLoading />
   return (
     <>
       <RunThread />
       <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
-        <Composer mode="steer" placeholder={composerPlaceholder(phase)} focusWhen={phase === 'finished'} />
+        <Composer
+          mode="steer"
+          ended={ended}
+          placeholder={ended ? 'This mission has finished. Type / for drone commands' : composerPlaceholder(phase)}
+          focusWhen={!ended && phase === 'finished'}
+        />
       </div>
     </>
   )
@@ -61,11 +68,10 @@ function MissionView({ loading }: { loading: boolean }) {
 
 function App() {
   const hasMission = useHasMission()
-  const live = useLiveStore((state) => state.active)
   const detected = useLiveStore((state) => state.available !== null)
   const opening = useChatsStore((state) => state.opening !== null)
 
-  // Go live if a flight server answers; otherwise open the default recording. Until the answer
+  // Go live if a flight server answers; otherwise stay on New mission. Until the answer
   // (a moment on localhost) the page stays empty rather than flashing a replay.
   // Safe under StrictMode: both paths are idempotent.
   useEffect(() => {
@@ -102,8 +108,11 @@ function App() {
   useLayoutShortcuts()
   const rail = useRail()
 
-  // Requests go to the flight server when live. Without one they are declined, with the reason.
-  useEffect(() => (live ? setCommandChannel(createLiveChannel()) : undefined), [live])
+  // Requests go to the flight server whenever one answered, whichever mission is on screen: a
+  // stop request must reach it even while an earlier mission is open. Without a server they are
+  // declined, with the reason.
+  const available = useLiveStore((state) => state.available === true)
+  useEffect(() => (available ? setCommandChannel(createLiveChannel()) : undefined), [available])
   useEffect(() => startSafetyWatcher(), [])
   // The address bar follows the open mission, and Back and Forward move between missions.
   useEffect(() => startRouting(), [])

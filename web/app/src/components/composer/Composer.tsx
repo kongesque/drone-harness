@@ -44,12 +44,19 @@ export function Composer({
   placeholder,
   autoFocus,
   focusWhen,
+  ended,
 }: {
   mode: 'start' | 'steer'
   placeholder: string
   autoFocus?: boolean
   /** Moves the cursor into the box when this turns true (a run finishing), unless you are busy elsewhere. */
   focusWhen?: boolean
+  /**
+   * An earlier mission, shown as it was saved: the server only continues its current one, so an
+   * instruction is declined here (with the reason) instead of being sent. Drone commands still
+   * go to the server, since they act on the drone, not the mission.
+   */
+  ended?: boolean
 }) {
   const [text, setText] = useState('')
   const [reason, setReason] = useState<string | null>(null)
@@ -131,6 +138,11 @@ export function Composer({
       } else {
         execute(parsed.command)
       }
+      return
+    }
+
+    if (ended) {
+      setReason("This mission has finished, so it can't take new instructions. Start a new mission to keep flying.")
       return
     }
 
