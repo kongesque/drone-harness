@@ -48,6 +48,7 @@ def test_opens_with_session_links_and_preflight(bridge):
     assert events[0]["type"] == "session.started" and events[0]["seq"] == 1
     assert events[0]["mode"] == "sim" and events[0]["schemaVersion"] == 1
     assert events[0]["limits"]["maxAltitudeCm"] == 250
+    assert events[0]["llm"] is False and "model" not in events[0]  # no planner, no model to show
     checks = {e["check"]: e["state"] for e in events if e["type"] == "preflight.check"}
     assert checks.pop("area_clear") == "pending" and set(checks.values()) == {"pass"} and len(checks) == 7
     assert bridge.handle({"type": "preflight.confirm", "check": "area_clear"}) == (True, None)
@@ -296,3 +297,14 @@ def test_command_endpoint(app):
         body = json.loads(response.read())
     assert body["session"] == app.bridge.id and body["events"][0]["type"] == "session.started"
     assert body["lastSeq"] == body["events"][-1]["seq"]
+
+
+def test_session_names_the_model_that_plans(sim_drone):
+    session = FlightSession(sim_drone, planner=Planner(FakeLLM(), model="deepseek-flash"))
+    bridge = ContractBridge(session)
+    try:
+        started = bridge.events_after(0)[0]
+        assert started["llm"] is True and started["model"] == {"id": "deepseek-flash"}
+    finally:
+        session.close()
+        bridge.close()

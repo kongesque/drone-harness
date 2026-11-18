@@ -188,7 +188,7 @@ Notes:
 - The right pane is a **state panel** (altitude, yaw, battery, link) with a **flight recorder** chart: altitude and yaw against time, with command markers. Delay shows as a late rise, loss as a flat line, partial execution as a plateau.
 - "Truth" appears in sim only. On the real drone it reads "ground truth: n/a".
 - The camera tab is optional and **off by default**. Video adds traffic to the same 2.4 GHz link and could confound delay results, and the audience can see the physical drone.
-- The New mission box is the same box as in a run: "+" (opens the drone commands), the instruction, "Model ⌄" (Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5, shared with the box in a run), and send. The model goes out in `run.start`; the strategy is LLM replan until a strategy control comes back. The fault chip is not built.
+- The New mission box is the same box as in a run: "+" (opens the drone commands), the instruction, the planning model as a plain label, and send. The model is set on the flight server (`DRONE_HARNESS_MODEL`, default `deepseek-flash`) and announced in `session.started`, so the box shows the model that will actually plan, and offers no choice the server would ignore. The strategy is LLM replan until a strategy control comes back. The fault chip is not built.
 
 ### 5.4 Compare view (sim only; Open: D11, leaning yes)
 
@@ -361,7 +361,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 "New mission" in the rail opens a start page and clears the open mission. It is one column with nothing extra:
 
 - **Addresses and loading:** the address bar follows the open mission: `/` is this page and `/c/<id>` is a saved mission, so a mission can be reloaded, bookmarked, and moved through with Back and Forward. A new live mission takes its address once its first run opens it. While a mission loads, the chat area shows one centered loading circle (still with reduced motion) and the right panel is hidden. On desktop, an open panel keeps its space so the loader stays centered in the chat column. The title and sidebar selection already show the new mission.
-- The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the model picker, and send. One line under the box says what the chosen side means. A live server declines a run for the mode it is not running, with the reason under the box.
+- The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the planning model's name, and send. One line under the box says what the chosen side means. A live server declines a run for the mode it is not running, with the reason under the box.
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
 - **Quick flights** underneath, only when the flight server is live: three ready prompts for a demo (a square, out and back with a 180° turn, and return home), each sent exactly as if typed, so the LLM plans it and the agent verifies it. Each row shows the prompt word for word.
 - The live session panel and the safety controls are hidden or disabled until a run exists. The live panel opens by itself when a run starts, and closes again on "New mission".

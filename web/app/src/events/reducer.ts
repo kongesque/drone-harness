@@ -200,7 +200,14 @@ export interface MissionState {
   lastSeq: number
   /** `t` of the last applied event. */
   now: number
-  session: { schemaVersion: number; mode: Mode; limits: SafetyLimits; requiresApproval?: boolean; llm?: boolean } | null
+  session: {
+    schemaVersion: number
+    mode: Mode
+    limits: SafetyLimits
+    requiresApproval?: boolean
+    llm?: boolean
+    model?: { id: string }
+  } | null
   links: Partial<Record<LinkId, { state: LinkState; latencyMs?: number }>>
   preflight: Partial<Record<PreflightCheckId, { state: CheckState; detail?: string }>>
   safety: { state: SafetyState; source?: StopSource; reason?: string; since: number }
@@ -388,6 +395,7 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         limits: event.limits,
         requiresApproval: event.requiresApproval,
         llm: event.llm,
+        model: event.model,
       },
     }
   }

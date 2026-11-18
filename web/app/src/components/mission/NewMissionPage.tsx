@@ -71,15 +71,13 @@ function QuickFlights() {
   // Shown from the first frame when a server answered; usable once its stream is connected
   // (a moment later), so the page never grows and jumps when they appear.
   const live = useLiveStore((state) => state.active)
-  const modelId = useLayoutStore((state) => state.modelId)
   const flightMode = useLayoutStore((state) => state.flightMode)
-  // The same request the message box sends for a typed instruction, with its model and mode.
+  // The same request the message box sends for a typed instruction, with its flight mode.
   const fly = async (prompt: string) => {
     const result = await sendCommand({
       type: 'run.start',
       instruction: prompt,
       strategy: 'llm_replan',
-      model: { id: modelId },
       mode: flightMode,
     })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)

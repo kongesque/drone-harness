@@ -323,9 +323,11 @@ class ContractBridge:
         s = self.session
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
+        # The one model that plans every run (set on the server), so the UI can show it.
+        model = {"model": {"id": s.planner.model}} if s.planner is not None else {}
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=limits, requiresApproval=s.require_approval,
-                                         llm=s.planner is not None)
+                                         llm=s.planner is not None, **model)
         telemetry = self.drone.telemetry()
         connected = telemetry.get("connected", False)
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)

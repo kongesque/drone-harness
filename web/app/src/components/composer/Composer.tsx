@@ -21,7 +21,7 @@ import { useMissionStore } from '@/store/mission'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
-import { ModelPicker } from './StartControls'
+import { ModelLabel } from './StartControls'
 
 const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
@@ -57,8 +57,6 @@ export function Composer({
   // Once the text outgrows one line the send button drops below it, like the reference. It stays
   // there until the box is empty, so the wider layout cannot flip it straight back.
   const [stackedState, setStacked] = useState(false)
-  const modelId = useLayoutStore((state) => state.modelId)
-  const setModelId = useLayoutStore((state) => state.setModelId)
   const flightMode = useLayoutStore((state) => state.flightMode)
   const field = useRef<HTMLTextAreaElement>(null)
   // The start box: the text on top, the controls in a row underneath. The in-run box is one line.
@@ -139,7 +137,7 @@ export function Composer({
     setSending(true)
     const result = await sendCommand(
       mode === 'start'
-        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', model: { id: modelId }, mode: flightMode }
+        ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode }
         : { type: 'user.message', text: value },
     )
     setSending(false)
@@ -225,7 +223,7 @@ export function Composer({
 
   const model = (
     <div className={cn(stacked ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1')}>
-      <ModelPicker value={modelId} onChange={setModelId} />
+      <ModelLabel />
     </div>
   )
 

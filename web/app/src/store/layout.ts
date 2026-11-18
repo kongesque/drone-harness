@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { DEFAULT_MODEL_ID, MODELS } from '@/lib/models'
 import { parseRoute } from '@/lib/routes'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
@@ -15,18 +14,16 @@ const STORAGE_KEY = 'uav-ui.layout.v1'
 interface Remembered {
   leftOpen: boolean
   autoOpenLivePanel: boolean
-  modelId: string
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, autoOpenLivePanel: true, modelId: DEFAULT_MODEL_ID }
+  const remembered: Remembered = { leftOpen: true, autoOpenLivePanel: true }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
     if (typeof saved === 'object' && saved !== null) {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
       if ('autoOpenLivePanel' in saved) remembered.autoOpenLivePanel = saved.autoOpenLivePanel !== false
-      if ('modelId' in saved && MODELS.some((model) => model.id === saved.modelId)) remembered.modelId = String(saved.modelId)
     }
   } catch {
     // Storage unavailable or corrupt: use the defaults.
@@ -49,8 +46,6 @@ export interface LayoutStore {
   rightOpen: boolean
   /** Setting: open the live session panel by itself when a run starts. */
   autoOpenLivePanel: boolean
-  /** The model the next run uses. Shared by the box on the New mission page and the one in a run. */
-  modelId: string
   /**
    * Where the next run flies: the simulator or the real drone. Deliberately not remembered, so
    * every visit starts in the simulator and the real drone is always a choice made this time.
@@ -61,7 +56,6 @@ export interface LayoutStore {
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
   railDrawerOpen: boolean
   setAutoOpenLivePanel: (on: boolean) => void
-  setModelId: (id: string) => void
   setFlightMode: (mode: Mode) => void
   setSettingsOpen: (open: boolean) => void
   setSearchOpen: (open: boolean) => void
@@ -90,18 +84,13 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   leftOpen: remembered.leftOpen,
   rightOpen: opensOnAChat(),
   autoOpenLivePanel: remembered.autoOpenLivePanel,
-  modelId: remembered.modelId,
   flightMode: 'sim',
   settingsOpen: false,
   searchOpen: false,
   railDrawerOpen: false,
   setAutoOpenLivePanel: (autoOpenLivePanel) => {
     set({ autoOpenLivePanel })
-    saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel, modelId: get().modelId })
-  },
-  setModelId: (modelId) => {
-    set({ modelId })
-    saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel: get().autoOpenLivePanel, modelId })
+    saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
@@ -110,7 +99,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   toggleLeft: () => {
     const leftOpen = !get().leftOpen
     set({ leftOpen })
-    saveRemembered({ leftOpen, autoOpenLivePanel: get().autoOpenLivePanel, modelId: get().modelId })
+    saveRemembered({ leftOpen, autoOpenLivePanel: get().autoOpenLivePanel })
   },
   toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
   setRightOpen: (rightOpen) => set({ rightOpen }),

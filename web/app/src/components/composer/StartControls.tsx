@@ -1,42 +1,19 @@
-import { ChevronDown } from 'lucide-react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
-import { MODELS, modelLabel } from '@/lib/models'
-import { cn } from '@/lib/utils'
+import { useMissionStore } from '@/store/mission'
 
-/** "Model ⌄": which model plans the run. */
-export function ModelPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+/**
+ * The model that plans the run, as the flight server reports it (`session.started`). It is set on
+ * the server (DRONE_HARNESS_MODEL), so this is a label, not a choice: the box never offers a model
+ * the server would not use. Nothing shows when there is no server or no LLM.
+ */
+export function ModelLabel() {
+  const model = useMissionStore((state) => state.mission.session?.model?.id)
+  if (!model) return null
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Model"
-          className={cn(
-            'flex h-8 items-center gap-1 rounded-full pr-2.5 pl-3 text-text-secondary hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
-            HOVER_TRANSITION,
-            FOCUS_RING,
-          )}
-        >
-          {modelLabel(value)}
-          <ChevronDown className="size-4" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top" className="w-44">
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {MODELS.map((model) => (
-            <DropdownMenuRadioItem key={model.id} value={model.id}>
-              {model.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <span
+      title="The model that plans each run. It is set on the flight server."
+      className="flex h-8 items-center px-3 text-text-secondary select-none"
+    >
+      {model}
+    </span>
   )
 }
