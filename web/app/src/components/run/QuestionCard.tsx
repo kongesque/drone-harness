@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Pencil } from 'lucide-react'
 import { sendCommand } from '@/commands/channel'
 import { selectOpenQuestion } from '@/events'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
+import { COMPOSER_FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
@@ -10,17 +10,18 @@ import { useRun } from '@/store/hooks'
 /** The message box's id: "Something else" moves the cursor there. */
 export const MESSAGE_BOX_ID = 'message-box'
 
-/** The number on an option's left: the key that picks it. */
+/** The number on an option's left: the key that picks it. Round and 32 px, like the message box's plus. */
 function Key({ children }: { children: React.ReactNode }) {
   return (
-    <span className="grid size-8 shrink-0 place-items-center rounded-row bg-muted text-sm text-text-secondary tabular-nums">
+    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-sm text-text-secondary tabular-nums">
       {children}
     </span>
   )
 }
 
+/** A 40 px row (the task rows' height) with the 10 px row corners, as in the menus. */
 const ROW = cn(
-  'flex min-h-12 w-full items-center gap-3 rounded-row px-1 text-left',
+  'flex min-h-10 w-full items-center gap-3 rounded-row px-1 text-left',
   HOVER_TRANSITION,
   FOCUS_RING,
 )
@@ -78,14 +79,19 @@ export function QuestionCard({ runId }: { runId: string }) {
   return (
     <section
       aria-label="Question from the agent"
-      className="mb-2 rounded-composer border-[0.5px] border-border-strong/60 bg-card p-2 shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200"
+      className={cn(
+        COMPOSER_FRAME,
+        // 4 px in, like the slash menu: rows highlight inside it, and the round keys land 8 px in,
+        // right above the message box's plus button.
+        'mb-2 p-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200',
+      )}
     >
-      <h2 className="px-2 pt-2 pb-3 text-sm leading-6 font-normal">{question.text}</h2>
+      <h2 className="px-3 pt-3 pb-2 text-sm leading-6 font-normal">{question.text}</h2>
 
       {question.options.length > 0 && (
         <ul className="divide-y-[0.5px] divide-border">
           {question.options.map((option, index) => (
-            <li key={option} className="py-0.5">
+            <li key={option} className="py-px">
               <button type="button" disabled={sending} onClick={() => answer(option)} className={cn(ROW, 'enabled:hover:bg-accent')}>
                 <Key>{index + 1}</Key>
                 <span className="min-w-0 flex-1 text-sm">{option}</span>
@@ -114,6 +120,8 @@ export function QuestionCard({ runId }: { runId: string }) {
         <Button
           variant="secondary"
           disabled={sending}
+          // A pill with a 4 px margin, so it sits 8 px in and curves with the frame like the send button.
+          className="mr-1 rounded-full! px-4"
           onClick={() => void send({ type: 'question.skip', runId })}
           title="Give up on this request: nothing will fly"
         >
@@ -122,7 +130,7 @@ export function QuestionCard({ runId }: { runId: string }) {
       </div>
 
       {reason && (
-        <p role="status" className="px-2 pt-2 pb-1 text-xs text-text-secondary">
+        <p role="status" className="px-3 pt-2 pb-2 text-xs text-text-secondary">
           {reason}
         </p>
       )}

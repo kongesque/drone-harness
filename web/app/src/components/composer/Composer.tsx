@@ -15,7 +15,7 @@ import {
 } from '@/lib/commands'
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
+import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { continueMission } from '@/store/navigation'
@@ -29,9 +29,6 @@ const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
 /** The start box is taller, with room for two lines before anything is typed. */
 const TALL_EMPTY_PX = 56
-/** 24 px corners: the 32 px round buttons sit 8 px in (16 + 8), so their curves run parallel. */
-const FRAME =
-  'rounded-composer border-[0.5px] border-border-strong/60 bg-card shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)]'
 const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join(', ')
 
 /**

@@ -32,3 +32,11 @@ export const DIALOG_SURFACE = 'rounded-dialog border border-border-strong/50 sha
  * side padding, so with the surface's 4 px the text starts 16 px in (the card inset).
  */
 export const MENU_ITEM = 'relative flex min-h-9 items-center gap-2.5 rounded-row px-3 text-sm select-none'
+
+/**
+ * The message box's frame: 24 px corners on a 0.5 px hairline, with a soft ring. The agent's question
+ * card over it wears the same frame, so the two read as one piece. Inside it the 32 px round
+ * buttons sit 8 px in (16 + 8), so their curves run parallel to the frame's.
+ */
+export const COMPOSER_FRAME =
+  'rounded-composer border-[0.5px] border-border-strong/60 bg-card shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)]'
