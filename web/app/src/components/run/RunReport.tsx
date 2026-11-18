@@ -1,5 +1,3 @@
-import { ChevronDown } from 'lucide-react'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { OUTCOME_LABEL, formatMs } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
@@ -20,14 +18,7 @@ const afterColon = (text: string) => text.charAt(0).toLowerCase() + text.slice(1
  * reported outcome and ground truth disagree, that is the headline (a silent failure). Counts
  * that are zero are left out.
  */
-export function RunReport({
-  runId,
-  steps,
-}: {
-  runId: string
-  /** The run's step list, folded or open, with its toggle on the report's last line. */
-  steps?: { count: number; open: boolean; toggle: () => void }
-}) {
+export function RunReport({ runId }: { runId: string }) {
   const finished = useRun(runId, (run) => run.finished)
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300')
   if (!finished) return null
@@ -48,7 +39,7 @@ export function RunReport({
   ].filter(Boolean)
 
   return (
-    <div className={cn('mt-4 space-y-2', entrance)}>
+    <div className={cn('mt-3 space-y-2', entrance)}>
       {silentFailure ? (
         <p className="leading-6">
           <span className="font-medium text-danger">Silent failure.</span>{' '}
@@ -76,27 +67,7 @@ export function RunReport({
 
       {report && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
 
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>
-        {steps && (
-          <button
-            type="button"
-            aria-expanded={steps.open}
-            onClick={steps.toggle}
-            className={cn(
-              'flex h-7 shrink-0 items-center gap-1 rounded-row px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground',
-              HOVER_TRANSITION,
-              FOCUS_RING,
-            )}
-          >
-            {steps.count === 1 ? '1 step' : `${steps.count} steps`}
-            <ChevronDown
-              className={cn('size-3.5 transition-transform duration-200 ease-soft', steps.open && 'rotate-180')}
-              aria-hidden
-            />
-          </button>
-        )}
-      </div>
+      <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>
     </div>
   )
 }

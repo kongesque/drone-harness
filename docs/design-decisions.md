@@ -305,8 +305,8 @@ One 4 px grid. New UI should use these values so the layout stays balanced and q
 
 **Keeping it quiet:**
 - A verified, unverified, or pending task shows its icon alone: a filled tick when verified, the same tick outlined when it could not be verified (its tooltip says why, and the report says it once). Words appear only for states that need attention (running, blocked, replaced).
-- When a run succeeds its steps fold away behind an "N steps" toggle on the report's last line; a run that failed or was stopped keeps them open, since its diagnosis is there. "Jump to latest" is a 40 px round button with a down arrow and no text. Opening something in the thread stops the view from following new content, so it is not scrolled away from you.
-- The report is one verdict line ("Success · Confirmed by the simulator: within 0.04 m of the planned position, landed."), the agent's summary, and the timings. When the reported outcome and ground truth disagree, "Silent failure" is the headline instead. The plan's DSL is not repeated above the steps.
+- When a run succeeds its steps fold away behind a "Worked for 4m 29s" line above the answer (a chevron shows on hover, right when folded and down when open); a run that failed or was stopped keeps them open, since its diagnosis is there. "Jump to latest" is a 40 px round button with a down arrow and no text. Opening something in the thread stops the view from following new content, so it is not scrolled away from you.
+- The report is one verdict line ("Succeeded · Confirmed by the simulator: within 0.04 m of the planned position, landed."), the agent's summary, and the timings. When the reported outcome and ground truth disagree, "Silent failure" is the headline instead. The plan's DSL is not repeated above the steps.
 - A verified task shows just its reading ("82 cm"). "saw X, wanted Y" appears when something is off.
 - The chevron on a task shows on hover or focus, and always on touch screens.
 - Counts of zero are left out of the report.

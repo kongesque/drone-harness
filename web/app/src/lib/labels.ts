@@ -114,29 +114,31 @@ export const SCENARIO_LABEL: Record<string, string> = {
 }
 
 export const OUTCOME_LABEL: Record<RunOutcome, string> = {
-  success: 'Success',
+  success: 'Succeeded',
   failed: 'Failed',
   aborted: 'Aborted',
   stopped: 'Stopped',
 }
 
-/** "820 ms", "4.2 s", "1 min 5 s". */
+/**
+ * Every duration in the UI shares one compact style: "820 ms", "4.2s", "1m 5s", "2m". Minutes
+ * and seconds drop a trailing "0s", and seconds are rounded before they are split, so 119.6s is
+ * "2m", never "1m 60s".
+ */
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`
   const seconds = ms / 1000
-  if (seconds < 60) return `${seconds.toFixed(1)} s`
-  // Whole seconds first, so 119.6 s is "2 min", never "1 min 60 s".
-  const whole = Math.round(seconds)
-  const minutes = Math.floor(whole / 60)
-  const rest = whole - minutes * 60
-  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  return formatElapsed(Math.round(seconds) * 1000)
 }
 
-/** A running clock for a wait in progress: "54s", "1m 40s". Whole seconds, since it ticks. */
+/** A running clock, and the header's total: "54s", "1m 40s", "2m". Whole seconds, since it ticks. */
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const minutes = Math.floor(total / 60)
-  return minutes > 0 ? `${minutes}m ${total % 60}s` : `${total}s`
+  const seconds = total % 60
+  if (minutes === 0) return `${seconds}s`
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`
 }
 
 /** "82 cm" or "58°". */

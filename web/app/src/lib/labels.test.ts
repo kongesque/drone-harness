@@ -13,11 +13,11 @@ describe('formatMs', () => {
   it.each([
     [0, '0 ms'],
     [820, '820 ms'],
-    [4200, '4.2 s'],
-    [59_949, '59.9 s'],
-    [65_000, '1 min 5 s'],
-    [60_000, '1 min'],
-    [119_600, '2 min'],
+    [4200, '4.2s'],
+    [59_949, '59.9s'],
+    [65_000, '1m 5s'],
+    [60_000, '1m'],
+    [119_600, '2m'],
   ])('formats %d ms as %s', (input, expected) => {
     expect(formatMs(input)).toBe(expected)
   })
@@ -66,6 +66,7 @@ describe('formatElapsed', () => {
     expect(formatElapsed(0)).toBe('0s')
     expect(formatElapsed(54_900)).toBe('54s')
     expect(formatElapsed(100_000)).toBe('1m 40s')
+    expect(formatElapsed(120_000)).toBe('2m')
     expect(formatElapsed(-5)).toBe('0s')
   })
 })
