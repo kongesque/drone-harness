@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { CornerDownLeft, Pencil } from 'lucide-react'
 import { sendCommand } from '@/commands/channel'
 import { selectOpenQuestion } from '@/events'
 import { COMPOSER_FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
-
-/** The message box's id: "Something else" moves the cursor there. */
-export const MESSAGE_BOX_ID = 'message-box'
 
 /** The number on an option's left: the key that picks it. Round and 32 px, like the message box's plus. */
 function Key({ children }: { children: React.ReactNode }) {
@@ -42,6 +39,7 @@ export function QuestionCard({ runId }: { runId: string }) {
   const question = useRun(runId, selectOpenQuestion)
   const [sending, setSending] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
   const questionId = question?.id
   const options = question?.options
 
@@ -49,6 +47,7 @@ export function QuestionCard({ runId }: { runId: string }) {
   useEffect(() => {
     setSending(false)
     setReason(null)
+    setTyped('')
   }, [questionId])
 
   const send = async (request: Parameters<typeof sendCommand>[0]) => {
@@ -111,16 +110,28 @@ export function QuestionCard({ runId }: { runId: string }) {
           question.options.length > 0 && 'border-t-[0.5px] border-border pt-0.5',
         )}
       >
-        <button
-          type="button"
-          onClick={() => document.getElementById(MESSAGE_BOX_ID)?.focus()}
-          className={cn(ROW, 'hover:bg-accent text-muted-foreground')}
-        >
+        {/* Your own answer, typed in place: Enter sends it. */}
+        <label className={cn(ROW, 'cursor-text hover:bg-accent focus-within:bg-accent')}>
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary">
             <Pencil className="size-4" aria-hidden />
           </span>
-          <span className="text-sm">{question.options.length > 0 ? 'Something else' : 'Type your answer below'}</span>
-        </button>
+          <input
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              const text = typed.trim()
+              if (text) answer(text)
+            }}
+            disabled={sending}
+            maxLength={1000}
+            placeholder={question.options.length > 0 ? 'Something else' : 'Type your answer'}
+            aria-label="Your own answer"
+            className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          {typed.trim() !== '' && <CornerDownLeft className="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden />}
+        </label>
         <Button
           variant="secondary"
           disabled={sending}
