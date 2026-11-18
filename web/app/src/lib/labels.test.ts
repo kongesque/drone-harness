@@ -16,6 +16,8 @@ describe('formatMs', () => {
     [4200, '4.2 s'],
     [59_949, '59.9 s'],
     [65_000, '1 min 5 s'],
+    [60_000, '1 min'],
+    [119_600, '2 min'],
   ])('formats %d ms as %s', (input, expected) => {
     expect(formatMs(input)).toBe(expected)
   })

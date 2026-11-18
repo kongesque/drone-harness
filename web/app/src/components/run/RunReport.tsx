@@ -38,9 +38,11 @@ export function RunReport({
   const goalMet = truth === 'success'
   const agrees = truth !== null && goalMet === (outcome === 'success')
   const silentFailure = outcome === 'success' && truth === 'failed'
+  // Where the time went, in words: the model's thinking, then the flight. A part that did not
+  // happen (an explicit /dsl plan needs no LLM; a refused plan never flies) is left out.
   const facts = [
-    `LLM ${formatMs(stats.llmMs)}`,
-    `flight ${formatMs(stats.flightMs)}`,
+    stats.llmMs > 0 && `Planned in ${formatMs(stats.llmMs)}`,
+    stats.flightMs > 0 && `Flew for ${formatMs(stats.flightMs)}`,
     stats.corrections > 0 && plural(stats.corrections, 'correction'),
     stats.safetyRejections > 0 && plural(stats.safetyRejections, 'safety rejection'),
   ].filter(Boolean)

@@ -125,8 +125,11 @@ export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`
   const seconds = ms / 1000
   if (seconds < 60) return `${seconds.toFixed(1)} s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes} min ${Math.round(seconds - minutes * 60)} s`
+  // Whole seconds first, so 119.6 s is "2 min", never "1 min 60 s".
+  const whole = Math.round(seconds)
+  const minutes = Math.floor(whole / 60)
+  const rest = whole - minutes * 60
+  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`
 }
 
 /** A running clock for a wait in progress: "54s", "1m 40s". Whole seconds, since it ticks. */
