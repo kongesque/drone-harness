@@ -19,9 +19,13 @@ function Key({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** A 40 px row (the task rows' height) with the 10 px row corners, as in the menus. */
+/**
+ * A 40 px row (the task rows' height). Corners follow inner = outer − padding: the card has 24 px
+ * corners and 5 px of padding and border, so a row's are about 20 px, which on a 40 px row is a
+ * full pill. The 32 px keys inside it sit 4 px in, so theirs (16 px) follow the same rule.
+ */
 const ROW = cn(
-  'flex min-h-10 w-full items-center gap-3 rounded-row px-1 text-left',
+  'flex min-h-10 w-full items-center gap-3 rounded-full px-1 text-left',
   HOVER_TRANSITION,
   FOCUS_RING,
 )
@@ -112,7 +116,7 @@ export function QuestionCard({ runId }: { runId: string }) {
           onClick={() => document.getElementById(MESSAGE_BOX_ID)?.focus()}
           className={cn(ROW, 'hover:bg-accent text-muted-foreground')}
         >
-          <span className="grid size-8 shrink-0 place-items-center rounded-row bg-muted text-text-secondary">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary">
             <Pencil className="size-4" aria-hidden />
           </span>
           <span className="text-sm">{question.options.length > 0 ? 'Something else' : 'Type your answer below'}</span>
