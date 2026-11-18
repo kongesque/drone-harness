@@ -139,6 +139,7 @@ export function RunStatus({ runId }: { runId: string }) {
   const thinking = useRun(runId, (run) => run.thinking)
   const current = useRun(runId, (run) => (run.currentTaskId ? run.tasks[run.currentTaskId] : undefined))
   const startedAt = useRun(runId, (run) => run.startedAt)
+  const asked = useRun(runId, (run) => run.questions.at(-1)?.askedAt)
   const holding = useRun(runId, (run) => run.telemetry.at(-1)?.flightState === 'hovering')
   const hasPlan = useRun(runId, (run) => run.taskOrder.length > 0) ?? false
   const hasLog = useRun(runId, (run) => run.taskOrder.some((id) => run.tasks[id]?.finishedAt !== undefined)) ?? false
@@ -153,6 +154,9 @@ export function RunStatus({ runId }: { runId: string }) {
   } else if (phase === 'planning') {
     text = 'Planning'
     since = startedAt
+  } else if (phase === 'awaiting_reply') {
+    text = 'Waiting for your answer'
+    since = asked
   } else if (phase === 'awaiting_approval') {
     text = 'Waiting for your approval'
   } else if (phase === 'verifying') {

@@ -21,6 +21,7 @@ const KNOWN_TYPES: Record<UiEventType, true> = {
   'plan.approved': true,
   'message.user': true,
   'message.agent': true,
+  'question.asked': true,
   'task.started': true,
   'safety.verdict': true,
   'command.sent': true,

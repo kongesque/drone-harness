@@ -21,6 +21,7 @@ import { useMissionStore } from '@/store/mission'
 import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
+import { MESSAGE_BOX_ID } from '@/components/run/QuestionCard'
 import { SlashMenu } from './SlashMenu'
 import { ModelLabel } from './StartControls'
 
@@ -207,6 +208,7 @@ export function Composer({
   const textarea = (
     <textarea
       ref={field}
+      id={MESSAGE_BOX_ID}
       rows={1}
       autoFocus={autoFocus}
       value={text}

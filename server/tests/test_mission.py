@@ -13,10 +13,17 @@ from drone_harness.mission import FlightSession
     ("```\ntk(1);sq(1);\n```", "plan", "tk(1);sq(1);"),
     ('l("How far?");', "question", "How far?"),
     ("advice: Which way?", "question", "Which way?"),
+    ('l("How high?|1 m|2 m");', "question", "How high?"),
 ])
 def test_parse_draft(raw, kind, text):
     draft = parse_draft(raw)
     assert (draft.kind, draft.text) == (kind, text)
+
+
+def test_question_carries_suggested_answers():
+    draft = parse_draft('l("How high?| 1 m |2 m||3 m|4 m|5 m");')
+    assert draft.options == ["1 m", "2 m", "3 m", "4 m"]  # at most four, blanks dropped
+    assert parse_draft('l("How high?");').options == []
 
 
 def test_prompt_lists_tt_skills_and_limits():

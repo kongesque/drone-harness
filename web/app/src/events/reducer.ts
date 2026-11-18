@@ -43,6 +43,7 @@ export const MAX_NOTICES = 50
 /** Derived from events, never sent. Maps onto the loop strip: Observe, Verify, Diagnose, Correct. */
 export type Phase =
   | 'planning'
+  | 'awaiting_reply'
   | 'awaiting_approval'
   | 'executing'
   | 'verifying'
@@ -153,6 +154,17 @@ export interface RunNote {
   afterTaskId?: TaskId
 }
 
+/** A question the planner asked before it could plan, and the answer once there is one. */
+export interface QuestionState {
+  id: string
+  text: string
+  options: string[]
+  askedAt: number
+  /** Seconds the run waits for an answer before it gives up. */
+  timeoutS?: number
+  answer?: string
+}
+
 export interface FinishedInfo {
   t: number
   outcome: RunOutcome
@@ -189,6 +201,8 @@ export interface RunState {
   corrections: number
   safetyRejections: number
   notes: RunNote[]
+  /** In the order asked. The last one is open while the phase is `awaiting_reply`. */
+  questions: QuestionState[]
   telemetry: TelemetryPoint[]
   truth: TruthPoint[]
   markers: Marker[]
@@ -357,6 +371,7 @@ function createRun(event: RunStartedEvent): RunState {
     corrections: 0,
     safetyRejections: 0,
     notes: [],
+    questions: [],
     telemetry: [],
     truth: [],
     markers: [],
@@ -487,14 +502,34 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
     case 'message.user': {
       const runId = event.runId
       if (!runId) return advanced
-      return patchRun(advanced, runId, (run) => ({
+      return patchRun(advanced, runId, (run) => {
+        const note: RunNote = { t: event.t, from: 'user', text: event.text, afterTaskId: run.currentTaskId ?? undefined }
+        // While a question is open, what the user says is its answer, and the planner goes on.
+        if (run.phase === 'awaiting_reply') {
+          const questions = run.questions.map((question, index) =>
+            index === run.questions.length - 1 ? { ...question, answer: event.text } : question,
+          )
+          return { ...run, questions, phase: 'planning', notes: [...run.notes, note] }
+        }
+        return { ...run, notes: [...run.notes, note] }
+      })
+    }
+
+    case 'question.asked':
+      return patchRun(advanced, event.runId, (run) => ({
         ...run,
-        notes: [
-          ...run.notes,
-          { t: event.t, from: 'user', text: event.text, afterTaskId: run.currentTaskId ?? undefined },
+        phase: 'awaiting_reply',
+        questions: [
+          ...run.questions,
+          {
+            id: event.questionId,
+            text: event.text,
+            options: event.options,
+            askedAt: event.t,
+            timeoutS: event.timeoutS,
+          },
         ],
       }))
-    }
 
     case 'message.agent':
       return patchRun(advanced, event.runId, (run) => ({

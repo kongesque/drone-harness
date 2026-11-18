@@ -1,4 +1,4 @@
-import type { MissionState, Phase, RunState, TaskState } from './reducer.ts'
+import type { MissionState, Phase, QuestionState, RunState, TaskState } from './reducer.ts'
 import type { Metric, PreflightCheckId } from './types.ts'
 
 /** Normalizes an angle into (-180, 180]. */
@@ -100,4 +100,9 @@ export const REQUIRED_PREFLIGHT_CHECKS: readonly PreflightCheckId[] = [
 
 export function isPreflightReady(state: MissionState): boolean {
   return REQUIRED_PREFLIGHT_CHECKS.every((check) => state.preflight[check]?.state === 'pass')
+}
+
+/** The question the run is waiting on, if any: what to ask, and the suggested answers. */
+export function selectOpenQuestion(run: RunState): QuestionState | undefined {
+  return run.phase === 'awaiting_reply' ? run.questions.at(-1) : undefined
 }

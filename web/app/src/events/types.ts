@@ -300,6 +300,21 @@ export interface AgentMessageEvent extends Base {
   text: string
 }
 
+/**
+ * The planner needs an answer before it can plan: the run waits. The answer is a `user.message`
+ * (which arrives back as `message.user`); `question.skip` gives up instead. If nothing comes
+ * within `timeoutS` the run ends without flying.
+ */
+export interface QuestionAskedEvent extends Base {
+  type: 'question.asked'
+  runId: RunId
+  questionId: string
+  text: string
+  /** Short suggested answers, at most four. Empty when the planner had none to offer. */
+  options: string[]
+  timeoutS?: number
+}
+
 export interface TaskStartedEvent extends Base {
   type: 'task.started'
   runId: RunId
@@ -449,6 +464,7 @@ export type UiEvent =
   | PlanApprovedEvent
   | UserMessageEvent
   | AgentMessageEvent
+  | QuestionAskedEvent
   | TaskStartedEvent
   | SafetyVerdictEvent
   | CommandSentEvent
@@ -481,6 +497,8 @@ export type ClientMessage =
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
   | { type: 'user.message'; runId?: RunId; text: string }
+  /** Give up on the open question: the run ends and nothing flies. */
+  | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }
   | { type: 'safety.release' }
   | { type: 'preflight.confirm'; check: 'area_clear' }

@@ -146,13 +146,14 @@ def test_follow_up_message_starts_a_new_run(bridge):
 
 
 def test_question_and_approval_round_trip(sim_drone):
-    llm = FakeLLM('l("How high?");', "tk(1.5);", ok_review())
+    llm = FakeLLM('l("How high?|1 m|1.5 m");', "tk(1.5);", ok_review())
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     bridge = ContractBridge(session)
     try:
         bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan"})
-        wait_for(bridge, lambda es: any(e["type"] == "message.agent" for e in es))
-        time.sleep(0.05)
+        events = wait_for(bridge, lambda es: any(e["type"] == "question.asked" for e in es))
+        asked = next(e for e in events if e["type"] == "question.asked")
+        assert (asked["runId"], asked["text"], asked["options"]) == ("r1", "How high?", ["1 m", "1.5 m"])
         assert bridge.handle({"type": "user.message", "runId": "r1", "text": "1.5 metres"}) == (True, None)
         events = wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
         plan = next(e for e in events if e["type"] == "plan.created")["plan"]
@@ -166,6 +167,25 @@ def test_question_and_approval_round_trip(sim_drone):
         assert next(e for e in events if e["type"] == "plan.approved")["by"] == "user"
         assert next(e for e in events if e["type"] == "message.user")["text"] == "1.5 metres"
         assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_skipping_a_question_ends_the_run_without_flying(sim_drone):
+    llm = FakeLLM('l("How high?");')
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
+    bridge = ContractBridge(session)
+    try:
+        bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan"})
+        wait_for(bridge, lambda es: any(e["type"] == "question.asked" for e in es))
+        assert bridge.handle({"type": "question.skip", "runId": "r1"}) == (True, None)
+        events = wait_for(bridge, finished)
+        done = next(e for e in events if e["type"] == "run.finished")
+        assert done["outcome"] == "stopped" and "skipped" in done["report"]
+        assert not sim_drone.flying
+        accepted, reason = bridge.handle({"type": "question.skip", "runId": "r1"})
+        assert not accepted and "Nothing is waiting" in reason
     finally:
         session.close()
         bridge.close()

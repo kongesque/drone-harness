@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
+import { QuestionThread } from './QuestionThread'
 import { RunReport } from './RunReport'
 import { RunStatus } from './RunStatus'
 import { TaskRow } from './TaskRow'
@@ -46,6 +47,8 @@ export function RunCard({ runId, number }: { runId: string; number: number }) {
           Fault injected: {fault.label}
         </p>
       )}
+
+      <QuestionThread runId={runId} />
 
       <Reveal show={hasPlan && stepsOpen}>
         {/* Missions saved earlier carry the plan's DSL as its rationale; the steps already say it. */}

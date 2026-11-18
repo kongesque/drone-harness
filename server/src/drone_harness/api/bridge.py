@@ -410,6 +410,9 @@ class ContractBridge:
             self._emit("message.agent", runId=rid, text=e.get("summary") or f"Revised the plan to {e['dsl']}")
         elif kind in ("message.agent", "message.user"):
             self._emit(kind, runId=rid, text=e["text"])
+        elif kind == "question.asked":
+            self._emit("question.asked", runId=rid, questionId=f"q{e['questionId']}", text=e["text"],
+                       options=e.get("options", []), timeoutS=e.get("timeoutS"))
         elif kind == "plan.created":
             self._plan_created(run, e)
         elif kind == "plan.approved":
@@ -628,6 +631,11 @@ class ContractBridge:
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
                     return False, "This plan is no longer waiting for approval."
                 s.reply(prompt["id"], approve=True)
+            elif kind == "question.skip":
+                prompt = s.prompt
+                if not prompt or prompt["kind"] != "question" or self._run_of(message.get("runId")) is not s.run:
+                    return False, "Nothing is waiting for an answer."
+                s.reply(prompt["id"], skip=True)
             elif kind == "user.message":
                 text = message.get("text")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:

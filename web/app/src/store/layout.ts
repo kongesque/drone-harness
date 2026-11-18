@@ -113,7 +113,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
  */
 export function startAutoOpenLiveSession(): () => void {
   const initialized = (mission: MissionState) =>
-    Object.values(mission.runs).filter((run) => run.phase !== 'planning' && run.phase !== 'awaiting_approval').length
+    Object.values(mission.runs).filter((run) => run.phase !== 'planning' && run.phase !== 'awaiting_reply' && run.phase !== 'awaiting_approval').length
 
   let previous = initialized(useMissionStore.getState().mission)
   // The app can open on a mission whose run is already under way.

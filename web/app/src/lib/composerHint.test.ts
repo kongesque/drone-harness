@@ -12,6 +12,10 @@ describe('composerPlaceholder', () => {
     }
   })
 
+  it('invites the answer while the agent waits on a question', () => {
+    expect(composerPlaceholder('awaiting_reply')).toBe('Or reply directly…')
+  })
+
   it('asks for the next instruction when the run is done', () => {
     expect(composerPlaceholder('finished')).toMatch(/^Give a follow-up instruction/)
   })

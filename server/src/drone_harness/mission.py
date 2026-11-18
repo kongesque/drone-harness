@@ -142,17 +142,19 @@ class FlightSession:
         label, dsl = PRESETS[name]
         return self._enqueue(label, "preset", dsl)
 
-    def reply(self, prompt_id: int, *, text: str | None = None, approve: bool | None = None):
+    def reply(self, prompt_id: int, *, text: str | None = None, approve: bool | None = None, skip: bool = False):
         with self._lock:
             prompt = self.prompt
             if not prompt or prompt["id"] != prompt_id or prompt.get("answered"):
                 raise Busy("That request is no longer waiting for an answer")
-            if prompt["kind"] == "question" and not (text and text.strip()):
+            if skip and prompt["kind"] != "question":
+                raise ValueError("Only a question can be skipped")
+            if prompt["kind"] == "question" and not skip and not (text and text.strip()):
                 raise ValueError("Enter an answer")
             if prompt["kind"] == "approval" and approve is None:
                 raise ValueError("Approve or reject the plan")
             prompt["answered"] = True
-            self._reply.put({"text": (text or "").strip(), "approve": approve})
+            self._reply.put({"text": (text or "").strip(), "approve": approve, "skip": skip})
 
     def land(self):
         """Cancel the current run and land. Safe to call at any time."""
@@ -294,14 +296,20 @@ class FlightSession:
             for key, value in fields.items():
                 setattr(run, key, value)
 
-    def _ask(self, run: Run, kind: str, text: str, plan: str | None = None) -> dict | None:
+    def _ask(self, run: Run, kind: str, text: str, plan: str | None = None,
+             options: list[str] | None = None) -> dict | None:
         """Show a question or approval request and wait for the operator."""
         with self._lock:
             while not self._reply.empty():
                 self._reply.get_nowait()
             self.prompt = {"id": next(self._prompt_ids), "kind": kind, "text": text, "plan": plan,
-                           "deadline": time.time() + PROMPT_TIMEOUT_S}
+                           "options": options or [], "deadline": time.time() + PROMPT_TIMEOUT_S}
+            prompt_id = self.prompt["id"]
         self._update(run, phase="awaiting_reply" if kind == "question" else "awaiting_approval", summary=text)
+        if kind == "question":
+            # After the prompt is set, so an answer sent the moment the UI shows it is accepted.
+            self.events.emit("question.asked", runId=run.id, questionId=prompt_id, text=text,
+                             options=options or [], timeoutS=PROMPT_TIMEOUT_S, summary=f"Question: {text}")
         try:
             answer = self._reply.get(timeout=PROMPT_TIMEOUT_S)
         except queue.Empty:
@@ -352,8 +360,9 @@ class FlightSession:
                 self._finish(run, "failed", f"Planner request failed: {exc}")
                 return None
             self._llm_event(run, draft.call, call_id)
+            options: list[str] = []
             if draft.kind == "question":
-                question = draft.text
+                question, options = draft.text, draft.options
             else:
                 try:
                     check_plan(compile_plan(draft.text), self._pose(), self.envelope)
@@ -397,10 +406,12 @@ class FlightSession:
                 self._finish(run, "failed", f"Still unclear after {MAX_QUESTIONS} questions: {question}")
                 return None
             questions += 1
-            self.events.emit("message.agent", runId=run.id, text=question, summary=f"Question: {question}")
-            answer = self._ask(run, "question", question)
+            answer = self._ask(run, "question", question, options=options)
             if answer is None:
-                self._finish(run, "cancelled", "No answer was given; nothing was flown.")
+                self._finish(run, "cancelled", f"No answer in {PROMPT_TIMEOUT_S // 60} minutes; nothing was flown.")
+                return None
+            if answer.get("skip"):
+                self._finish(run, "cancelled", "The question was skipped; nothing was flown.")
                 return None
             self.events.emit("message.user", runId=run.id, text=answer["text"], summary=f"Answer: {answer['text']}")
             self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]

@@ -68,7 +68,9 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 ## How a request is flown
 
 1. **Plan.** The planner prompt lists the TT skills and the flight area. The model
-   replies with one DSL line, or a question that appears in the UI.
+   replies with one DSL line, or a question (with a few suggested answers) that the UI
+   shows over the message box. The run waits two minutes for the answer; nothing flies
+   until it has one, and Skip ends the run.
 2. **Check.** The plan is parsed and dry-run from the current state. Plans that
    leave the area (height, distance from takeoff, 0.2–5 m move sizes) are sent
    back to the planner with the reason.
@@ -196,7 +198,7 @@ What the bridge adds:
   where the plan says (within 0.3 m, 0.2 m in height, 10° in heading)?
 
 How requests map: `run.start` submits the instruction (or a preset named by
-`scenarioId`); `user.message` answers the planner's question, or starts a follow-up when
+`scenarioId`); `user.message` answers the planner's question (`question.skip` gives up on it), or starts a follow-up when
 idle; `plan.approve` approves; `safety.stop` holds (cancel the run and hover; new runs
 wait for `safety.release`), lands, or kills the motors.
 

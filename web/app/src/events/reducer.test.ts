@@ -9,7 +9,7 @@ import {
   type MissionState,
   type Phase,
 } from './reducer.ts'
-import { selectRuns, selectTasks } from './selectors.ts'
+import { selectOpenQuestion, selectRuns, selectTasks } from './selectors.ts'
 import type { UiEvent } from './types.ts'
 
 const statuses = (state: MissionState) =>
@@ -354,5 +354,49 @@ describe('chat.titled', () => {
     const before = reduceAll(loadFixture('partial-rotation.llm-replan'))
     const after = reduce(before, { type: 'chat.titled', seq: before.lastSeq + 1, t: before.now, chatId: 'c1', title: 'Square flight' })
     expect(after).toEqual({ ...before, lastSeq: before.lastSeq + 1 })
+  })
+})
+
+describe('questions', () => {
+  const start = (): MissionState => {
+    const base = reduceAll(loadFixture('partial-rotation.llm-replan').slice(0, 1))
+    return reduce(base, {
+      type: 'run.started', seq: 2, t: 1, runId: 'q1', instruction: 'fly up 1000 meter',
+      strategy: 'llm_replan', retryCap: 1,
+    })
+  }
+  const asked = (state: MissionState): MissionState =>
+    reduce(state, {
+      type: 'question.asked', seq: 3, t: 1200, runId: 'q1', questionId: 'q1',
+      text: 'What height?', options: ['1 m', '2 m'], timeoutS: 120,
+    })
+
+  it('waits for the answer, and the next user message is that answer', () => {
+    const waiting = asked(start())
+    expect(waiting.runs['q1'].phase).toBe('awaiting_reply')
+    expect(selectOpenQuestion(waiting.runs['q1'])).toMatchObject({ text: 'What height?', options: ['1 m', '2 m'] })
+
+    const answered = reduce(waiting, { type: 'message.user', seq: 4, t: 5000, runId: 'q1', text: '2 m' })
+    expect(answered.runs['q1'].phase).toBe('planning')
+    expect(answered.runs['q1'].questions[0].answer).toBe('2 m')
+    expect(selectOpenQuestion(answered.runs['q1'])).toBeUndefined()
+  })
+
+  it('keeps an unanswered question when the run ends, with no question open', () => {
+    const ended = reduce(asked(start()), {
+      type: 'run.finished', seq: 4, t: 121_000, runId: 'q1', outcome: 'stopped',
+      report: 'No answer in 2 minutes; nothing was flown.', truth: null,
+      stats: { totalMs: 121_000, llmMs: 1200, flightMs: 0, corrections: 0, safetyRejections: 0 },
+    })
+    expect(ended.runs['q1'].phase).toBe('finished')
+    expect(ended.runs['q1'].questions).toHaveLength(1)
+    expect(ended.runs['q1'].questions[0].answer).toBeUndefined()
+    expect(selectOpenQuestion(ended.runs['q1'])).toBeUndefined()
+  })
+
+  it('does not treat steering during a flight as an answer', () => {
+    const steered = reduce(start(), { type: 'message.user', seq: 3, t: 10, runId: 'q1', text: 'slower' })
+    expect(steered.runs['q1'].questions).toEqual([])
+    expect(steered.runs['q1'].phase).toBe('planning')
   })
 })

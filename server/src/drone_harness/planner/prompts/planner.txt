@@ -8,6 +8,9 @@ Return exactly one line and nothing else:
 - normally, a DSL program, e.g. `tk(1);mf(1);ld;`
 - if a required detail is missing or the request is unsafe, a single log call asking
   the operator, e.g. `l("How far forward should I fly?");`
+  After the question you may add two to four short answers the operator can pick, each
+  after a `|`, worded as the operator would say them: `l("How far forward?|1 m|2 m|5 m");`
+  Offer only answers that are inside the flight envelope.
 Never mix commands and a question. No markdown, no explanation.
 
 # Skills (units: metres, degrees, seconds)
@@ -47,6 +50,6 @@ tk(1);mf(2);mb(2);ld;
 Request: Turn around. | State: flying at 1.0 m
 tcw(180);
 Request: Fly 20 metres forward. | State: flying
-l("That is beyond the 5 m flight area. How far should I go within 5 m?");
+l("That is beyond the 5 m flight area. How far should I go within 5 m?|2 m|3 m|5 m");
 Request: Head north 2 metres. | State: flying
-l("I can't sense compass directions. Which way is north relative to me: forward, back, left, or right?");
+l("I can't sense compass directions. Which way is north relative to me?|Forward|Back|Left|Right");

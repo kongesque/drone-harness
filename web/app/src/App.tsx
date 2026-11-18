@@ -10,6 +10,7 @@ import { NewMissionPage } from '@/components/mission/NewMissionPage'
 import { SearchDialog } from '@/components/search/SearchDialog'
 import { SettingsDialog } from '@/components/settings/SettingsDialog'
 import { ChatLoading } from '@/components/run/ChatLoading'
+import { QuestionCard } from '@/components/run/QuestionCard'
 import { RunThread } from '@/components/run/RunThread'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useEscapeHold } from '@/hooks/useEscapeHold'
@@ -44,10 +45,8 @@ function RealModeEdge() {
 
 /** The open mission: the run thread and a box to steer it. Both share one column. */
 function MissionView({ loading }: { loading: boolean }) {
-  const phase = useMissionStore((state) => {
-    const id = state.mission.runOrder.at(-1)
-    return id ? state.mission.runs[id]?.phase : undefined
-  })
+  const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
+  const phase = useMissionStore((state) => (runId ? state.mission.runs[runId]?.phase : undefined))
   // Not following the live stream means an earlier mission, shown as it was saved; an
   // instruction there continues it.
   const live = useLiveStore((state) => state.active)
@@ -57,6 +56,7 @@ function MissionView({ loading }: { loading: boolean }) {
     <>
       <RunThread />
       <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
+        {runId && <QuestionCard runId={runId} />}
         <Composer
           mode="steer"
           continueChat={live ? undefined : chatId}

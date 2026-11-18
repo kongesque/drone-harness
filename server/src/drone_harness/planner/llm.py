@@ -54,6 +54,7 @@ class Draft:
     kind: str                 # "plan" or "question"
     text: str                 # DSL, or the question for the operator
     call: LLMCall | None = None
+    options: list[str] = field(default_factory=list)  # suggested answers to a question
 
 
 @dataclass
@@ -76,6 +77,17 @@ class Review:
 _QUESTION = re.compile(r"""^l\(\s*(['"])(.*)\1\s*\)\s*;?$""", re.S)
 
 
+MAX_OPTIONS = 4
+OPTION_LENGTH = 60
+
+
+def _question(text: str) -> Draft:
+    """A question, with the suggested answers the planner put after its pipes: `How high?|1 m|2 m`."""
+    question, *rest = (part.strip() for part in text.split("|"))
+    options = [option[:OPTION_LENGTH].rstrip() for option in rest if option]
+    return Draft("question", question, options=options[:MAX_OPTIONS])
+
+
 def parse_draft(raw: str) -> Draft:
     """Normalise a planner reply to one DSL line or one question."""
     text = raw.strip().strip("`").strip()
@@ -83,10 +95,10 @@ def parse_draft(raw: str) -> Draft:
     lines = [line.strip().strip("`") for line in text.splitlines() if line.strip().strip("`")]
     line = lines[0] if lines else ""
     if line.lower().startswith("advice:"):
-        return Draft("question", line.split(":", 1)[1].strip())
+        return _question(line.split(":", 1)[1].strip())
     question = _QUESTION.match(line)
     if question:
-        return Draft("question", question.group(2).strip())
+        return _question(question.group(2).strip())
     return Draft("plan", line)
 
 
