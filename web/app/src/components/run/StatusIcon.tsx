@@ -1,4 +1,4 @@
-import { Check, CircleDashed, Minus, ShieldAlert, TriangleAlert } from 'lucide-react'
+import { Check, CircleCheck, CircleDashed, Minus, ShieldAlert, TriangleAlert } from 'lucide-react'
 import type { TaskStatus } from '@/events'
 import { cn } from '@/lib/utils'
 
@@ -22,8 +22,9 @@ export function DoneTick({ className }: { className?: string }) {
 }
 
 /**
- * One icon per task status: a dashed circle for a step that has not started, a turning ring for
- * one under way, a filled tick when it is done. Each also has a label or a reading next to it
+ * One icon per task status, all on the same 18 px circle: dashed for a step that has not started,
+ * a turning ring for one under way, a filled tick when it is done and verified, an outlined tick
+ * when it is done but could not be verified. Each also has a label or a reading next to it
  * where it matters, so state is never carried by color alone.
  */
 export function StatusIcon({ status, className }: { status: TaskStatus; className?: string }) {
@@ -37,7 +38,8 @@ export function StatusIcon({ status, className }: { status: TaskStatus; classNam
     case 'verified':
       return <DoneTick className={className} />
     case 'unverified':
-      return <Check className={cn(base, 'text-text-secondary')} aria-hidden />
+      // Done, but nothing could confirm it: the verified tick's circle, outlined instead of filled.
+      return <CircleCheck className={cn(base, 'text-muted-foreground')} strokeWidth={1.5} aria-hidden />
     case 'deviated':
       return <TriangleAlert className={cn(base, 'text-warn')} aria-hidden />
     case 'blocked':

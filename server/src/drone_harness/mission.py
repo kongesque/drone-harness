@@ -453,10 +453,12 @@ class FlightSession:
         done = [r.step.rendered for r in report.results if r.ok]
         if report.success:
             unverified = sum(r.status == "unverified" for r in report.results)
-            note = (f" The drone confirmed {unverified} horizontal move{'s' if unverified > 1 else ''}; "
-                    "the TT cannot measure horizontal distance." if unverified else "")
-            summary = ("Done. The drone is hovering and ready for your next command." if self.drone.flying
-                       else "Done. The drone has landed.") + note
+            # The outcome is shown on its own, so the summary says only what it adds.
+            moves = f"{unverified} horizontal move{'s' if unverified > 1 else ''}"
+            note = (f" {moves} could not be verified: the TT cannot measure horizontal distance."
+                    if unverified else "")
+            summary = ("The drone is hovering, ready for your next command." if self.drone.flying
+                       else "The drone has landed.") + note
             self._finish(run, "completed", summary)
         else:
             failed = report.failed

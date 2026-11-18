@@ -439,7 +439,7 @@ class ContractBridge:
         requires = self.session.require_approval and run.source != "preset"
         self._emit("plan.created", runId=run.id, plan={
             "id": run.plan_id, "version": 1, "tasks": tasks, "requiresApproval": requires,
-            "rationale": f"Flight plan: {e['dsl']}", "dsl": e["dsl"]})
+            "dsl": e["dsl"]})  # no rationale: the DSL would only repeat the steps
 
     def _task_started(self, run: _Run, e: dict):
         index = e.get("index")
@@ -537,10 +537,12 @@ class ContractBridge:
             yaw_off = _wrap(yaw - plan_end.yaw)
             if abs(yaw_off) > TRUTH_TOLERANCE["yaw_deg"]:
                 problems.append(f"heading {round(yaw)}° (planned {round(plan_end.yaw)}°)")
+        # One sentence each; the UI says it is the simulator's ground truth.
         if problems:
-            return "failed", "Simulator ground truth: " + "; ".join(problems) + "."
+            detail = "; ".join(problems)
+            return "failed", detail[0].upper() + detail[1:] + "."
         where = "landed" if not plan_end.flying else f"at {end['z']:.2f} m"
-        return "success", f"Simulator ground truth: within {xy_off:.2f} m of the planned position, {where}."
+        return "success", f"Within {xy_off:.2f} m of the planned position, {where}."
 
     # ---- telemetry -----------------------------------------------------------
     def _flight_state(self, t: dict) -> str:

@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
-import { OUTCOME_LABEL, STRATEGY_LABEL } from '@/lib/labels'
+import { OUTCOME_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { useChatsStore, useRenameMission } from '@/store/chats'
@@ -171,9 +171,7 @@ export function MissionTitle() {
                 if (!run) return null
                 return (
                   <DropdownMenuItem key={runId} onSelect={() => scrollToRun(runId)} className="justify-between gap-3">
-                    <span>
-                      Run {index + 1} · {STRATEGY_LABEL[run.strategy]}
-                    </span>
+                    <span>Run {index + 1}</span>
                     <span className="text-xs text-muted-foreground">
                       {run.finished ? OUTCOME_LABEL[run.finished.outcome] : 'in progress'}
                     </span>

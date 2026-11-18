@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { STRATEGY_LABEL, formatModel } from '@/lib/labels'
+import { formatModel } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { RunReport } from './RunReport'
@@ -28,7 +28,6 @@ function Reveal({ show, children }: { show: boolean; children: ReactNode }) {
  * under the step they belong to. A log sits behind the status line. The report closes the run.
  */
 export function RunCard({ runId, number }: { runId: string; number: number }) {
-  const strategy = useRun(runId, (run) => run.strategy)
   const model = useRun(runId, (run) => run.model)
   const fault = useRun(runId, (run) => run.fault)
   const order = useRun(runId, (run) => run.taskOrder)
@@ -40,9 +39,9 @@ export function RunCard({ runId, number }: { runId: string; number: number }) {
   return (
     <section id={`run-${runId}`} aria-label={`Run ${number}`}>
       <header className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+        {/* Just the run and, once revised, the plan version. The model is at the right. */}
         <span>
           Run {number}
-          {strategy && <> · {STRATEGY_LABEL[strategy]}</>}
           {planVersion && planVersion > 1 && <> · plan v{planVersion}</>}
         </span>
         {modelLabel && <span className="ml-auto hidden @lg:inline">{modelLabel}</span>}
@@ -56,7 +55,8 @@ export function RunCard({ runId, number }: { runId: string; number: number }) {
       )}
 
       <Reveal show={hasPlan}>
-        {rationale && <p className="mt-3 leading-6">{rationale}</p>}
+        {/* Missions saved earlier carry the plan's DSL as its rationale; the steps already say it. */}
+        {rationale && !rationale.startsWith('Flight plan: ') && <p className="mt-3 leading-6">{rationale}</p>}
         {hasPlan && (
           <ol className="mt-3 space-y-0.5 rounded-dialog border-[0.5px] border-border px-4 py-3">
             {order.map((taskId) => (

@@ -5,28 +5,18 @@ import { useEntrance } from './entrance'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
-/**
- * "Reports  Success": a muted label and the word. A good result is just the word; a dot appears
- * only when something is wrong, so colour keeps meaning "look here".
- */
-function Verdict({ label, value, tone }: { label: string; value: string; tone: 'ok' | 'warn' | 'danger' }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-1.5 font-medium">
-        {tone !== 'ok' && (
-          <span className={cn('size-1.5 rounded-full', tone === 'danger' ? 'bg-danger' : 'bg-warn')} aria-hidden />
-        )}
-        {value}
-      </span>
-    </span>
-  )
-}
+/** Text from missions saved before the server stopped repeating what the verdict line says. */
+const cleanTruth = (detail: string) => detail.replace(/^Simulator ground truth:\s*/i, '')
+const cleanReport = (report: string) => report.replace(/^Done\.\s+/, '')
+/** A sentence's first letter lowered, to follow a colon. */
+const afterColon = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 /**
- * The end of a run: what the system reports, what ground truth says (simulator only), the agent's
- * own summary, and one line on where the time went. When the first two disagree, that is the
- * headline: a silent failure. Counts that are zero are left out.
+ * The end of a run, in three lines: the outcome, with what the simulator's ground truth says
+ * beside it; the agent's own summary; and where the time went. A good result is just the word; a
+ * dot appears only when something is wrong, so colour keeps meaning "look here". When the
+ * reported outcome and ground truth disagree, that is the headline (a silent failure). Counts
+ * that are zero are left out.
  */
 export function RunReport({ runId }: { runId: string }) {
   const finished = useRun(runId, (run) => run.finished)
@@ -34,6 +24,10 @@ export function RunReport({ runId }: { runId: string }) {
   if (!finished) return null
 
   const { outcome, truth, truthDetail, report, stats } = finished
+  const tone = outcome === 'success' ? 'ok' : outcome === 'failed' ? 'danger' : 'warn'
+  const detail = truthDetail ? afterColon(cleanTruth(truthDetail)) : null
+  const goalMet = truth === 'success'
+  const agrees = truth !== null && goalMet === (outcome === 'success')
   const silentFailure = outcome === 'success' && truth === 'failed'
   const facts = [
     `LLM ${formatMs(stats.llmMs)}`,
@@ -43,29 +37,33 @@ export function RunReport({ runId }: { runId: string }) {
   ].filter(Boolean)
 
   return (
-    <div className={cn('mt-5 space-y-3 border-t-[0.5px] border-border pt-4', entrance)}>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <Verdict
-          label="Reports"
-          value={OUTCOME_LABEL[outcome]}
-          tone={outcome === 'success' ? 'ok' : outcome === 'failed' ? 'danger' : 'warn'}
-        />
-        {truth && (
-          <span className="flex items-center gap-3">
-            <Verdict label="Ground truth" value={truth === 'success' ? 'Success' : 'Failed'} tone={truth === 'success' ? 'ok' : 'danger'} />
-            {truthDetail && <span className="text-xs text-text-secondary">{truthDetail}</span>}
-          </span>
-        )}
-      </div>
-
-      {silentFailure && (
+    <div className={cn('mt-5 space-y-2 border-t-[0.5px] border-border pt-4', entrance)}>
+      {silentFailure ? (
         <p className="leading-6">
           <span className="font-medium text-danger">Silent failure.</span>{' '}
-          <span className="text-text-secondary">Reported success, but the goal was not met.</span>
+          <span className="text-text-secondary">
+            Reported success, but the simulator shows the goal was not met{detail ? `: ${detail}` : '.'}
+          </span>
+        </p>
+      ) : (
+        <p className="leading-6">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            {tone !== 'ok' && (
+              <span className={cn('size-1.5 rounded-full', tone === 'danger' ? 'bg-danger' : 'bg-warn')} aria-hidden />
+            )}
+            {OUTCOME_LABEL[outcome]}
+          </span>
+          {truth !== null && (
+            <span className="text-text-secondary">
+              {' · '}
+              {agrees ? 'Confirmed by the simulator' : 'The simulator shows the goal was met'}
+              {detail ? `: ${detail}` : ''}
+            </span>
+          )}
         </p>
       )}
 
-      <p className="leading-6 text-text-secondary">{report}</p>
+      {report && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
 
       <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>
     </div>

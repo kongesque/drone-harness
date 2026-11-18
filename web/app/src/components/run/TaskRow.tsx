@@ -61,14 +61,23 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   // Done steps fade to grey; the step that needs a look is the one that is bolder.
   const done = task.status === 'verified' || task.status === 'unverified'
   const emphasized = task.status === 'deviated' || task.status === 'blocked'
-  // The icon already says "done", "waiting", "working" or "off target"; spell out only what it cannot.
+  // The icon already says "done", "not verified", "waiting", "working" or "off target"; spell out
+  // only what it cannot. "Not verified" repeated on every horizontal move was noise: the outlined
+  // tick says it, its tooltip says why, and the report says it once.
   const quietStatus =
-    task.status === 'verified' || task.status === 'pending' || task.status === 'running' || task.status === 'deviated'
+    task.status === 'verified' ||
+    task.status === 'unverified' ||
+    task.status === 'pending' ||
+    task.status === 'running' ||
+    task.status === 'deviated'
   const evidence = live ? { text: live.text, warn: false } : evidenceFor(task)
 
   return (
     <li className={cn('space-y-1', entrance)}>
-      <div className="relative flex min-h-7 items-center gap-3 py-0.5">
+      <div
+        className="relative flex min-h-7 items-center gap-3 py-0.5"
+        title={task.status === 'unverified' ? 'Done, not verified: basic telemetry cannot confirm this move.' : undefined}
+      >
         <StatusIcon status={task.status} />
         <span
           className={cn(
