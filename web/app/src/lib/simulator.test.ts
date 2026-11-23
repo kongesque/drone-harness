@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import type { TelemetryPoint, TruthPoint } from '@/events'
 import { simulationAt, simulationTrack, simulationTrail, snapSimulation } from './simulator'
-import { createStandIn, disposeScene } from './simulationScene'
+import { createStandIn, disposeScene, drawSimulationTrail, TRAIL_LIFT_M } from './simulationScene'
 
 const telemetry: TelemetryPoint = { t: 100, altitudeCm: 100, yawDeg: 0, forwardCm: 500, rightCm: 0, batteryPct: 90, flightState: 'moving' }
 const truth: TruthPoint = { t: 101, altitudeCm: 120, yawDeg: 0, xCm: 100, yCm: 200, headingDeg: 90, flying: true }
@@ -84,13 +84,44 @@ describe('flight trail and seeking', () => {
     const samples = Array.from({ length: 5000 }, (_, i) => ({ t: i, flying: true, pose: { x: i / 10, y: 1, z: 0, pitch: 0, yaw: 0, roll: 0 } }))
     const path = simulationTrail(samples, 100)
     expect(path).toHaveLength(100)
-    expect(path[0]).toEqual([0, 1, 0])
-    expect(path.at(-1)).toEqual([499.9, 1, 0])
+    expect(path[0]).toBe(samples[0])
+    expect(path.at(-1)).toBe(samples.at(-1))
   })
 
-  it('keeps the landing point, so the trail reaches the ground', () => {
-    const samples = simulationTrack([], [truth, { ...truth, t: 200, altitudeCm: 0, flying: false }]).samples
-    expect(simulationTrail(samples).at(-1)).toEqual([2, 0, -1])
+  it('draws the trail only as far as the displayed drone through a turn, landing, and rewind', () => {
+    const samples = simulationTrack([], [
+      { ...truth, t: 0, xCm: 0, yCm: 0 },
+      { ...truth, t: 200, xCm: 100, yCm: 0 },
+      { ...truth, t: 400, xCm: 100, yCm: 100 },
+      { ...truth, t: 600, xCm: 100, yCm: 100, altitudeCm: 0, flying: false },
+    ]).samples
+    const trail = simulationTrail(samples, 4)
+    const geometry = new THREE.BufferGeometry()
+    const positions = new THREE.BufferAttribute(new Float32Array(5 * 3), 3)
+    geometry.setAttribute('position', positions)
+    geometry.setDrawRange(0, 0)
+
+    const drawAt = (t: number, vertexCount: number) => {
+      const displayed = simulationAt(samples, t)!
+      drawSimulationTrail(geometry, trail, displayed)
+      expect(geometry.drawRange).toEqual({ start: 0, count: vertexCount })
+      const tip = vertexCount - 1
+      expect(positions.getX(tip)).toBeCloseTo(displayed.pose.x)
+      expect(positions.getY(tip)).toBeCloseTo(displayed.pose.y + TRAIL_LIFT_M)
+      expect(positions.getZ(tip)).toBeCloseTo(displayed.pose.z)
+    }
+
+    drawAt(100, 2)
+    drawAt(300, 3)
+    expect(positions.getX(1)).toBe(0)
+    expect(positions.getZ(1)).toBe(-1)
+    drawAt(500, 4)
+    drawAt(600, 4)
+    expect(positions.getY(3)).toBeCloseTo(TRAIL_LIFT_M)
+    drawAt(100, 2)
+    drawAt(600, 4)
+    expect(positions.getZ(1)).toBe(-1)
+    geometry.dispose()
   })
 
   it('snaps on rewind, long seeks, and missing samples, while normal samples ease', () => {

@@ -1,4 +1,31 @@
 import * as THREE from 'three'
+import type { SimulationSample } from './simulator'
+
+export const TRAIL_LIFT_M = 0.02
+
+/** Draw past samples followed by the displayed pose, using the last vertex as a moving tip. */
+export function drawSimulationTrail(
+  geometry: THREE.BufferGeometry, trail: readonly SimulationSample[], displayed: SimulationSample,
+): void {
+  let low = 0
+  let high = trail.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (trail[middle].t < displayed.t) low = middle + 1
+    else high = middle
+  }
+  const tipIndex = low
+  const positions = geometry.getAttribute('position')
+  // Start at the old tip so it becomes a recorded waypoint once that sample is displayed.
+  for (let i = Math.max(0, geometry.drawRange.count - 1); i < tipIndex; i++) {
+    const { x, y, z } = trail[i].pose
+    positions.setXYZ(i, x, y + TRAIL_LIFT_M, z)
+  }
+  const { x, y, z } = displayed.pose
+  positions.setXYZ(tipIndex, x, y + TRAIL_LIFT_M, z)
+  positions.needsUpdate = true
+  geometry.setDrawRange(0, tipIndex + 1)
+}
 
 /** A small local stand-in stays visible while the detailed asset loads or fails. */
 export function createStandIn(): THREE.Group {

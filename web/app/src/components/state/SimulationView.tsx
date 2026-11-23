@@ -6,7 +6,7 @@ import type { TelemetryPoint } from '@/events'
 import { PAD_POSE, scenePose, trailPoints, type ScenePose } from '@/lib/simPose'
 import { useMissionStore } from '@/store/mission'
 import { simulationAt, simulationTrack, simulationTrail, snapSimulation, type SimulationSample } from '@/lib/simulator'
-import { createStandIn, disposeScene } from '@/lib/simulationScene'
+import { createStandIn, disposeScene, drawSimulationTrail, TRAIL_LIFT_M } from '@/lib/simulationScene'
 import { loadTelloModel } from '@/lib/telloModel'
 import { cn } from '@/lib/utils'
 import { useLiveStore } from '@/store/live'
@@ -227,7 +227,8 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
 
     // ---- trail and tether
     const trailGeometry = new THREE.BufferGeometry()
-    trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAIL * 3), 3))
+    const trailPositions = new THREE.BufferAttribute(new Float32Array(MAX_TRAIL * 3), 3).setUsage(THREE.DynamicDrawUsage)
+    trailGeometry.setAttribute('position', trailPositions)
     trailGeometry.setDrawRange(0, 0)
     const trailMaterial = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.7 })
     const trail = new THREE.Line(trailGeometry, trailMaterial)
@@ -376,6 +377,7 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
     let lastSampleT: number | undefined
     let lastSource: string | undefined
     let displaySamples: readonly SimulationSample[] = []
+    let trailSamples: readonly SimulationSample[] = []
     let displayTime: number | undefined
     let sampleReceivedAt = performance.now()
     let runActive = false
@@ -396,8 +398,6 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
       lastRun = runId
       lastPoints = points
       lastTruth = truth
-      const latest = points.at(-1)
-      let path: [number, number, number][]
       if (simulator) {
         const track = simulationTrack(points, truth ?? [])
         const sample = track.samples.at(-1)
@@ -427,16 +427,17 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
         lastSampleT = sample?.t
         lastSource = track.source
         runActive = !!run && !run.finished
-        path = simulationTrail(track.samples, MAX_TRAIL)
+        trailSamples = simulationTrail(track.samples, MAX_TRAIL - 1) // reserve a vertex for the displayed pose
+        trailGeometry.setDrawRange(0, 0)
       } else {
+        const latest = points.at(-1)
         flying = !!latest && latest.flightState !== 'landed'
         applyPose(latest ? scenePose(latest) : PAD_POSE)
-        path = trailPoints(points).slice(-MAX_TRAIL)
+        const path = trailPoints(points).slice(-MAX_TRAIL)
+        path.forEach(([x, y, z], index) => trailPositions.setXYZ(index, x, y + TRAIL_LIFT_M, z))
+        trailPositions.needsUpdate = true
+        trailGeometry.setDrawRange(0, path.length)
       }
-      const positions = trailGeometry.getAttribute('position') as THREE.BufferAttribute
-      path.forEach(([x, y, z], index) => positions.setXYZ(index, x, y + 0.02, z))
-      positions.needsUpdate = true
-      trailGeometry.setDrawRange(0, path.length)
     }
     sync()
     const unsubscribe = useMissionStore.subscribe(sync)
@@ -480,6 +481,7 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
           flying = displayed.flying
           targetPosition.set(displayed.pose.x, displayed.pose.y + BODY_LIFT_M, displayed.pose.z)
           targetRotation.setFromEuler(euler.set(displayed.pose.pitch, displayed.pose.yaw, displayed.pose.roll, 'YXZ'))
+          drawSimulationTrail(trailGeometry, trailSamples, displayed)
         }
         const stale = useLiveStore.getState().active && (runActive || flying) && performance.now() - sampleReceivedAt > 2000
         wasWaiting = stale

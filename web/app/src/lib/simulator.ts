@@ -46,13 +46,14 @@ export function simulationTrack(telemetry: readonly TelemetryPoint[], truth: rea
 }
 
 /** Keep the whole retained flight, including both ends, with bounded GPU storage. */
-export function simulationTrail(samples: readonly SimulationSample[], max = 2000): [number, number, number][] {
-  const points: [number, number, number][] = []
+export function simulationTrail(samples: readonly SimulationSample[], max: number): SimulationSample[] {
+  const points: SimulationSample[] = []
   for (let i = 0; i < samples.length; i++) {
-    const { x, y, z } = samples[i].pose
-    const last = points.at(-1)
-    if (!last || i === samples.length - 1 || Math.hypot(x - last[0], y - last[1], z - last[2]) >= 0.03) {
-      points.push([x, y, z])
+    const sample = samples[i]
+    const { x, y, z } = sample.pose
+    const last = points.at(-1)?.pose
+    if (!last || i === samples.length - 1 || Math.hypot(x - last.x, y - last.y, z - last.z) >= 0.03) {
+      points.push(sample)
     }
   }
   return decimate(points, max)
