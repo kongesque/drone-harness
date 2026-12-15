@@ -53,7 +53,7 @@ describe('droneStatus', () => {
       source: 'hardware',
     })
     expect(droneStatus(reduce(base, stop('holding')))).toEqual({ tone: 'warn', label: 'Holding position' })
-    expect(droneStatus(reduce(base, stop('killed')))).toEqual({ tone: 'danger', label: 'Motors cut' })
+    expect(droneStatus(reduce(base, stop('killed')))).toEqual({ tone: 'danger', label: 'Emergency stop sent' })
   })
 })
 

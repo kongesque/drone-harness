@@ -76,6 +76,36 @@ def test_emergency_stops_motors(drone):
     assert drone.tello.truth()["z"] == 0
 
 
+def test_unsupported_expansion_does_not_enable_led_commands(monkeypatch):
+    sim = SimTello(time_scale=0.01)
+    driver = TelloDriver(sim, kind="sim")
+    send = sim.send_command_with_return
+
+    def without_expansion(command, timeout=7):
+        if command == "EXT version?":
+            return "unknown command: EXT"
+        return send(command, timeout)
+
+    monkeypatch.setattr(sim, "send_command_with_return", without_expansion)
+    try:
+        driver.connect()
+        assert not driver.expansion
+    finally:
+        driver.close()
+    assert not any(command.startswith("EXT led") for command in sim.log)
+
+
+def test_distinct_state_packets_with_the_same_readings_are_fresh(drone, monkeypatch):
+    drone.kind = "tt"
+    packet = drone.tello.get_current_state()
+    monkeypatch.setattr(drone.tello, "get_current_state", lambda: packet)
+    assert drone.telemetry()["fresh"]
+    drone._last_state_change -= 3
+    assert not drone.telemetry()["fresh"]
+    packet = dict(packet)
+    assert drone.telemetry()["fresh"]
+
+
 def test_read_commands_do_not_reset_the_auto_land_timer():
     sim = SimTello(time_scale=0.01, noise=False)
     sim.connect()

@@ -7,13 +7,13 @@ import { useSafetyStore, type StopAction } from '@/store/safety'
 const PENDING_LABEL: Record<StopAction, string> = {
   hold: 'Hover requested',
   land: 'Land requested',
-  kill: 'Kill requested',
+  kill: 'Emergency stop requested',
 }
 
 /**
  * What the safety layer is doing, in the top bar. It is quiet in normal flight and speaks up only
  * when something has been asked of the drone: a request waiting for an answer, a hold, a landing,
- * cut motors, or no answer at all (then the hardware stop button is the only thing that works).
+ * emergency stop, or a request that timed out.
  * The controls themselves are slash commands in the message box and Esc.
  */
 export function SafetyStatus() {
@@ -21,12 +21,15 @@ export function SafetyStatus() {
   const source = useMissionStore((store) => store.mission.safety.source)
   const pending = useSafetyStore((store) => store.pending)
   const noResponse = useSafetyStore((store) => store.noResponse)
+  const error = useSafetyStore((store) => store.error)
 
   return (
     <div className="flex items-center gap-4" role="group" aria-label="Safety status">
-      {noResponse ? (
+      {error ? (
+        <span role="alert" className="text-warn">{error}</span>
+      ) : noResponse ? (
         <span role="alert" className="text-warn">
-          No response. Use the stop button.
+          No response from the flight server.
         </span>
       ) : (
         pending && (

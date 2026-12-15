@@ -19,6 +19,8 @@ import math
 import threading
 import time
 
+from .camera import TelloCamera
+
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
 MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
@@ -55,13 +57,16 @@ class TelloDriver:
         self._connected = False
         self._last_command = time.monotonic()
         self._last_state: dict = {}
+        self._last_state_packet: dict | None = None
         self._last_state_change = 0.0
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
+        self._emergency = threading.Event()
         self._halted_at = float("-inf")
         self._keepalive: threading.Thread | None = None
         self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
         self.notices: deque[str] = deque(maxlen=20)
+        self.camera = TelloCamera(self._send, tello.get_udp_video_address) if kind == "tt" else None
 
     # ---- construction --------------------------------------------------------
     @classmethod
@@ -76,15 +81,21 @@ class TelloDriver:
 
     def connect(self):
         try:
-            self.tello.connect()
+            self.tello.connect(wait_for_state=self.kind == "sim")
+            if self.kind == "tt":
+                deadline = time.monotonic() + 5
+                while not {"bat", "h", "yaw"} <= self._state().keys():
+                    if time.monotonic() >= deadline:
+                        raise DroneError("SDK mode acknowledged, but no complete state packet arrived on UDP 8890.")
+                    time.sleep(0.05)
+            self._yaw_ref = float(self.tello.get_yaw())
         except Exception as exc:
             raise DroneError(f"Could not reach the drone: {exc}") from exc
         self._command(f"speed {self.speed_cm_s}")
         self._connected = True
-        self._yaw_ref = float(self.tello.get_yaw())
         try:
             reply = self._send("EXT version?", timeout=2)
-            self.expansion = "error" not in reply.lower() and "abort" not in reply.lower()
+            self.expansion = reply.strip().lower().startswith(("esp32v", "version=sim"))
         except Exception:
             self.expansion = False
         self.led(0, 0, 255)
@@ -98,6 +109,8 @@ class TelloDriver:
                 self.land()
         except DroneError as exc:
             self.notices.append(f"Landing on shutdown failed: {exc}")
+        if self.camera is not None:
+            self.camera.close()
         self.led(0, 0, 0)
         try:
             self.tello.end()
@@ -134,6 +147,8 @@ class TelloDriver:
             self._settle_after_halt()
             self._flush()
             self._halt.clear()
+            if self.emergency_requested and command != "land":
+                raise DroneError("Emergency stop is active. Restart the backend to fly again.")
             try:
                 self.tello.send_control_command(command, timeout=timeout)
             except Exception as exc:
@@ -170,6 +185,10 @@ class TelloDriver:
     def flying(self) -> bool:
         return self._flying
 
+    @property
+    def emergency_requested(self) -> bool:
+        return self._emergency.is_set()
+
     def takeoff(self):
         if self._flying:
             raise DroneError("Already flying")
@@ -181,7 +200,10 @@ class TelloDriver:
             self.trail.clear()
         self._yaw_ref = float(self.tello.get_yaw())
         self._command("takeoff", timeout=20)
-        self._flying = True
+        with self._state_lock:
+            if self.emergency_requested:
+                raise DroneError("Takeoff was interrupted by an emergency stop.")
+            self._flying = True
         self.led(0, 255, 0)
 
     def land(self):
@@ -193,12 +215,17 @@ class TelloDriver:
 
     def emergency(self):
         """Stop the motors immediately. The drone falls. Bypasses the command lock."""
+        self._emergency.set()
+        self._halted_at = time.monotonic()
+        self._halt.set()
         try:
             self.tello.send_command_without_return("emergency")
-        finally:
+        except Exception as exc:
+            raise DroneError(f"Could not send emergency stop: {exc}") from exc
+        with self._state_lock:
             self._flying = False
-            with self._state_lock:
-                self._motion = None
+            self._x, self._y = self._interpolated(self._motion)
+            self._motion = None
 
     def move(self, direction: str, meters: float):
         if direction not in DIRECTIONS:
@@ -291,14 +318,19 @@ class TelloDriver:
 
     # ---- state ---------------------------------------------------------------
     def _state(self) -> dict:
-        try:
-            state = dict(self.tello.get_current_state())
-        except Exception:
-            state = {}
-        if state and state != self._last_state:
-            self._last_state = state
-            self._last_state_change = time.monotonic()
-        return state
+        with self._state_lock:
+            try:
+                packet = self.tello.get_current_state()
+                state = dict(packet)
+            except Exception:
+                return {}
+            # DJITelloPy replaces the dict on each packet, even when the values are identical.
+            new_packet = self.kind == "tt" and packet is not self._last_state_packet
+            if state and (new_packet or state != self._last_state):
+                self._last_state_packet = packet
+                self._last_state = state
+                self._last_state_change = time.monotonic()
+            return state
 
     def battery(self) -> int | None:
         value = self._state().get("bat")

@@ -47,15 +47,21 @@ get a larger token budget but take several seconds longer.
 
 ## Flying the real drone
 
-1. Power on the TT, set the expansion module switch to direct connection, and
-   join its Wi-Fi (`RMTT-xxxxxx`).
+1. Power on the TT and join its Wi-Fi (`TELLO-xxxxxx` or `RMTT-xxxxxx`).
+   If the expansion module is attached, set its switch to direct connection.
 2. On macOS, allow your terminal under **Privacy & Security → Local Network**.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
 4. Run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
 
-With the real drone every plan waits for **Approve and fly**. **Land now** interrupts the current move with the SDK `stop` command (the drone
-hovers at once) and then lands; **Emergency stop** cuts the motors at once (the
-drone falls). Ctrl+C in Terminal lands before exiting.
+By default, a real-drone plan waits for **Approve and fly**. Type `/land` to
+interrupt the current move and land. Type `/kill` and hold Enter
+for one second to send the SDK motor-cut command. The aircraft falls if it is
+airborne. Restart the backend before starting another mission after an emergency
+stop. Ctrl+C in Terminal lands before exiting.
+
+Open the right-side live session panel to see the real camera, including
+while the drone is grounded. The backend receives the camera stream on UDP
+`11111`. See the [direct connection plan](../PLAN.md) for a grounded check.
 
 ## Options
 
@@ -183,6 +189,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/stream` | Contract events as Server-Sent Events, id `<session>:<seq>`. Resumes from `Last-Event-ID`; an id from an earlier server session starts over at `session.started` |
 | `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
+| `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 

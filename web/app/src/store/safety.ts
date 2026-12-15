@@ -16,38 +16,52 @@ export type StopAction = 'hold' | 'land' | 'kill'
 export interface SafetyStore {
   pending: StopAction | null
   noResponse: boolean
+  error: string | null
   request: (action: StopAction) => void
   release: () => void
   clear: () => void
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
+let requestId = 0
 
 export const useSafetyStore = create<SafetyStore>()((set, get) => ({
   pending: null,
   noResponse: false,
+  error: null,
   request: (action) => {
+    const id = ++requestId
     clearTimeout(timer)
-    set({ pending: action, noResponse: false })
-    sendCommand({ type: 'safety.stop', action })
+    set({ pending: action, noResponse: false, error: null })
     timer = setTimeout(() => {
-      if (get().pending === action) set({ noResponse: true })
+      if (id === requestId && get().pending === action) set({ noResponse: true })
     }, NO_RESPONSE_MS)
+    void Promise.resolve(sendCommand({ type: 'safety.stop', action })).then((result) => {
+      if (id !== requestId || !result || result.accepted) return
+      clearTimeout(timer)
+      set({ pending: null, noResponse: false, error: result.reason ?? 'Stop request declined.' })
+    })
   },
   release: () => {
-    clearTimeout(timer)
-    set({ pending: null, noResponse: false })
+    get().clear()
     sendCommand({ type: 'safety.release' })
   },
   clear: () => {
+    requestId++
     clearTimeout(timer)
-    set({ pending: null, noResponse: false })
+    set({ pending: null, noResponse: false, error: null })
   },
 }))
 
 /** Clears a pending request as soon as the backend reports any safety state change. */
 export function startSafetyWatcher(): () => void {
   return useMissionStore.subscribe((state, previous) => {
-    if (state.mission.safety !== previous.mission.safety) useSafetyStore.getState().clear()
+    const request = useSafetyStore.getState()
+    if (state.mission.session !== previous.mission.session) {
+      request.clear()
+      return
+    }
+    if (state.mission.safety === previous.mission.safety) return
+    if (request.pending !== 'kill' || state.mission.safety.state === 'killed') request.clear()
   })
 }

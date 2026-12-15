@@ -3,6 +3,7 @@ import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 import { DroneCamera } from './DroneCamera'
 import { FlightRecorder } from './FlightRecorder'
+import { LiveDroneCamera } from './LiveDroneCamera'
 import { Metric, type MetricTone } from './Metric'
 
 /** How close a reading is to a ceiling: warn from 90 %, danger at the limit. */
@@ -86,12 +87,12 @@ function Readings({ runId }: { runId: string }) {
  * sections 24 px apart, each with a small muted label like the rail's "Recent". It follows the most recent run. The safety limit shows up where it
  * matters, as the red line on the altitude chart, not as a separate block.
  */
-export function StatePanel() {
+export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
 
   return (
     <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
-      <DroneCamera />
+      {liveCamera ? <LiveDroneCamera /> : <DroneCamera />}
       {runId ? (
         <>
           <Readings runId={runId} />

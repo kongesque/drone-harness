@@ -19,7 +19,7 @@ describe('safetyAvailability', () => {
   })
 
   it('leaves nothing once the motors are cut', () => {
-    expect(safetyAvailability(true, 'killed')).toEqual({ hold: false, land: false, kill: false, release: false })
+    expect(safetyAvailability(true, 'killed')).toEqual({ hold: false, land: false, kill: true, release: false })
   })
 })
 

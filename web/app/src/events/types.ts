@@ -48,6 +48,7 @@ export type PreflightCheckId =
   | 'area_clear'
 export type CheckState = 'pending' | 'pass' | 'fail'
 
+/** 'killed' records that the backend sent the emergency stop command. */
 export type SafetyState = 'normal' | 'holding' | 'landing' | 'killed'
 export type StopSource = 'ui' | 'hardware' | 'agent' | 'supervisor'
 export type SafetyRule =

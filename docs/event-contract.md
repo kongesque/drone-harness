@@ -18,7 +18,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server) |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
-| Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor) |
+| Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. |
 | Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
@@ -59,13 +59,18 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `plan.approve` | Approve a plan that requires approval |
 | `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
-| `safety.stop` | `hold`, `land`, or `kill`. Must reach the drone without passing through the LLM or agent |
+| `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
 | `preflight.confirm` | Human confirmation of "area clear" |
 | `stream.resume` | Ask for events after a given `seq` |
 | `chat.new` | Start a new mission: later runs go into a new saved chat, and the planner forgets the old conversation |
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
+
+The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
+JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
+simulator, or 503 when temporarily unavailable. Camera frames are transient
+and do not enter mission logs.
 
 ## Derived in the UI (not sent)
 

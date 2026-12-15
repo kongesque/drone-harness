@@ -87,9 +87,10 @@ export function Composer({
     setActiveName(null)
   }
 
-  // Kill cannot be undone, so it runs only after Enter (or a pointer press) is held for a second.
-  const kill = SLASH_COMMANDS.find((command) => command.confirm)!
-  const hold = useHoldToConfirm(KILL_HOLD_MS, () => execute(kill))
+  const kill = SLASH_COMMANDS.find((command) => command.action === 'kill')!
+  const hold = useHoldToConfirm(KILL_HOLD_MS, () => {
+    if (isCommandAvailable(kill, availability)) execute(kill)
+  })
 
   // When a run finishes the next thing you do is write the next instruction, so the cursor is there.
   // It is left alone if you are using another control (scrubbing the replay, say).
@@ -122,7 +123,7 @@ export function Composer({
 
   const submit = async () => {
     const value = text.trim()
-    if (!value || sending) return
+    if (!value) return
 
     const parsed = parseCommandLine(value)
     if (parsed) {
@@ -131,13 +132,14 @@ export function Composer({
       } else if (!isCommandAvailable(parsed.command, availability)) {
         setReason(`/${parsed.command.name} is not available right now.`)
       } else if (parsed.command.confirm) {
-        setReason(`Choose /${parsed.command.name} from the list and hold Enter for a second.`)
+        setReason(`Hold Enter for a second to run /${parsed.name}.`)
       } else {
         execute(parsed.command)
       }
       return
     }
 
+    if (sending) return
     setSending(true)
     let declined: string | null
     if (continueChat) {
@@ -164,6 +166,7 @@ export function Composer({
     if (menuOpen) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
+        hold.cancel()
         const next = stepAvailable(matches, Math.max(activeIndex, 0), event.key === 'ArrowDown' ? 1 : -1)
         if (next >= 0) setActiveName(matches[next].command.name)
         return
@@ -179,7 +182,9 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      void submit()
+      const command = parseCommandLine(text)?.command
+      if (command?.confirm && isCommandAvailable(command, availability)) hold.bind.onKeyDown(event)
+      else void submit()
     }
   }
 
@@ -214,6 +219,7 @@ export function Composer({
       aria-activedescendant={menuOpen && activeIndex >= 0 ? `${menuId}-${matches[activeIndex].command.name}` : undefined}
       aria-label={mode === 'start' ? 'Instruction for the drone' : 'Message to the run'}
       onChange={(event) => {
+        hold.cancel()
         setText(event.target.value)
         setReason(null)
         if (!event.target.value) setStacked(false)

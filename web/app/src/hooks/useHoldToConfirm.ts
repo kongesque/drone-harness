@@ -75,5 +75,5 @@ export function useHoldToConfirm(durationMs: number, onConfirm: () => void) {
     },
   }
 
-  return { progress, bind }
+  return { progress, bind, cancel }
 }

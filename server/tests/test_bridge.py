@@ -55,6 +55,28 @@ def test_opens_with_session_links_and_preflight(bridge):
     assert bridge.events_after(0)[-1]["state"] == "pass"
 
 
+def test_real_drone_link_updates_while_grounded(sim_drone, monkeypatch):
+    sim_drone.kind = "tt"
+    telemetry = {"connected": True, "fresh": True, "battery": 80}
+    monkeypatch.setattr(sim_drone, "telemetry", lambda: dict(telemetry))
+    session = FlightSession(sim_drone)
+    bridge = ContractBridge(session)
+
+    def link_states(events):
+        return [e["state"] for e in events if e["type"] == "link.status" and e["link"] == "pi_drone"]
+
+    try:
+        assert link_states(bridge.events_after(0)) == ["ok"]
+        telemetry["fresh"] = False
+        wait_for(bridge, lambda events: link_states(events) == ["ok", "down"])
+        telemetry["fresh"] = True
+        events = wait_for(bridge, lambda events: link_states(events) == ["ok", "down", "ok"])
+        assert not any(e["type"] == "run.started" for e in events)
+    finally:
+        session.close()
+        bridge.close()
+
+
 def test_dsl_run_maps_to_contract_events(bridge):
     assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);mu(0.5);tcw(90);mf(1);ld;",
                           "strategy": "llm_replan"}) == (True, None)
@@ -214,6 +236,24 @@ def test_hold_stops_the_run_until_released():
         while drone.flying and time.monotonic() < deadline:
             time.sleep(0.05)
         assert not drone.flying
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_preset_waits_for_approval_and_emergency_cancels_it(sim_drone):
+    session = FlightSession(sim_drone, require_approval=True)
+    bridge = ContractBridge(session)
+    try:
+        assert bridge.handle({"type": "run.start", "scenarioId": "hop"}) == (True, None)
+        events = wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
+        plan = next(e["plan"] for e in events if e["type"] == "plan.created")
+        assert plan["requiresApproval"] and not sim_drone.flying
+        assert bridge.handle({"type": "safety.stop", "action": "kill"}) == (True, None)
+        events = wait_for(bridge, finished)
+        assert any(e["type"] == "safety.state" and e["state"] == "killed" for e in events)
+        assert not any(e["type"] == "plan.approved" for e in events)
+        assert "takeoff" not in sim_drone.tello.log
     finally:
         session.close()
         bridge.close()

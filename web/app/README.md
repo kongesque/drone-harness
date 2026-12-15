@@ -26,6 +26,15 @@ Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinn
 
 To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
+## Real drone camera and emergency stop
+
+With a real-drone backend connected, open **Show live session panel** to see
+the onboard camera. You can open the panel before starting a mission. Closing
+the panel pauses the feed.
+
+Type `/kill` in the composer and hold Enter for one second to send the
+motor-cut command. Use `/land` for a controlled landing.
+
 ## Simulator 3D view
 
 SIM uses actual world position and attitude when available; older recordings

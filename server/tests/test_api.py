@@ -3,10 +3,12 @@ import threading
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest.mock import Mock
 
 import pytest
 
 from drone_harness.api.server import WebApp
+from drone_harness.drone.camera import CameraUnavailable
 from drone_harness.mission import FlightSession
 
 
@@ -81,3 +83,62 @@ def test_dsl_mission_flies_and_events_stream(app):
 def test_natural_language_without_key_is_refused(app):
     status, body = call(app, "/api/ui/command", {"type": "run.start", "instruction": "fly a square"})
     assert status == 409 and "DEEPSEEK_API_KEY" in body["reason"]
+
+
+def test_emergency_bypasses_the_command_lock_and_blocks_new_flight(app):
+    drone = app.session.drone
+    drone.takeoff()
+    with drone._lock:
+        status, body = call(app, "/api/ui/command", {"type": "safety.stop", "action": "kill"})
+    assert (status, body) == (202, {"accepted": True})
+    assert "emergency" in drone.tello.log and not drone.flying
+    events = call(app, "/api/ui/events")[1]["events"]
+    assert any(e["type"] == "safety.state" and e["state"] == "killed" for e in events)
+    status, body = call(app, "/api/ui/command", {"type": "run.start", "scenarioId": "hop"})
+    assert status == 409 and "Emergency stop is active" in body["reason"]
+
+
+def test_failed_emergency_is_reported_and_can_be_retried(app, monkeypatch):
+    drone = app.session.drone
+    drone.takeoff()
+    send = drone.tello.send_command_without_return
+
+    def fail(command):
+        if command == "emergency":
+            raise OSError("link down")
+        send(command)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(drone.tello, "send_command_without_return", fail)
+        status, body = call(app, "/api/ui/command", {"type": "safety.stop", "action": "kill"})
+        assert status == 409 and "Could not send emergency stop" in body["reason"]
+        assert drone.flying
+        events = call(app, "/api/ui/events")[1]["events"]
+        assert not any(e["type"] == "safety.state" and e["state"] == "killed" for e in events)
+
+    assert call(app, "/api/ui/command", {"type": "safety.stop", "action": "kill"})[0] == 202
+    assert not drone.flying
+
+
+def test_camera_frames_require_a_local_origin_and_an_available_camera(app):
+    url = app.url + "/api/ui/camera/frame"
+
+    def frame(origin=app.url):
+        return urlopen(Request(url, method="POST", headers={"Origin": origin}), timeout=2)
+
+    with pytest.raises(HTTPError, match="404"):
+        frame()
+    camera = Mock()
+    camera.frame.side_effect = [None, b"jpeg bytes", CameraUnavailable("No video packets")]
+    app.session.drone.camera = camera
+    with pytest.raises(HTTPError, match="403"):
+        frame("http://example.com")
+    camera.frame.assert_not_called()
+
+    with frame() as response:
+        assert response.status == 204
+    with frame() as response:
+        assert response.headers.get_content_type() == "image/jpeg"
+        assert response.read() == b"jpeg bytes"
+    with pytest.raises(HTTPError, match="503"):
+        frame()

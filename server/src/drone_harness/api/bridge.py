@@ -35,6 +35,7 @@ import time
 import uuid
 
 from drone_harness.chats import ChatStore
+from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
@@ -197,6 +198,7 @@ class ContractBridge:
         self._next_run = 1
         self._latest: _Run | None = None
         self._last_flight_state: str | None = None
+        self._drone_checks: dict[str, tuple[str, str]] = {}
         self._stop = threading.Event()
         self._start_session()
         session.events.subscribe(self._on_session_event)
@@ -340,27 +342,37 @@ class ContractBridge:
                                          limits=limits, requiresApproval=s.require_approval,
                                          llm=s.planner is not None, **model)
         telemetry = self.drone.telemetry()
-        connected = telemetry.get("connected", False)
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
-        self._emit("link.status", link="pi_drone", state="ok" if connected else "down")
         self._emit("link.status", link="pi_llm", state="ok" if s.planner else "down")
-        drone = "Simulated TT" if self.mode == "sim" else "RoboMaster TT"
-        battery = telemetry.get("battery")
+        self._update_drone_status(telemetry)
         checks = [
             ("ui_pi_link", "pass", "Local server"),
-            ("pi_drone_link", "pass" if connected else "fail", drone if connected else "Not connected"),
             # Without an API key the planner is off, but /dsl plans still fly.
             ("llm_reachable", "pass", "Planner configured" if s.planner else "Off: /dsl plans only"),
-            ("telemetry_fresh", "pass" if telemetry.get("fresh") or self.mode == "sim" else "fail",
-             "State packets arriving" if telemetry.get("fresh") or self.mode == "sim" else "No state packets"),
-            ("battery", "pass" if battery is None or battery >= MIN_BATTERY_PCT else "fail",
-             f"{battery}%" if battery is not None else "Unknown"),
             ("geofence", "pass", f"Max {s.envelope.max_height_m:g} m high, {s.envelope.max_radius_m:g} m out"),
             ("stop_button", "pass", "Simulated in SIM mode" if self.mode == "sim" else "Use /land or /kill"),
         ]
         for check, state, detail in checks:
             self._emit("preflight.check", check=check, state=state, detail=detail)
         self._emit("preflight.check", check="area_clear", state="pending", detail="Waiting for you")
+
+    def _update_drone_status(self, telemetry: dict):
+        fresh = bool(telemetry.get("fresh")) or self.mode == "sim"
+        connected = bool(telemetry.get("connected")) and fresh
+        drone = "Simulated TT" if self.mode == "sim" else "RoboMaster TT"
+        battery = telemetry.get("battery")
+        checks = {
+            "pi_drone_link": ("pass", drone) if connected else ("fail", "No recent state packets"),
+            "telemetry_fresh": ("pass", "State packets arriving") if fresh else ("fail", "No recent state packets"),
+            "battery": ("pass" if battery is None or battery >= MIN_BATTERY_PCT else "fail",
+                        f"{battery}%" if battery is not None else "Unknown"),
+        }
+        if self._drone_checks.get("pi_drone_link") != checks["pi_drone_link"]:
+            self._emit("link.status", link="pi_drone", state="ok" if connected else "down")
+        for check, (state, detail) in checks.items():
+            if self._drone_checks.get(check) != (state, detail):
+                self._emit("preflight.check", check=check, state=state, detail=detail)
+        self._drone_checks = checks
 
     # ---- translation ---------------------------------------------------------
     def _on_session_event(self, e: dict):
@@ -453,7 +465,7 @@ class ContractBridge:
             action, label = describe_step(task.step)
             verifiable = task.step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o")
             tasks.append({"id": task.id, "action": action, "label": label, "verifiable": verifiable})
-        requires = self.session.require_approval and run.source != "preset"
+        requires = self.session.require_approval
         self._emit("plan.created", runId=run.id, plan={
             "id": run.plan_id, "version": 1, "tasks": tasks, "requiresApproval": requires,
             "dsl": e["dsl"]})  # no rationale: the DSL would only repeat the steps
@@ -577,9 +589,13 @@ class ContractBridge:
     def sample(self):
         """Emit one telemetry (and, in the simulator, truth) sample for the latest run."""
         run = self._latest
-        if run is None:
+        if run is None and self.mode == "sim":
             return
         t = self.drone.telemetry()
+        if self.mode == "real":
+            self._update_drone_status(t)
+        if run is None:
+            return
         state = self._flight_state(t)
         active = not run.finished or t.get("flying") or state != self._last_flight_state
         if not active:
@@ -708,7 +724,7 @@ class ContractBridge:
                         s.history.clear()
             else:
                 return False, f"Unknown request type {kind!r}."
-        except (Busy, ValueError) as exc:
+        except (Busy, DroneError, ValueError) as exc:
             return False, str(exc)
         return True, None
 

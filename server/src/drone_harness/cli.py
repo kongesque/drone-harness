@@ -90,12 +90,17 @@ def main(argv: list[str] | None = None) -> int:
         print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
 
     print("Connecting to the RoboMaster TT…" if kind == "tt" else "Starting the built-in TT simulator…", flush=True)
-    drone = TelloDriver.open(kind, host=args.host, speed_cm_s=args.speed)
+    drone = None
     try:
+        drone = TelloDriver.open(kind, host=args.host, speed_cm_s=args.speed)
         drone.connect()
-    except DroneError as exc:
-        print(f"{exc}\nJoin the drone's Wi-Fi (RMTT-xxxxxx) and allow Local Network access for this terminal.",
-              file=sys.stderr)
+    except (DroneError, OSError) as exc:
+        if drone is not None:
+            drone.close()
+        print(exc, file=sys.stderr)
+        if kind == "tt":
+            print("Join the aircraft's Wi-Fi (TELLO-xxxxxx or RMTT-xxxxxx) and verify the direct route. "
+                  "Check that UDP ports 8889 and 8890 are available for the SDK.", file=sys.stderr)
         return 1
     print(f"Connected. Battery {drone.battery()}%.", flush=True)
 

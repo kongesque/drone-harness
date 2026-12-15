@@ -118,6 +118,12 @@ export function useHasMission(): boolean {
   return live ? visible.length > 0 : replay
 }
 
+export function useLiveDrone(): boolean {
+  const active = useLiveStore((state) => state.active)
+  const real = useMissionStore((state) => state.mission.session?.mode === 'real')
+  return active && real
+}
+
 /** The saved mission on screen: the live one's chat, or the saved one being shown. */
 export function useShownChatId(): string | undefined {
   const fixture = usePlayerStore((state) => state.fixture)

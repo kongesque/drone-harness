@@ -28,7 +28,7 @@ export function safetyAvailability(hasSession: boolean, state: SafetyState): Saf
       // Once landing, only cutting the motors is still meaningful.
       return { hold: false, land: false, kill: true, release: false }
     case 'killed':
-      return NONE
+      return { ...NONE, kill: true }
   }
 }
 
@@ -58,7 +58,7 @@ export const STOP_SOURCE_LABEL: Record<StopSource, string> = {
 export const SAFETY_STATE_LABEL: Record<Exclude<SafetyState, 'normal'>, string> = {
   holding: 'Holding',
   landing: 'Landing',
-  killed: 'Motors cut',
+  killed: 'Emergency stop sent',
 }
 
 /**

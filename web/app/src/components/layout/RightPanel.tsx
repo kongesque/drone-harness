@@ -3,7 +3,7 @@ import { useCompact } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
-import { useHasMission } from '@/store/live'
+import { useHasMission, useLiveDrone } from '@/store/live'
 
 /**
  * The live session panel. It opens and closes at once. When closed it is `inert`, so it cannot
@@ -12,12 +12,12 @@ import { useHasMission } from '@/store/live'
  */
 export function RightPanel() {
   const compact = useCompact()
-  // The New mission page has no live panel.
   const wanted = useLayoutStore((state) => state.rightOpen)
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
+  const liveDrone = useLiveDrone()
   const opening = useChatsStore((state) => state.opening !== null)
-  const open = wanted && hasMission && !opening
+  const open = wanted && (hasMission || liveDrone) && !opening
   // Keep the chat column steady while loading, with the previous mission's panel hidden.
   const reserveSpace = wanted && opening && !compact
   return (
@@ -35,7 +35,7 @@ export function RightPanel() {
         )}
       >
         <div className={cn('h-full w-full', reserveSpace && 'hidden')}>
-          <StatePanel />
+          {(!liveDrone || open) && <StatePanel liveCamera={liveDrone} />}
         </div>
       </aside>
     </>

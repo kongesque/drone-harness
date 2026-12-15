@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react'
+
+const CAMERA_PATH = '/api/ui/camera/frame'
+const FRAME_INTERVAL_MS = 125
+const RETRY_MS = 1000
+const REQUEST_TIMEOUT_MS = 3000
+
+export function LiveDroneCamera() {
+  const [src, setSrc] = useState<string>()
+  const [unavailable, setUnavailable] = useState(false)
+
+  useEffect(() => {
+    let disposed = false
+    let nextRequest: ReturnType<typeof setTimeout> | undefined
+    let request: AbortController | undefined
+    let currentUrl: string | undefined
+
+    function show(url: string | undefined) {
+      if (currentUrl) URL.revokeObjectURL(currentUrl)
+      currentUrl = url
+      setSrc(url)
+    }
+
+    async function update() {
+      let delay = RETRY_MS
+      if (!document.hidden) {
+        request = new AbortController()
+        const timeout = setTimeout(() => request?.abort(), REQUEST_TIMEOUT_MS)
+        try {
+          const response = await fetch(CAMERA_PATH, { method: 'POST', signal: request.signal })
+          let frame: Blob | undefined
+          if (response.ok && response.headers.get('Content-Type') === 'image/jpeg') frame = await response.blob()
+          else if (response.status !== 204) throw new Error('Drone camera unavailable')
+          if (disposed) return
+          show(frame ? URL.createObjectURL(frame) : undefined)
+          setUnavailable(false)
+          if (frame) delay = FRAME_INTERVAL_MS
+        } catch {
+          if (disposed) return
+          show(undefined)
+          setUnavailable(true)
+        } finally {
+          clearTimeout(timeout)
+        }
+      } else if (currentUrl) {
+        show(undefined)
+      }
+      if (!disposed) nextRequest = setTimeout(update, delay)
+    }
+
+    void update()
+    return () => {
+      disposed = true
+      request?.abort()
+      clearTimeout(nextRequest)
+      if (currentUrl) URL.revokeObjectURL(currentUrl)
+    }
+  }, [])
+
+  return (
+    <section aria-label="Live drone camera">
+      <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-dialog bg-card">
+        {src ? (
+          <img src={src} alt="Live view from the RoboMaster TT" className="size-full object-contain" />
+        ) : (
+          <p role="status" className="px-4 text-center text-sm text-muted-foreground">
+            {unavailable ? 'Camera unavailable. Retrying…' : 'Waiting for the drone camera…'}
+          </p>
+        )}
+      </div>
+      <p className="mt-2 text-center text-xs text-muted-foreground">RoboMaster TT camera</p>
+    </section>
+  )
+}

@@ -27,11 +27,7 @@ const CAPTION = {
   real: 'RoboMaster TT',
 } as const
 
-/**
- * The drone in 3D (SimulationView): a 4:3 box, flown from the run's telemetry, in every mode.
- * There is no camera preview; video would add traffic to the 2.4 GHz link that carries commands
- * and telemetry and could skew the delay and loss results. Without WebGL the box says so.
- */
+/** The 3D view follows a simulated or recorded flight. */
 export function DroneCamera() {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)

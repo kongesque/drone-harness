@@ -37,7 +37,7 @@ export function droneStatus(mission: MissionState): DroneStatus {
 
   switch (mission.safety.state) {
     case 'killed':
-      return { tone: 'danger', label: 'Motors cut' }
+      return { tone: 'danger', label: 'Emergency stop sent' }
     case 'landing':
       return { tone: 'warn', label: 'Landing on request' }
     case 'holding':

@@ -4,6 +4,7 @@ GET  /api/ui/events?after=N   Contract events after sequence N, and the last seq
 GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
                               Last-Event-ID ("<session>:<seq>"); a new session starts over
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
+POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while starting
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.chats import ChatStore
+from drone_harness.drone.camera import CameraUnavailable
 from drone_harness.mission import FlightSession
 
 STREAM_HEARTBEAT_S = 15.0
@@ -118,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_host() or self.headers.get("Origin") not in {f"http://127.0.0.1:{port}",
                                                                           f"http://localhost:{port}"}:
             return self._json(403, {"error": "Use the local UI"})
+        if self.path == "/api/ui/camera/frame":
+            return self._camera_frame()
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
@@ -130,6 +134,23 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/ui/command":
             return self._command(body)
         return self._json(404, {"error": "Not found"})
+
+    def _camera_frame(self):
+        camera = self.app.session.drone.camera
+        if camera is None:
+            return self._json(404, {"error": "No live drone camera"})
+        if self.app.stopped.is_set():
+            return self._json(503, {"error": "The server is shutting down"})
+        try:
+            frame = camera.frame()
+        except CameraUnavailable as exc:
+            return self._json(503, {"error": str(exc)})
+        if frame is None:
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        self._send(200, frame, "image/jpeg")
 
     def _command(self, message: dict):
         kind = message.get("type")

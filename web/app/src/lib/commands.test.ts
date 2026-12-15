@@ -44,6 +44,10 @@ describe('parseCommandLine', () => {
     expect(parseCommandLine('/dsl tk(1);ld;')).toBeNull()
     expect(parseCommandLine('/DSL tk;')).toBeNull()
   })
+
+  it('requires confirmation for a typed kill command with whitespace', () => {
+    expect(parseCommandLine(' /KILL ')?.command).toMatchObject({ name: 'kill', action: 'kill', confirm: true })
+  })
 })
 
 describe('matchCommands', () => {

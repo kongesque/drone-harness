@@ -195,11 +195,15 @@ class FlightSession:
 
     def emergency(self):
         """Stop the motors now, without waiting for the current command."""
-        self._holding = False
-        self._cancel.set()
-        self._wake_prompt()
-        self.drone.emergency()
-        self.events.emit("safety.state", state="killed", source="ui", summary="Emergency stop: motors off")
+        with self._lock:
+            self._holding = False
+            self._cancel.set()
+            try:
+                self.drone.emergency()
+            finally:
+                self._wake_prompt()
+            self._land_requested = False
+            self.events.emit("safety.state", state="killed", source="ui", summary="Emergency stop sent")
 
     def close(self):
         self._stop.set()
@@ -218,11 +222,15 @@ class FlightSession:
 
     # ---- internals -----------------------------------------------------------
     def _enqueue(self, text: str, source: str, dsl: str | None):
-        if self._holding:
-            raise Busy("The drone is holding. Resume before giving a new command.")
-        if self._busy:
-            raise Busy("The drone is busy with another request")
-        self._enqueue_internal(("run", text, source, dsl))
+        with self._lock:
+            if self.drone.emergency_requested:
+                raise Busy("Emergency stop is active. Restart the backend to fly again.")
+            if self._holding:
+                raise Busy("The drone is holding. Resume before giving a new command.")
+            if self._busy:
+                raise Busy("The drone is busy with another request")
+            self._cancel.clear()
+            self._enqueue_internal(("run", text, source, dsl))
 
     def _enqueue_internal(self, job):
         try:
@@ -256,8 +264,6 @@ class FlightSession:
             except queue.Empty:
                 continue
             self._busy = True
-            if job[0] != "land":
-                self._cancel.clear()
             try:
                 if job[0] == "run":
                     self._mission(*job[1:])
@@ -273,7 +279,8 @@ class FlightSession:
 
     def _land(self):
         if not self.drone.flying:
-            self.events.emit("safety.state", state="normal", source="supervisor", summary="Already landed")
+            if not self.drone.emergency_requested:
+                self.events.emit("safety.state", state="normal", source="supervisor", summary="Already landed")
             return
         try:
             self.drone.land()
@@ -300,6 +307,8 @@ class FlightSession:
              options: list[str] | None = None) -> dict | None:
         """Show a question or approval request and wait for the operator."""
         with self._lock:
+            if self._cancel.is_set():
+                return None
             while not self._reply.empty():
                 self._reply.get_nowait()
             self.prompt = {"id": next(self._prompt_ids), "kind": kind, "text": text, "plan": plan,
@@ -408,7 +417,9 @@ class FlightSession:
             questions += 1
             answer = self._ask(run, "question", question, options=options)
             if answer is None:
-                self._finish(run, "cancelled", f"No answer in {PROMPT_TIMEOUT_S // 60} minutes; nothing was flown.")
+                summary = ("Stopped by the operator." if self._cancel.is_set()
+                           else f"No answer in {PROMPT_TIMEOUT_S // 60} minutes; nothing was flown.")
+                self._finish(run, "cancelled", summary)
                 return None
             if answer.get("skip"):
                 self._finish(run, "cancelled", "The question was skipped; nothing was flown.")
@@ -424,9 +435,14 @@ class FlightSession:
         with self._lock:
             self.run = run
         self.events.emit("run.started", runId=run.id, instruction=text, source=source, summary=f"New request: {text}")
+        if self._cancel.is_set():
+            self._finish(run, "cancelled", "Stopped by the operator.")
+            return
         if dsl is None:
             dsl = self._plan(run)
             if dsl is None:
+                if run.result is None and self._cancel.is_set():
+                    self._finish(run, "cancelled", "Stopped by the operator.")
                 return
         else:
             self.history.append({"role": "user", "content": text if source == "dsl" else f"{text} ({dsl})"})
@@ -440,10 +456,11 @@ class FlightSession:
         self._update(run, plan=dsl, steps=[{"command": s.rendered, "status": "pending", "reason": ""} for s in steps])
         self.events.emit("plan.created", runId=run.id, dsl=dsl, tasks=[s.rendered for s in steps],
                          summary=f"Plan: {dsl}")
-        if self.require_approval and source != "preset":
+        if self.require_approval:
             answer = self._ask(run, "approval", "Nothing flies until you approve.", plan=dsl)
             if not answer or not answer.get("approve"):
-                self._finish(run, "cancelled", "Plan not approved; nothing was flown.")
+                summary = "Stopped by the operator." if self._cancel.is_set() else "Plan not approved; nothing was flown."
+                self._finish(run, "cancelled", summary)
                 return
         self.events.emit("plan.approved", runId=run.id, by="operator" if self.require_approval else "auto",
                          summary="Plan approved" if self.require_approval else "Plan approved automatically")
