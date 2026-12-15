@@ -88,12 +88,14 @@ Inactive viewers also expire.
 ## Model settings API
 
 `GET /api/ui/provider` returns provider defaults, the current provider, model,
-base URL override, key presence, and storage status. Responses omit credentials.
+reasoning mode (`thinking`), base URL override, key presence, and storage status.
+Each provider's `thinkingModels` lists the models whose mode the app controls.
+It is `null` when all the provider's models support the control. Responses omit credentials.
 `POST /api/ui/provider/test` and `POST /api/ui/provider` accept `provider`,
-`model`, `baseUrl`, and `apiKey`. An empty key reuses the stored key only for the
+`model`, `baseUrl`, `apiKey`, and the optional Boolean `thinking`. An empty key reuses the stored key only for the
 same provider and base URL. The test issues a model request with the submitted
 settings. Saving persists them and emits `model.configured`. Existing runs keep
-the model recorded in their `run.started` event.
+their starting model and mode. The `run.started` event identifies the model.
 
 ## Derived in the UI (not sent)
 

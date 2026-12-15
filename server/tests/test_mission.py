@@ -152,11 +152,63 @@ def _wait_prompt(session, kind, timeout=5):
     raise AssertionError(f"No {kind} prompt")
 
 
-def test_thinking_is_disabled_by_default():
+def test_thinking_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("DRONE_HARNESS_THINKING", raising=False)
     llm = FakeLLM("tk(1);")
-    Planner(llm, model="m", thinking=False).plan("take off", {"flying": False}, [])
+    Planner(llm, model="m").plan("take off", {"flying": False}, [])
     assert llm.requests[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert llm.requests[0]["max_tokens"] == 400
+
+
+def test_thinking_mission_only_flies_the_final_answer(sim_drone, monkeypatch):
+    reasoning = "tk(1);mf(2);ld;"
+    llm = FakeLLM("tk(1);ld;", ok_review())
+
+    def create(**request):
+        response = llm.create(**request)
+        response.choices[0].message.reasoning_content = reasoning
+        assert all(reasoning not in message["content"] for message in request["messages"])
+        return response
+
+    monkeypatch.setattr(llm.chat.completions, "create", create)
+    session = FlightSession(sim_drone, planner=Planner(llm, thinking=True))
+    try:
+        session.submit("take off and land")
+        wait_idle(session)
+        assert session.run.result == "completed" and not sim_drone.flying
+        assert [step["command"] for step in session.run.steps] == ["tk(1);", "ld;"]
+        assert reasoning not in str(session.events_after(0))
+        assert all(request["extra_body"]["thinking"] == {"type": "enabled"} for request in llm.requests)
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize(("content", "finish_reason", "expected"), [
+    ("<think>tk(1);mf(2);ld;</think>\ntk(1);ld;", "stop", "completed"),
+    ("<think>tk(1);mf(2);ld;", "stop", "failed"),
+    ("<think>tk(1);mf(2);ld;</think>", "stop", "failed"),
+    ("tk(1);ld;", "length", "failed"),
+    (None, "stop", "failed"),
+])
+def test_only_complete_final_assistant_content_can_fly(sim_drone, monkeypatch, content, finish_reason, expected):
+    llm = FakeLLM(content)
+
+    def create(**request):
+        response = llm.create(**request)
+        response.choices[0].finish_reason = finish_reason
+        response.choices[0].message.reasoning_content = "tk(1);mf(2);ld;"
+        return response
+
+    monkeypatch.setattr(llm.chat.completions, "create", create)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m", provider="compatible"), review=False)
+    try:
+        session.submit("take off and land")
+        wait_idle(session)
+        assert session.run.result == expected
+        commands = [step["command"] for step in session.run.steps]
+        assert commands == (["tk(1);", "ld;"] if expected == "completed" else [])
+    finally:
+        session.close()
 
 
 def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):

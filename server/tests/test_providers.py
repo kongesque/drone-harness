@@ -69,6 +69,33 @@ class FakeClient(FakeLLM):
         pass
 
 
+def test_thinking_is_opt_in_and_persists_with_a_saved_connection(store, monkeypatch):
+    monkeypatch.setattr(ProviderConfig, "planner", lambda config, *args, **kwargs: Planner(
+        FakeClient("OK"), model=config.model, provider=config.provider, thinking=config.thinking,
+    ))
+    settings = ProviderSettings(store)
+    activate = Mock()
+    assert settings.public()["thinking"] is False
+    settings.test({**CONFIG, "thinking": True})
+    assert settings.public()["thinking"] is False
+    assert settings.save({**CONFIG, "thinking": True}, None, activate)["thinking"] is True
+    assert activate.call_args.args[0].thinking is True
+    assert ProviderSettings(store).public()["thinking"] is True
+    assert settings.save({**CONFIG, "apiKey": "", "thinking": False}, None, activate)["thinking"] is False
+    with pytest.raises(ValueError, match="unavailable"):
+        settings.test({**CONFIG, "provider": "openai", "model": "gpt-4.1", "thinking": True})
+
+
+@pytest.mark.parametrize(("thinking", "effort"), [(False, "none"), (True, "low")])
+def test_openai_reasoning_parameters_follow_the_mode(thinking, effort):
+    client = FakeClient("OK")
+    Planner(client, provider="openai", model="gpt-5.4-mini-2026-03-17", thinking=thinking).test_connection()
+    [request] = client.requests
+    assert request["reasoning_effort"] == effort
+    assert request["max_completion_tokens"] == (2048 if thinking else 128)
+    assert "extra_body" not in request
+
+
 @pytest.mark.parametrize(("provider", "token_arg", "has_thinking"), [
     ("deepseek", "max_tokens", True),
     ("openai", "max_completion_tokens", False),

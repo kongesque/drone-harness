@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 from openai import DefaultHttpxClient, OpenAI
 
 from drone_harness.flight.dsl import Envelope
-from .llm import DEFAULT_BASE_URL, DEFAULT_MODEL, LLMError, Planner, _env_flag, api_key
+from .llm import (
+    DEFAULT_BASE_URL, DEFAULT_MODEL, OPENAI_THINKING_MODELS, LLMError, Planner, _env_flag, api_key, supports_thinking,
+)
 
 
 @dataclass(frozen=True)
@@ -23,11 +25,12 @@ class Provider:
     label: str
     base_url: str
     model: str
+    thinking_models: tuple[str, ...] | None = ()  # None means all models for this provider.
 
 
 PROVIDERS = {
-    "deepseek": Provider("DeepSeek", DEFAULT_BASE_URL, DEFAULT_MODEL),
-    "openai": Provider("OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini"),
+    "deepseek": Provider("DeepSeek", DEFAULT_BASE_URL, DEFAULT_MODEL, thinking_models=None),
+    "openai": Provider("OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini", thinking_models=OPENAI_THINKING_MODELS),
     "compatible": Provider("OpenAI-compatible", "", ""),
 }
 
@@ -51,10 +54,11 @@ class ProviderConfig:
 
     def planner(self, envelope: Envelope | None = None, *, probe: bool = False) -> Planner:
         local = _loopback(urlsplit(self.base_url).hostname or "")
+        probe_timeout = 25 if self.thinking else 12
         client = OpenAI(
             api_key=self.api_key or "local",
             base_url=self.base_url,
-            timeout=12 if probe else 60,
+            timeout=probe_timeout if probe else 60,
             max_retries=0 if probe else 1,
             http_client=DefaultHttpxClient(follow_redirects=False, trust_env=not local),
         )
@@ -97,7 +101,11 @@ def _parse_config(data: dict, saved: ProviderConfig | None = None) -> ProviderCo
         key = saved.api_key
     if not key and not (provider == "compatible" and local):
         raise ValueError("Enter an API key for this provider and base URL.")
-    thinking = saved.thinking if same_connection else False
+    thinking = data.get("thinking", saved.thinking if same_connection and model == saved.model else False)
+    if type(thinking) is not bool:
+        raise ValueError("Choose Instant or Thinking mode.")
+    if thinking and not supports_thinking(provider, model):
+        raise ValueError("Thinking mode is unavailable for this provider and model.")
     return ProviderConfig(provider, model, base_url, key, thinking)
 
 
@@ -160,11 +168,11 @@ class ProviderStore:
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError("Invalid provider settings.")
-        config = _parse_config({
+        return _parse_config({
             "provider": data.get("provider"), "baseUrl": data.get("base_url"),
             "model": data.get("model"), "apiKey": data.get("api_key"),
+            "thinking": data.get("thinking", False),
         })
-        return replace(config, thinking=data.get("thinking") is True)
 
     def save(self, config: ProviderConfig) -> str:
         raw = json.dumps(asdict(config))
@@ -221,12 +229,14 @@ class ProviderSettings:
         return {
             "provider": provider,
             "model": config.model if config else defaults.model,
+            "thinking": config.thinking if config else False,
             "baseUrl": config.base_url if config and config.base_url != defaults.base_url else "",
             "hasApiKey": bool(config and config.api_key),
             "storage": self._storage,
             "warning": self.warning,
             "providers": [
-                {"id": name, "label": spec.label, "baseUrl": spec.base_url, "model": spec.model}
+                {"id": name, "label": spec.label, "baseUrl": spec.base_url, "model": spec.model,
+                 "thinkingModels": spec.thinking_models}
                 for name, spec in PROVIDERS.items()
             ],
         }

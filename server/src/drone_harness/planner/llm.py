@@ -15,6 +15,7 @@ from drone_harness.flight.dsl import Envelope, skills_for_prompt
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
+OPENAI_THINKING_MODELS = ("gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano")
 
 
 def api_key() -> str | None:
@@ -136,6 +137,16 @@ def _env_flag(name: str) -> bool:
     return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def supports_thinking(provider: str, model: str) -> bool:
+    return provider == "deepseek" or (
+        provider == "openai" and re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model) in OPENAI_THINKING_MODELS
+    )
+
+
+_LEADING_THINK_BLOCK = re.compile(r"^<think\s*>.*?</think\s*>\s*", re.IGNORECASE | re.DOTALL)
+_THINK_TAG = re.compile(r"</?think\b", re.IGNORECASE)
+
+
 class Planner:
     def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None,
                  thinking: bool | None = None, provider: str = "deepseek"):
@@ -149,13 +160,18 @@ class Planner:
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
+        supports_reasoning = supports_thinking(self.provider, self.model)
+        thinking = self.thinking and purpose != "title" and supports_reasoning
+        if thinking:
+            max_tokens = max(max_tokens * 8, 2048)
+            extra["reasoning_effort"] = "low"
         if self.provider == "deepseek":
-            extra["extra_body"] = {"thinking": {"type": "enabled" if self.thinking else "disabled"}}
-            if self.thinking:
-                max_tokens *= 8  # room for reasoning before the answer
-            else:
+            extra["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
+            if not thinking:
                 extra["temperature"] = 0
         if self.provider == "openai":
+            if not thinking and supports_reasoning:
+                extra["reasoning_effort"] = "none"
             extra["max_completion_tokens"] = max_tokens
         else:
             extra["max_tokens"] = max_tokens
@@ -171,11 +187,19 @@ class Planner:
         if not getattr(response, "choices", None):
             raise LLMError("The provider did not return a chat completion.")
         choice = response.choices[0]
-        content = (choice.message.content or "").strip()
+        reason = getattr(choice, "finish_reason", None)
+        if reason == "length":
+            raise LLMError(f"The {purpose} reply was cut off at {max_tokens} tokens before it finished.")
+        if reason not in (None, "stop"):
+            raise LLMError(f"The provider did not finish the {purpose} reply.")
+        # Provider reasoning fields are intentionally ignored. Some compatible servers put
+        # reasoning in a leading <think> block. An incomplete or ambiguous block is unusable.
+        content = getattr(choice.message, "content", None)
+        content = _LEADING_THINK_BLOCK.sub("", content.strip(), count=1) if isinstance(content, str) else ""
+        if _THINK_TAG.search(content):
+            raise LLMError(f"The provider did not separate reasoning from the final {purpose} reply.")
         if not content:
-            reason = getattr(choice, "finish_reason", None)
-            raise LLMError(f"The {purpose} reply was empty" +
-                           (f" (cut off at {max_tokens} tokens)" if reason == "length" else ""))
+            raise LLMError(f"The {purpose} reply was empty.")
         return content, call
 
     def test_connection(self) -> int:
