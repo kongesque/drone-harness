@@ -189,7 +189,7 @@ Notes:
 - The right pane is a **state panel** (altitude, yaw, battery, link) with a **flight recorder** chart: altitude and yaw against time, with command markers. Delay shows as a late rise, loss as a flat line, partial execution as a plateau.
 - "Truth" appears in sim only. On the real drone it reads "ground truth: n/a".
 - The camera tab is optional and **off by default**. Video adds traffic to the same 2.4 GHz link and could confound delay results, and the audience can see the physical drone.
-- The New mission box is the same box as in a run: "+" (opens the drone commands), the instruction, a model picker, and send. The picker is a UI control only for now: it lists `deepseek-v4.1-flash` and a stand-in, `gemma4:e4b`, marked "Not connected", and the choice stays in the UI. The model that plans is still set on the flight server (`DRONE_HARNESS_MODEL`, default `deepseek-flash`, the id the API accepts) and announced in `session.started`; the run box shows it as a plain label, under the picker's name for it, `deepseek-v4.1-flash`. The strategy is LLM replan until a strategy control comes back. The fault chip is not built.
+- The New mission box includes the drone commands, instruction, active model, and send. The model button opens **Settings → Models** to test and save a connection. The flight server announces the active model in `session.started` and `model.configured`. The run box displays the model that started the run. The strategy is LLM replan until a strategy control comes back. The fault chip is not built.
 
 ### 5.4 Compare view (sim only; Open: D11, leaning yes)
 
@@ -370,7 +370,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 
 **The instruction box** sends a `run.start` request, and during a run the same box sends `user.message` to steer it. Enter sends and Shift+Enter adds a line. If the request is declined, the text stays and the reason shows underneath. With the replay stand-in, an instruction that matches a recording starts it (case, punctuation, and "90°" versus "90 degrees" are ignored; the LLM-replan recording wins a tie). Anything else says that no live drone is connected, and a steering message says the run is a recording.
 
-**Not built yet:** the strategy, fault, and model selectors on the box (the start request uses LLM replan), file attachments, and voice input.
+**Not built yet:** the strategy and fault selectors on the box (the start request uses LLM replan), file attachments, and voice input.
 
 ### 5.13 Pre-flight
 

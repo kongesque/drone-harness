@@ -33,17 +33,29 @@ Start the [React UI](../README.md#start-the-web-ui) separately and open
 /dsl tk(1);sq(1);ld;
 ```
 
-For natural-language commands, add a DeepSeek key:
+For natural-language commands, open **Settings → Models** in the web app.
+Choose DeepSeek, OpenAI, or an OpenAI-compatible provider. Enter an API key and
+edit the model ID or base URL if needed. For a compatible endpoint, enter its
+model ID and base URL. A compatible endpoint on loopback can run without a key.
+Remote URLs require HTTPS.
 
-```bash
-cp .env.example .env
-```
+**Test connection** sends a short request to the selected model. **Save
+connection** applies the settings to new missions immediately. A mission in
+progress keeps the model it started with.
 
-Then set `DEEPSEEK_API_KEY` in `.env` and restart.
+Credentials are stored by the backend in the system keychain when available.
+For a virtual environment created before Models settings was added, run
+`uv pip install --python .venv/bin/python -e .` from `server/` to install keychain support.
+Hosts without a usable keychain save an unencrypted, owner-only file at
+`$XDG_CONFIG_HOME/drone-harness/provider.json` (or
+`~/.config/drone-harness/provider.json`). The Models page shows where the
+connection was saved. Leave the key field blank to reuse the key for the same
+provider and base URL.
 
-Planning uses DeepSeek's non-thinking mode by default (fast, one short answer).
-Set `DRONE_HARNESS_THINKING=1` in `.env` to let the model reason first; replies
-get a larger token budget but take several seconds longer.
+An existing DeepSeek `.env` remains a fallback until a connection is saved.
+Save it from the Models page to move the active configuration into the app.
+DeepSeek uses non-thinking mode by default. An existing
+`DRONE_HARNESS_THINKING=1` setting carries over when you save that connection.
 
 ## Flying the real drone
 
@@ -126,7 +138,8 @@ planner asks when a request uses north, south, east, or west.
 
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
 scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
+375 episodes, graded from simulator ground truth. Configure a model provider
+before running the baseline.
 
 ```bash
 .venv/bin/python -m drone_harness --baseline
@@ -189,6 +202,9 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/stream` | Contract events as Server-Sent Events, id `<session>:<seq>`. Resumes from `Last-Event-ID`; an id from an earlier server session starts over at `session.started` |
 | `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
+| `GET /api/ui/provider` | Active model settings, provider defaults, and whether a key is present |
+| `POST /api/ui/provider/test` | Test the submitted connection with a short model request |
+| `POST /api/ui/provider` | Save and activate the submitted connection for new missions |
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test, including when the backend is running the simulator |
@@ -198,6 +214,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 What the bridge adds:
 
 - `session.started`, link states, and pre-flight checks when the server starts.
+- `model.configured` when a provider is saved during the session.
 - Task ids, actions, and expectations (target, tolerance, baseline) from the compiled plan
   and the drone state when each step starts. The strategy is `rule_based` with a retry cap
   of 1: the executor's one residual correction is reported as `correction.chosen`.
@@ -236,7 +253,7 @@ Record a simulator flight as a replay fixture for the UI with
 server/
   README.md
   pyproject.toml               Package, dependencies, `drone-harness` command
-  .env.example                 DeepSeek settings template (copy to .env)
+  .env.example                 Legacy DeepSeek environment settings
   scripts/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone

@@ -8,6 +8,8 @@ import os
 import re
 import time
 
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAIError
+
 from drone_harness.flight.dsl import Envelope, skills_for_prompt
 
 DEFAULT_MODEL = "deepseek-flash"
@@ -18,16 +20,6 @@ PLACEHOLDER_KEY = "your_deepseek_api_key_here"
 def api_key() -> str | None:
     key = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
     return key if key and key != PLACEHOLDER_KEY else None
-
-
-def create_client(*, timeout: float = 60.0):
-    from openai import OpenAI
-
-    key = api_key()
-    if not key:
-        raise ValueError("Set DEEPSEEK_API_KEY in server/.env to plan from natural language.")
-    return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
-                  timeout=timeout, max_retries=1)
 
 
 def _prompt(name: str, envelope: Envelope) -> str:
@@ -122,14 +114,33 @@ class LLMError(RuntimeError):
     """The model returned no usable answer (for example, it ran out of tokens)."""
 
 
+def _provider_error(error: OpenAIError) -> str:
+    if isinstance(error, APITimeoutError):
+        return "The model provider timed out."
+    if isinstance(error, APIConnectionError):
+        return "Could not reach the model provider. Check the base URL and network connection."
+    if isinstance(error, APIStatusError):
+        messages = {
+            400: "The provider rejected the request. Check that the model supports Chat Completions.",
+            401: "The provider rejected the API key.",
+            402: "The provider reported insufficient balance.",
+            403: "The API key does not have access to this model.",
+            404: "The provider did not find the model or Chat Completions endpoint.",
+            429: "The provider reported a rate or quota limit.",
+        }
+        return messages.get(error.status_code, f"The model provider returned HTTP {error.status_code}.")
+    return "The model provider returned an invalid response."
+
+
 def _env_flag(name: str) -> bool:
     return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 class Planner:
     def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None,
-                 thinking: bool | None = None):
+                 thinking: bool | None = None, provider: str = "deepseek"):
         self.client = client
+        self.provider = provider
         self.model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
         self.envelope = envelope or Envelope()
         # DeepSeek models think by default; reasoning tokens count against max_tokens and
@@ -138,23 +149,38 @@ class Planner:
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
-        if self.thinking:
-            max_tokens *= 8  # room for reasoning before the answer
+        if self.provider == "deepseek":
+            extra["extra_body"] = {"thinking": {"type": "enabled" if self.thinking else "disabled"}}
+            if self.thinking:
+                max_tokens *= 8  # room for reasoning before the answer
+            else:
+                extra["temperature"] = 0
+        if self.provider == "openai":
+            extra["max_completion_tokens"] = max_tokens
         else:
-            extra["extra_body"] = {"thinking": {"type": "disabled"}}
-        response = self.client.chat.completions.create(model=self.model, messages=messages, temperature=0,
-                                                       max_tokens=max_tokens, **extra)
+            extra["max_tokens"] = max_tokens
+        try:
+            response = self.client.chat.completions.create(model=self.model, messages=messages, **extra)
+        except OpenAIError as exc:
+            # Provider error bodies can echo credentials. Reports and connection tests use safe summaries.
+            raise LLMError(_provider_error(exc)) from None
         usage = getattr(response, "usage", None)
         call = LLMCall(purpose, getattr(response, "model", None) or self.model,
                        int((time.monotonic() - started) * 1000),
                        getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
+        if not getattr(response, "choices", None):
+            raise LLMError("The provider did not return a chat completion.")
         choice = response.choices[0]
         content = (choice.message.content or "").strip()
         if not content:
             reason = getattr(choice, "finish_reason", None)
             raise LLMError(f"The {purpose} reply was empty" +
-                           (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
+                           (f" (cut off at {max_tokens} tokens)" if reason == "length" else ""))
         return content, call
+
+    def test_connection(self) -> int:
+        _, call = self._complete("connection test", [{"role": "user", "content": "Reply with OK."}], max_tokens=128)
+        return call.latency_ms
 
     def plan(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
         user = f"{_context(state, history)}\n\nOperator request:\n{task}"
@@ -177,11 +203,15 @@ class Planner:
 
     def review(self, task: str, dsl: str, state: dict, history: list[dict]) -> Review:
         user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\nPlan to review:\n{dsl}"
+        # Compatible servers may support chat completions without the JSON-mode extension.
+        extra = {} if self.provider == "compatible" else {"response_format": {"type": "json_object"}}
         raw, call = self._complete("review", [{"role": "system", "content": _prompt("review", self.envelope)},
                                               {"role": "user", "content": user}],
-                                   max_tokens=600, response_format={"type": "json_object"})
+                                   max_tokens=600, **extra)
         try:
             data = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object")
         except ValueError:
             return Review(summary="The review reply was not valid JSON; the plan was kept.", call=call)
         as_list = lambda v: [str(x) for x in v] if isinstance(v, list) else []

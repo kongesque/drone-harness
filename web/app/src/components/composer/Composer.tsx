@@ -22,7 +22,7 @@ import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
-import { ModelLabel, ModelPicker } from './StartControls'
+import { ModelLabel, ModelSettingsButton } from './StartControls'
 
 const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
@@ -239,7 +239,7 @@ export function Composer({
 
   const model = (
     <div className={cn(stacked ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1')}>
-      {mode === 'start' ? <ModelPicker /> : <ModelLabel />}
+      {mode === 'start' ? <ModelSettingsButton /> : <ModelLabel />}
     </div>
   )
 

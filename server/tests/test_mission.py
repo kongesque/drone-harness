@@ -1,3 +1,4 @@
+import threading
 import time
 
 import pytest
@@ -103,11 +104,42 @@ def test_land_cancels_and_lands(sim_drone):
     session.close()
 
 
-def test_natural_language_needs_api_key(sim_drone):
+def test_natural_language_needs_a_provider(sim_drone):
     session = FlightSession(sim_drone)
-    with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
+    with pytest.raises(Exception, match="Settings → Models"):
         session.submit("fly")
     session.close()
+
+
+def test_replacing_provider_keeps_the_running_plan_and_review_on_the_original_model(sim_drone):
+    started = threading.Event()
+    finish = threading.Event()
+    original = FakeLLM("tk(1);ld;", ok_review())
+    replacement = FakeLLM("tk(1);ld;", ok_review())
+
+    def blocked_plan(**request):
+        started.set()
+        assert finish.wait(5)
+        return original.create(**request)
+
+    original.chat.completions.create = blocked_plan
+    session = FlightSession(sim_drone, planner=Planner(original, model="original"))
+    try:
+        session.submit("take off and land")
+        assert started.wait(2)
+        session.set_planner(Planner(replacement, model="replacement"))
+        finish.set()
+        wait_idle(session)
+        assert session.run.result == "completed"
+        assert [request["model"] for request in original.requests] == ["original", "original"]
+        assert not replacement.requests
+
+        session.submit("repeat the flight")
+        wait_idle(session)
+        assert [request["model"] for request in replacement.requests] == ["replacement", "replacement"]
+    finally:
+        finish.set()
+        session.close()
 
 
 def _wait_prompt(session, kind, timeout=5):

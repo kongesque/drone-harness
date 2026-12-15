@@ -422,6 +422,11 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
   const advanced: MissionState = { ...state, lastSeq: event.seq, now: event.t }
 
   switch (event.type) {
+    case 'model.configured':
+      return advanced.session
+        ? { ...advanced, session: { ...advanced.session, llm: true, model: event.model } }
+        : advanced
+
     case 'link.status':
       return {
         ...advanced,

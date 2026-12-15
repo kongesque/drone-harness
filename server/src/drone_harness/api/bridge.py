@@ -178,11 +178,12 @@ _CHAT_SESSION_EVENTS = ("safety.state", "system.notice")
 
 class ContractBridge:
     def __init__(self, session: FlightSession, store: ChatStore | None = None, *,
-                 titler: Callable[[str], str] | None = None):
+                 titler: Callable[[str], str] | None = None, name_missions: bool = False):
         self.session = session
         self.store = store
         # Names a new saved mission from its first request (the planner's LLM), in the background.
         self.titler = titler
+        self.name_missions = name_missions
         self._chat: _Chat | None = None
         self._session_event: dict | None = None
         self.drone = session.drone
@@ -281,7 +282,7 @@ class ContractBridge:
         except Exception:  # a full disk must not stop a flight; the chat just misses events
             pass
 
-    def _open_chat(self, title: str, *, name_it: bool = False) -> _Chat | None:
+    def _open_chat(self, title: str, *, titler: Callable[[str], str] | None = None) -> _Chat | None:
         if self.store is None:
             return None
         try:
@@ -292,15 +293,15 @@ class ContractBridge:
         except Exception:
             return None
         self._chat = chat
-        if name_it and self.titler is not None:
-            threading.Thread(target=self._name_chat, args=(chat.id, title), name="chat-title", daemon=True).start()
+        if titler is not None:
+            threading.Thread(target=self._name_chat, args=(chat.id, title, titler), name="chat-title", daemon=True).start()
         return chat
 
-    def _name_chat(self, chat_id: str, request: str):
+    def _name_chat(self, chat_id: str, request: str, titler: Callable[[str], str]):
         """Ask for a short name and use it, unless the mission was renamed or deleted meanwhile.
         Until then the mission is listed under its request. Any failure keeps that name."""
         try:
-            title = self.titler(request)
+            title = titler(request)
             if self._stop.is_set() or not self.store.retitle(chat_id, title, replacing=request):
                 return
             title = self.store.get(chat_id)["title"]
@@ -336,7 +337,7 @@ class ContractBridge:
         s = self.session
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
-        # The one model that plans every run (set on the server), so the UI can show it.
+        # The model that will plan the next run.
         model = {"model": {"id": s.planner.model}} if s.planner is not None else {}
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=limits, requiresApproval=s.require_approval,
@@ -388,14 +389,24 @@ class ContractBridge:
             data = {"runId": run.id} if run is not None else {}
             self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
             return
+        if kind == "model.configured":
+            model = {"id": e["model"]}
+            self._session_event = {**self._session_event, "llm": True, "model": model}
+            self._emit("model.configured", model=model)
+            self._emit("link.status", link="pi_llm", state="ok")
+            self._emit("preflight.check", check="llm_reachable", state="pass", detail="Planner configured")
+            return
         if kind == "run.started":
             run = _Run(self._new_run_id(), e.get("source", "operator"), self._now())
             self._runs[e["runId"]] = run
             self._latest = run
-            planner = self.session.planner
+            planner = self.session.run.planner if self.session.run else None
             model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
+            titler = self.titler
+            if titler is None and self.name_missions and planner is not None:
+                titler = planner.title
             self._save_history()  # what the previous run added
-            chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
+            chat = self._chat or self._open_chat(e["instruction"], titler=titler if run.source != "preset" else None)
             if chat is not None:
                 chat.runs.add(run.id)
             self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",

@@ -272,7 +272,7 @@ def test_unknown_and_invalid_requests_are_declined(bridge):
     assert bridge.handle({"type": "plan.approve", "runId": "r9", "planId": "p9"})[0] is False
     assert bridge.handle({"type": "safety.release"})[0] is False
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan"})
-    assert not accepted and "DEEPSEEK_API_KEY" in reason
+    assert not accepted and "Settings → Models" in reason
 
 
 @pytest.mark.parametrize("dsl, kind, label", [

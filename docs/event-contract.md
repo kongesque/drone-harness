@@ -16,6 +16,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Scope | Event | Purpose |
 |---|---|---|
 | Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server) |
+| Session | `model.configured` | The updated `model.id` for subsequent runs. Marks natural-language planning available |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. |
@@ -83,6 +84,16 @@ simulator mode it previews the aircraft over direct Wi-Fi. In real mode it
 shares the active session's decoder. `POST /api/ui/connection/camera/stop?viewer=<id>`
 releases that preview and waits for cleanup if it was the last viewer.
 Inactive viewers also expire.
+
+## Model settings API
+
+`GET /api/ui/provider` returns provider defaults, the current provider, model,
+base URL override, key presence, and storage status. Responses omit credentials.
+`POST /api/ui/provider/test` and `POST /api/ui/provider` accept `provider`,
+`model`, `baseUrl`, and `apiKey`. An empty key reuses the stored key only for the
+same provider and base URL. The test issues a model request with the submitted
+settings. Saving persists them and emits `model.configured`. Existing runs keep
+the model recorded in their `run.started` event.
 
 ## Derived in the UI (not sent)
 

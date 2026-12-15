@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { ChevronDown, Settings, ShieldCheck, X } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronDown, Plug, Settings, ShieldCheck, X } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -13,14 +13,14 @@ import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
-import { useLayoutStore } from '@/store/layout'
+import { useLayoutStore, type SettingsPage } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
+import { ModelProvider } from './ModelProvider'
 
-type Page = 'general' | 'safety'
-
-const PAGES: { id: Page; label: string; icon: typeof Settings }[] = [
+const PAGES: { id: SettingsPage; label: string; icon: typeof Settings }[] = [
   { id: 'general', label: 'General', icon: Settings },
+  { id: 'models', label: 'Models', icon: Plug },
   { id: 'safety', label: 'Safety', icon: ShieldCheck },
 ]
 
@@ -103,15 +103,15 @@ function Safety() {
 }
 
 /**
- * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. Only what
- * this UI can honestly own is here: the theme, one preference, and the safety limits, read-only, because the
- * backend sets them. Esc is still Hold while a drone can be held, so the dialog closes on Esc
+ * Settings, as a dialog over a dimmed page with navigation on the left. Esc is still Hold
+ * while a drone can be held, so the dialog closes on Esc
  * only when there is nothing to hold; otherwise use the close button or click outside.
  */
 export function SettingsDialog() {
   const open = useLayoutStore((state) => state.settingsOpen)
   const setOpen = useLayoutStore((state) => state.setSettingsOpen)
-  const [page, setPage] = useState<Page>('general')
+  const page = useLayoutStore((state) => state.settingsPage)
+  const setPage = useLayoutStore((state) => state.setSettingsPage)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -145,7 +145,9 @@ export function SettingsDialog() {
 
         <div className="relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
           <DialogTitle className="mb-8 text-lg font-medium">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
-          <div className="space-y-8">{page === 'general' ? <General /> : <Safety />}</div>
+          <div className="space-y-8">
+            {page === 'general' ? <General /> : page === 'models' ? <ModelProvider /> : <Safety />}
+          </div>
           <DialogClose
             aria-label="Close settings"
             // A 36 px icon button like the rest: centered on the title's line, its glyph flush with the

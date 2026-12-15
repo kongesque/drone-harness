@@ -26,6 +26,14 @@ Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinn
 
 To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
+## Model provider
+
+Open **Settings → Models** or click the model button in the New mission composer.
+Choose a provider, enter its credentials, and click **Test connection** to check
+that the model replies. **Save connection** updates the composer and applies
+the model to new missions. The flight server stores credentials and the key
+field clears after saving. See the [server setup guide](../../server/README.md#quick-start).
+
 ## Real drone camera and emergency stop
 
 On **New mission**, click **Test connection** below the composer to check

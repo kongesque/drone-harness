@@ -180,8 +180,13 @@ export interface SessionStartedEvent extends Base {
   requiresApproval?: boolean
   /** Natural-language planning is available. Without it only explicit plans (`/dsl ...`) fly. */
   llm?: boolean
-  /** The model that plans every run, set on the server. Absent without an LLM. */
+  /** The model for the next run. Absent without an LLM. */
   model?: { id: string }
+}
+
+export interface ModelConfiguredEvent extends Base {
+  type: 'model.configured'
+  model: { id: string }
 }
 
 export interface LinkStatusEvent extends Base {
@@ -451,6 +456,7 @@ export interface RunFinishedEvent extends Base {
 
 export type UiEvent =
   | SessionStartedEvent
+  | ModelConfiguredEvent
   | LinkStatusEvent
   | PreflightCheckEvent
   | SafetyStateEvent

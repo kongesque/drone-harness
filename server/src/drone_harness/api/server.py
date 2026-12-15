@@ -8,6 +8,9 @@ POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while st
 POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 POST /api/ui/connection/camera/frame  Camera preview for the grounded connection test
 POST /api/ui/connection/camera/stop   Release one grounded camera preview
+GET  /api/ui/provider         Read provider settings without credentials
+POST /api/ui/provider         Save and activate the model provider
+POST /api/ui/provider/test    Test a provider configuration without saving
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -26,6 +29,8 @@ from drone_harness.drone.camera import CameraUnavailable, TelloCamera
 from drone_harness.drone.connection import ConnectionCheckError, check_drone, direct_camera
 from drone_harness.drone.driver import DroneError
 from drone_harness.mission import FlightSession
+from drone_harness.planner import LLMError
+from drone_harness.planner.providers import ProviderSettings
 
 STREAM_HEARTBEAT_S = 15.0
 
@@ -76,6 +81,10 @@ class Handler(BaseHTTPRequestHandler):
                                     "events": bridge.events_after(after)})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
+        if url.path == "/api/ui/provider":
+            if self.app.providers is None:
+                return self._json(404, {"error": "Provider settings are unavailable in this server mode."})
+            return self._json(200, self.app.providers.public())
         if url.path == "/api/ui/chats":
             store = self.app.store
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
@@ -152,7 +161,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "Expected a small JSON object"})
         if url.path == "/api/ui/command":
             return self._command(body)
+        if url.path in ("/api/ui/provider", "/api/ui/provider/test"):
+            return self._provider(body, test=url.path.endswith("/test"))
         return self._json(404, {"error": "Not found"})
+
+    def _provider(self, body: dict, *, test: bool):
+        providers = self.app.providers
+        if providers is None:
+            return self._json(404, {"error": "Provider settings are unavailable in this server mode."})
+        try:
+            if test:
+                return self._json(200, {"latencyMs": providers.test(body)})
+            session = self.app.session
+            return self._json(200, providers.save(body, session.envelope, session.set_planner))
+        except ValueError as exc:
+            return self._json(400, {"error": str(exc)})
+        except LLMError as exc:
+            return self._json(502, {"error": str(exc)})
+        except OSError:
+            return self._json(503, {"error": "Could not save provider credentials on this computer."})
 
     def _camera_frame(self, camera: TelloCamera | None, viewer: str = "live"):
         if camera is None:
@@ -224,10 +251,11 @@ class Handler(BaseHTTPRequestHandler):
 
 class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
-                 name_missions: bool = False):
+                 name_missions: bool = False, providers: ProviderSettings | None = None):
         self._session = None
         self.store = store              # saved missions; None keeps nothing
         self.name_missions = name_missions  # the planner's LLM names each new saved mission
+        self.providers = providers
         self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
@@ -252,9 +280,7 @@ class WebApp:
         self._session = session
         # Baseline episodes are not missions anyone typed, so they are not saved as chats.
         saving = self.store if getattr(self, "benchmark", None) is None else None
-        planner = session.planner
-        titler = planner.title if self.name_missions and saving is not None and planner is not None else None
-        self.bridge = ContractBridge(session, saving, titler=titler)
+        self.bridge = ContractBridge(session, saving, name_missions=self.name_missions)
         if old is not None:
             old.close()
 

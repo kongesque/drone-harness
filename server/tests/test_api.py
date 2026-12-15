@@ -83,7 +83,7 @@ def test_dsl_mission_flies_and_events_stream(app):
 
 def test_natural_language_without_key_is_refused(app):
     status, body = call(app, "/api/ui/command", {"type": "run.start", "instruction": "fly a square"})
-    assert status == 409 and "DEEPSEEK_API_KEY" in body["reason"]
+    assert status == 409 and "Settings → Models" in body["reason"]
 
 
 def test_emergency_bypasses_the_command_lock_and_blocks_new_flight(app):
