@@ -100,8 +100,8 @@ cd server
   to **Simulator** on a new page load.
 - Run **Test connection** again while grounded. With the real backend active,
   it checks a battery reply and recent telemetry through the existing SDK session.
-- Open **Show live session panel** while the aircraft is grounded. The
-  right panel should show the onboard camera. If SDK replies and telemetry
+- Click **Camera** below the composer on **New mission** while the aircraft
+  is grounded. The right panel should show the onboard camera. If SDK replies and telemetry
   work but the preview does not, check for inbound video on UDP `11111`.
   Check that the panel stops requesting frames after it closes.
 - Validate `/kill` with the simulator before using the real backend.

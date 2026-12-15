@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { sendCommand } from '@/commands/channel'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Video } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
+import { Button } from '@/components/ui/button'
 import { isPreflightReady } from '@/events'
 import { FLIGHT_MODE_HINT } from '@/lib/flightMode'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
@@ -121,6 +122,8 @@ function Start() {
   const available = useLiveStore((state) => state.available === true)
   const offline = useLiveStore((state) => state.available === false)
   const flightMode = useLayoutStore((state) => state.flightMode)
+  const cameraOpen = useLayoutStore((state) => state.rightOpen)
+  const toggleCamera = useLayoutStore((state) => state.toggleRight)
 
   return (
     <>
@@ -134,6 +137,16 @@ function Start() {
             {offline ? 'The flight server is not running. Start it, then reload this page.' : FLIGHT_MODE_HINT[flightMode]}
           </p>
           <TestDroneConnection />
+          <Button
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            aria-controls="drone-session-panel"
+            aria-expanded={cameraOpen}
+            onClick={toggleCamera}
+          >
+            <Video className="size-3.5" aria-hidden />
+            Camera
+          </Button>
         </div>
       </div>
 
