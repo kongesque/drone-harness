@@ -154,7 +154,7 @@ def test_connection_check_contacts_the_aircraft_from_sim_mode(app, monkeypatch):
     probe.assert_not_called()
     status, result = call(app, path, {})
     assert status == 200 and result["ok"]
-    assert "76%" in result["message"] and "Start the real backend" in result["message"]
+    assert "76%" in result["message"]
     assert app.session.drone.kind == "sim" and app.session.run is None
     probe.assert_called_once_with()
 
@@ -178,3 +178,36 @@ def test_connection_check_in_real_mode_uses_the_existing_sdk_session(app, monkey
         status, result = call(app, path, {})
     assert status == 409 and not result["ok"]
     assert "another command" in result["message"]
+
+
+def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mode(app):
+    camera = Mock()
+    camera.frame.side_effect = [None, b"preview jpeg", CameraUnavailable("No camera frames arrived.")]
+    app.connection_camera = camera
+    path = "/api/ui/connection/camera/frame"
+
+    def frame(origin=app.url):
+        return urlopen(Request(app.url + path, method="POST", headers={"Origin": origin}), timeout=2)
+
+    with pytest.raises(HTTPError, match="403"):
+        frame("http://example.com")
+    camera.frame.assert_not_called()
+    with frame() as response:
+        assert response.status == 204
+    with frame() as response:
+        assert response.read() == b"preview jpeg"
+    assert app.session.drone.kind == "sim" and app.session.run is None
+
+    with pytest.raises(HTTPError, match="503") as failed:
+        frame()
+    assert json.load(failed.value) == {"error": "No camera frames arrived."}
+
+
+def test_connection_preview_reuses_the_real_backend_camera(app):
+    app.session.drone.kind = "tt"
+    app.session.drone.camera = Mock()
+    app.session.drone.camera.frame.return_value = b"real jpeg"
+    request = Request(app.url + "/api/ui/connection/camera/frame", method="POST", headers={"Origin": app.url})
+    with urlopen(request, timeout=2) as response:
+        assert response.read() == b"real jpeg"
+    assert app.session.run is None

@@ -1,5 +1,7 @@
 """Check a grounded aircraft's direct Wi-Fi, SDK replies, and telemetry."""
 
+from _thread import LockType
+from contextlib import contextmanager
 from dataclasses import dataclass
 from ipaddress import ip_address, ip_network
 import json
@@ -7,11 +9,14 @@ import socket
 import subprocess
 import time
 
+from .camera import CameraUnavailable, TelloCamera
+
 
 DRONE_IP = "192.168.10.1"
 DRONE_NETWORK = ip_network("192.168.10.0/24")
 COMMAND_PORT = 8889
 STATE_PORT = 8890
+VIDEO_PORT = 11111
 TIMEOUT_S = 5
 
 
@@ -58,6 +63,31 @@ def _exchange(client: socket.socket, request: bytes) -> bytes:
         raise ConnectionCheckError(f"SDK {request.decode('ascii')!r} failed on UDP {COMMAND_PORT}: {exc.strerror}.") from exc
 
 
+@contextmanager
+def _bound_udp(address: str, port: int):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.bind((address, port))
+        except OSError as exc:
+            raise ConnectionCheckError(f"Could not bind local UDP {port}: {exc.strerror}.") from exc
+        yield sock
+
+
+@contextmanager
+def _sdk_client(address: str, timeout: float):
+    with _bound_udp(address, COMMAND_PORT) as client:
+        client.settimeout(timeout)
+        client.connect((DRONE_IP, COMMAND_PORT))
+        yield client
+
+
+def _enter_sdk(client: socket.socket):
+    reply = _exchange(client, b"command")
+    if reply.lower() != b"ok":
+        raise ConnectionCheckError(f"The aircraft rejected SDK mode with reply {reply!r}.")
+    time.sleep(0.1)
+
+
 def battery_reply(reply: str) -> int:
     if not reply.isascii() or not reply.isdecimal() or not 0 <= int(reply) <= 100:
         raise ConnectionCheckError("The aircraft did not return a valid battery reading.")
@@ -93,19 +123,43 @@ def _wait_for_state(receiver: socket.socket) -> tuple[int, int]:
 def check_drone(interface: str | None = None) -> ConnectionReading:
     """Probe a direct link before the flight backend takes ownership of the SDK ports."""
     device, address = _direct_route(interface)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client, \
-            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
-        for sock, port in ((client, COMMAND_PORT), (receiver, STATE_PORT)):
-            try:
-                sock.bind(("", port))
-            except OSError as exc:
-                raise ConnectionCheckError(f"Could not bind local UDP {port}: {exc.strerror}.") from exc
-        client.settimeout(TIMEOUT_S)
-        client.connect((DRONE_IP, COMMAND_PORT))
-        reply = _exchange(client, b"command")
-        if reply.lower() != b"ok":
-            raise ConnectionCheckError(f"The aircraft rejected SDK mode with reply {reply!r}.")
-        time.sleep(0.1)
+    with _sdk_client(address, TIMEOUT_S) as client, _bound_udp("", STATE_PORT) as receiver:
+        _enter_sdk(client)
         battery = battery_reply(_exchange(client, b"battery?").decode("ascii", errors="replace"))
         height, yaw = _wait_for_state(receiver)
         return ConnectionReading(device, address, battery, height, yaw)
+
+
+def direct_camera(sdk_lock: LockType) -> TelloCamera:
+    """Open a video-only SDK connection while the simulator backend is running."""
+    stream_route: tuple[str, str] | None = None
+
+    def stream_command(command: str, *, timeout: float) -> str:
+        nonlocal stream_route
+        try:
+            if command == "streamon":
+                if not sdk_lock.acquire(blocking=False):
+                    raise CameraUnavailable("The aircraft SDK is busy.")
+                try:
+                    route = _direct_route(None)
+                    with _sdk_client(route[1], timeout) as client:
+                        _enter_sdk(client)
+                        # Attempt streamoff even if the streamon acknowledgement is lost.
+                        stream_route = route
+                        return _exchange(client, b"streamon").decode("ascii", errors="replace")
+                finally:
+                    sdk_lock.release()
+            if command == "streamoff":
+                route, stream_route = stream_route, None
+                if route is None:
+                    return "ok"
+                with sdk_lock:
+                    if _direct_route(route[0]) == route:
+                        with _sdk_client(route[1], timeout) as client:
+                            return _exchange(client, b"streamoff").decode("ascii", errors="replace")
+                return "ok"
+            raise ValueError("The camera only accepts video streaming commands.")
+        except (ConnectionCheckError, OSError) as exc:
+            raise CameraUnavailable(str(exc)) from exc
+
+    return TelloCamera(stream_command, lambda: f"udp://@0.0.0.0:{VIDEO_PORT}")

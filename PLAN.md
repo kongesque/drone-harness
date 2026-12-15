@@ -58,9 +58,14 @@ the same subnet, without a `via` gateway.
 
 With the simulator backend still running, open **New mission** and click
 **Test connection** below the composer. It reports whether the aircraft
-replied and sent telemetry. You can also run the
+replied and sent telemetry. After it passes, click **Preview camera** in
+the same panel to check the live feed while the aircraft is grounded. The
+preview uses the direct link while the flight backend stays in simulator
+mode. Close the panel or click **Stop preview** before switching backends.
+
+You can also run the
 [grounded SDK check](server/scripts/check-drone.py) from the repository root.
-Both check the route, then send `command` and `battery?` to
+Both connection checks verify the route, then send `command` and `battery?` to
 `192.168.10.1:8889/udp`. The probe waits for two valid state datagrams with `bat`,
 `h`, and `yaw` on local UDP port `8890`. The probe releases its sockets when
 it finishes. [Tello SDK 3.0 guide, pp. 2, 6, 9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)
@@ -100,10 +105,10 @@ cd server
   to **Simulator** on a new page load.
 - Run **Test connection** again while grounded. With the real backend active,
   it checks a battery reply and recent telemetry through the existing SDK session.
-- Open **Show live session panel** while the aircraft is grounded. The
-  right panel should show the onboard camera. If SDK replies and telemetry
-  work but the preview does not, check for inbound video on UDP `11111`.
-  Check that the panel stops requesting frames after it closes.
+- With the real backend running, **Preview camera** in **Test connection**
+  and the live session panel share the onboard feed. If SDK replies and
+  telemetry work but the preview does not, check for inbound video on UDP
+  `11111`.
 - Validate `/kill` with the simulator before using the real backend.
   Hold Enter for one second to send the motor-cut
   command. Reopen the backend after an emergency stop before starting

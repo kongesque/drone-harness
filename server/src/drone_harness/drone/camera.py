@@ -28,6 +28,7 @@ class TelloCamera:
         self._closed = False
         self._last_request = float("-inf")
         self._failed_at = float("-inf")
+        self._failure = "Drone camera unavailable."
         self._frame_at = float("-inf")
         self._frame: bytes | None = None
 
@@ -35,8 +36,10 @@ class TelloCamera:
         """Request the latest JPEG and keep the shared decoder running while it is viewed."""
         with self._lock:
             now = time.monotonic()
-            if self._closed or now - self._failed_at < READ_TIMEOUT_S:
-                raise CameraUnavailable("Drone camera unavailable.")
+            if self._closed:
+                raise CameraUnavailable("The drone camera is closed.")
+            if now - self._failed_at < READ_TIMEOUT_S:
+                raise CameraUnavailable(self._failure)
             self._last_request = now
             if self._worker is None:
                 self._worker = threading.Thread(target=self._capture, name="tello-camera", daemon=True)
@@ -48,11 +51,17 @@ class TelloCamera:
             return not self._closed and time.monotonic() - self._last_request < IDLE_TIMEOUT_S
 
     def _capture(self):
+        requested = False
         try:
             import av
 
+            if not self._wanted():
+                return
+            requested = True
             if self._send("streamon", timeout=SDK_TIMEOUT_S).strip().lower() != "ok":
                 raise CameraUnavailable("The aircraft did not acknowledge streamon.")
+            if not self._wanted():
+                return
             with av.open(
                 self._video_address(), format="h264", timeout=(OPEN_TIMEOUT_S, READ_TIMEOUT_S),
                 options={"probesize": "32768", "analyzeduration": "1000000", "overrun_nonfatal": "1"},
@@ -78,12 +87,15 @@ class TelloCamera:
             if self._wanted():
                 LOGGER.warning("Tello camera unavailable: %s", exc)
                 with self._lock:
+                    self._failure = (str(exc) if isinstance(exc, CameraUnavailable)
+                                     else "No camera frames arrived. Check the aircraft's Wi-Fi and UDP 11111.")
                     self._failed_at = time.monotonic()
         finally:
             with self._lock:
                 self._frame = None
             try:
-                self._send("streamoff", timeout=SDK_TIMEOUT_S)
+                if requested:
+                    self._send("streamoff", timeout=SDK_TIMEOUT_S)
             except Exception as exc:
                 LOGGER.debug("Tello streamoff failed: %s", exc)
             finally:

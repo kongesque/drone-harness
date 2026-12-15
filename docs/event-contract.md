@@ -77,6 +77,11 @@ and telemetry. It uses the active SDK session in real mode or a direct
 Wi-Fi probe in simulator mode. The result is `{ok, message}` with status 200
 on success, 409 if the check cannot pass, or 503 while shutting down.
 
+`POST /api/ui/connection/camera/frame` has the same frame format as the
+live camera route. In simulator mode it previews the aircraft over direct
+Wi-Fi, and in real mode it shares the active session's decoder. It stops
+streaming after the last viewer stops requesting frames.
+
 ## Derived in the UI (not sent)
 
 - **Phase** (`planning`, `awaiting_reply`, `awaiting_approval`, `executing`, `verifying`, `diagnosing`, `correcting`, `finished`). It drives the Observe, Verify, Diagnose, Correct strip. See `reducer.ts`.

@@ -31,11 +31,12 @@ To go live, start the flight server first (`cd ../../server && ./scripts/start-s
 On **New mission**, click **Test connection** below the composer to check
 the grounded aircraft's SDK replies and telemetry. The test works with the
 simulator backend as soon as the computer joins the aircraft's Wi-Fi. It
-reports the aircraft's battery on success.
+reports the aircraft's battery on success. Then click **Preview camera** in
+the same popover to check live video. You can preview while the simulator
+backend runs. Closing the popover or clicking **Stop preview** pauses the feed.
 
-With a real-drone backend connected, open **Show live session panel** to see
-the onboard camera. You can open the panel before starting a mission. Closing
-the panel pauses the feed.
+The real-drone backend also displays the onboard camera in the live session
+panel.
 
 Type `/kill` in the composer and hold Enter for one second to send the
 motor-cut command. Use `/land` for a controlled landing.

@@ -5,9 +5,9 @@ const FRAME_INTERVAL_MS = 125
 const RETRY_MS = 1000
 const REQUEST_TIMEOUT_MS = 3000
 
-export function LiveDroneCamera() {
+export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: { endpoint?: string; showCaption?: boolean }) {
   const [src, setSrc] = useState<string>()
-  const [unavailable, setUnavailable] = useState(false)
+  const [error, setError] = useState<string>()
 
   useEffect(() => {
     let disposed = false
@@ -24,21 +24,30 @@ export function LiveDroneCamera() {
     async function update() {
       let delay = RETRY_MS
       if (!document.hidden) {
+        let failure = 'Camera unavailable. Retrying…'
         request = new AbortController()
         const timeout = setTimeout(() => request?.abort(), REQUEST_TIMEOUT_MS)
         try {
-          const response = await fetch(CAMERA_PATH, { method: 'POST', signal: request.signal })
+          const response = await fetch(endpoint, { method: 'POST', signal: request.signal })
           let frame: Blob | undefined
           if (response.ok && response.headers.get('Content-Type') === 'image/jpeg') frame = await response.blob()
-          else if (response.status !== 204) throw new Error('Drone camera unavailable')
+          else if (response.status !== 204) {
+            if (response.headers.get('Content-Type')?.includes('application/json')) {
+              const body: unknown = await response.json()
+              if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') {
+                failure = body.error
+              }
+            }
+            throw new Error(failure)
+          }
           if (disposed) return
           show(frame ? URL.createObjectURL(frame) : undefined)
-          setUnavailable(false)
+          setError(undefined)
           if (frame) delay = FRAME_INTERVAL_MS
         } catch {
           if (disposed) return
           show(undefined)
-          setUnavailable(true)
+          setError(failure)
         } finally {
           clearTimeout(timeout)
         }
@@ -55,7 +64,7 @@ export function LiveDroneCamera() {
       clearTimeout(nextRequest)
       if (currentUrl) URL.revokeObjectURL(currentUrl)
     }
-  }, [])
+  }, [endpoint])
 
   return (
     <section aria-label="Live drone camera">
@@ -64,11 +73,11 @@ export function LiveDroneCamera() {
           <img src={src} alt="Live view from the RoboMaster TT" className="size-full object-contain" />
         ) : (
           <p role="status" className="px-4 text-center text-sm text-muted-foreground">
-            {unavailable ? 'Camera unavailable. Retrying…' : 'Waiting for the drone camera…'}
+            {error ?? 'Waiting for the drone camera…'}
           </p>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">RoboMaster TT camera</p>
+      {showCaption && <p className="mt-2 text-center text-xs text-muted-foreground">RoboMaster TT camera</p>}
     </section>
   )
 }

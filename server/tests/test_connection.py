@@ -1,4 +1,5 @@
 import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call
 
@@ -41,3 +42,39 @@ def test_connection_check_accepts_replies_and_two_state_packets_from_the_aircraf
     assert receiver.recvfrom.call_count == 3
     client.__exit__.assert_called_once()
     receiver.__exit__.assert_called_once()
+
+
+def test_direct_camera_starts_and_stops_video_without_owning_the_sdk_port(monkeypatch):
+    monkeypatch.setattr(connection, "_direct_route", lambda interface: ("wlan0", "192.168.10.2"))
+    start, stop = MagicMock(), MagicMock()
+    start.__enter__.return_value = start
+    stop.__enter__.return_value = stop
+    start.recv.side_effect = [b"ok", b"ok"]
+    stop.recv.return_value = b"ok"
+    sockets = Mock(side_effect=[start, stop])
+    monkeypatch.setattr(connection.socket, "socket", sockets)
+    camera = connection.direct_camera(threading.Lock())
+    assert camera._send("streamon", timeout=2) == "ok"
+    start.__exit__.assert_called_once()
+    assert camera._send("streamoff", timeout=2) == "ok"
+    assert start.send.call_args_list == [call(b"command"), call(b"streamon")]
+    stop.send.assert_called_once_with(b"streamoff")
+    stop.__exit__.assert_called_once()
+    with pytest.raises(ValueError, match="only accepts video"):
+        camera._send("takeoff", timeout=2)
+    assert sockets.call_count == 2
+
+
+def test_direct_camera_skips_streamoff_when_the_drone_route_changed(monkeypatch):
+    route = Mock(side_effect=[("wlan0", "192.168.10.2"), ("wlan0", "192.168.10.3")])
+    monkeypatch.setattr(connection, "_direct_route", route)
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.recv.side_effect = [b"ok", b"ok"]
+    sockets = Mock(return_value=client)
+    monkeypatch.setattr(connection.socket, "socket", sockets)
+    camera = connection.direct_camera(threading.Lock())
+    camera._send("streamon", timeout=2)
+    camera._send("streamoff", timeout=2)
+    assert client.send.call_args_list == [call(b"command"), call(b"streamon")]
+    sockets.assert_called_once()
