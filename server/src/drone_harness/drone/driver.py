@@ -20,6 +20,7 @@ import threading
 import time
 
 from .camera import TelloCamera
+from .connection import battery_reply
 
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
@@ -126,15 +127,19 @@ class TelloDriver:
         if own:
             own()["responses"].clear()
 
-    def _send(self, command: str, timeout: float = 7) -> str:
+    def _send(self, command: str, timeout: float = 7, *, wait: bool = True) -> str:
         """Send one command and return the raw reply (caller holds no lock)."""
-        with self._lock:
+        if not self._lock.acquire(blocking=wait):
+            raise DroneError("The aircraft is handling another command. Test again when it is idle.")
+        try:
             self._settle_after_halt()
             self._flush()
             try:
                 return str(self.tello.send_command_with_return(command, timeout=timeout))
             finally:
                 self._last_command = time.monotonic()
+        finally:
+            self._lock.release()
 
     def _settle_after_halt(self):
         """After `stop`, give late replies time to arrive so they are flushed, not misread."""
@@ -179,6 +184,17 @@ class TelloDriver:
     def raw(self, command: str, timeout: float = 7) -> str:
         """Send a raw SDK command (diagnostics). Motion commands bypass pose tracking."""
         return self._send(command, timeout=timeout)
+
+    def check_connection(self) -> int:
+        """Check a command reply and recent telemetry without waiting for flight commands."""
+        if self.flying:
+            raise DroneError("Land before testing the connection.")
+        if not self._connected or self._stop.is_set():
+            raise DroneError("The backend is disconnected from the aircraft.")
+        battery = battery_reply(self._send("battery?", timeout=2, wait=False).strip())
+        if not self.telemetry()["fresh"]:
+            raise DroneError("The aircraft replied, but its telemetry has stopped arriving.")
+        return battery
 
     # ---- flight commands -----------------------------------------------------
     @property

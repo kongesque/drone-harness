@@ -9,6 +9,7 @@ import pytest
 
 from drone_harness.api.server import WebApp
 from drone_harness.drone.camera import CameraUnavailable
+from drone_harness.drone.connection import ConnectionCheckError, ConnectionReading
 from drone_harness.mission import FlightSession
 
 
@@ -142,3 +143,38 @@ def test_camera_frames_require_a_local_origin_and_an_available_camera(app):
         assert response.read() == b"jpeg bytes"
     with pytest.raises(HTTPError, match="503"):
         frame()
+
+
+def test_connection_check_contacts_the_aircraft_from_sim_mode(app, monkeypatch):
+    path = "/api/ui/connection/test"
+    probe = Mock(return_value=ConnectionReading("wlan0", "192.168.10.2", 76, 0, 5))
+    monkeypatch.setattr("drone_harness.api.server.check_drone", probe)
+
+    assert call(app, path, {}, origin=False)[0] == 403
+    probe.assert_not_called()
+    status, result = call(app, path, {})
+    assert status == 200 and result["ok"]
+    assert "76%" in result["message"] and "Start the real backend" in result["message"]
+    assert app.session.drone.kind == "sim" and app.session.run is None
+    probe.assert_called_once_with()
+
+    probe.side_effect = ConnectionCheckError("Join the aircraft's Wi-Fi and test again.")
+    assert call(app, path, {}) == (409, {"ok": False, "message": "Join the aircraft's Wi-Fi and test again."})
+
+
+def test_connection_check_in_real_mode_uses_the_existing_sdk_session(app, monkeypatch):
+    path = "/api/ui/connection/test"
+    drone = app.session.drone
+    drone.kind = "tt"
+    probe = Mock()
+    monkeypatch.setattr("drone_harness.api.server.check_drone", probe)
+    status, result = call(app, path, {})
+    assert status == 200 and result["ok"]
+    assert drone.tello.log[-1] == "battery?"
+    assert app.session.run is None
+    probe.assert_not_called()
+
+    with drone._lock:
+        status, result = call(app, path, {})
+    assert status == 409 and not result["ok"]
+    assert "another command" in result["message"]

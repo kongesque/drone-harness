@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
 import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
+import { TestDroneConnection } from './TestDroneConnection'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
 function PassedSummary() {
@@ -128,9 +129,12 @@ function Start() {
 
       <div className="space-y-2">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
-        <p className="text-center text-xs text-muted-foreground" aria-live="polite">
-          {offline ? 'The flight server is not running. Start it, then reload this page.' : FLIGHT_MODE_HINT[flightMode]}
-        </p>
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <p className="text-center text-xs text-muted-foreground" aria-live="polite">
+            {offline ? 'The flight server is not running. Start it, then reload this page.' : FLIGHT_MODE_HINT[flightMode]}
+          </p>
+          <TestDroneConnection />
+        </div>
       </div>
 
       {available && <QuickFlights />}

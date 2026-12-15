@@ -28,6 +28,11 @@ To go live, start the flight server first (`cd ../../server && ./scripts/start-s
 
 ## Real drone camera and emergency stop
 
+On **New mission**, click **Test connection** below the composer to check
+the grounded aircraft's SDK replies and telemetry. The test works with the
+simulator backend as soon as the computer joins the aircraft's Wi-Fi. It
+reports the aircraft's battery on success.
+
 With a real-drone backend connected, open **Show live session panel** to see
 the onboard camera. You can open the panel before starting a mission. Closing
 the panel pauses the feed.

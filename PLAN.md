@@ -56,11 +56,14 @@ the same subnet, without a `via` gateway.
 
 ## 2. Verify the SDK link with the drone grounded
 
-From the repository root, run the [grounded SDK check](server/scripts/check-drone.py).
-It checks the route, then sends `command` and `battery?` to
-`192.168.10.1:8889/udp`. It waits for two valid state datagrams with `bat`,
-`h`, and `yaw` on local UDP port `8890`. Its sockets close before the
-backend starts. [Tello SDK 3.0 guide, pp. 2, 6, 9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)
+With the simulator backend still running, open **New mission** and click
+**Test connection** below the composer. It reports whether the aircraft
+replied and sent telemetry. You can also run the
+[grounded SDK check](server/scripts/check-drone.py) from the repository root.
+Both check the route, then send `command` and `battery?` to
+`192.168.10.1:8889/udp`. The probe waits for two valid state datagrams with `bat`,
+`h`, and `yaw` on local UDP port `8890`. The probe releases its sockets when
+it finishes. [Tello SDK 3.0 guide, pp. 2, 6, 9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)
 
 ```sh
 server/.venv/bin/python server/scripts/check-drone.py wlp8s0
@@ -95,6 +98,8 @@ cd server
   so use the SDK state check to verify telemetry while idle. The composer’s
   **Drone** selector chooses the target for the next request and defaults
   to **Simulator** on a new page load.
+- Run **Test connection** again while grounded. With the real backend active,
+  it checks a battery reply and recent telemetry through the existing SDK session.
 - Open **Show live session panel** while the aircraft is grounded. The
   right panel should show the onboard camera. If SDK replies and telemetry
   work but the preview does not, check for inbound video on UDP `11111`.

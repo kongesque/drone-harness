@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { UiEvent } from '../events/types.ts'
-import { LiveConnection, probeLiveServer, type StreamLike } from './live.ts'
+import { LiveConnection, probeLiveServer, testDroneConnection, type StreamLike } from './live.ts'
 
 class FakeStream implements StreamLike {
   onopen: StreamLike['onopen'] = null
@@ -126,5 +126,31 @@ describe('probeLiveServer', () => {
       throw new Error('offline')
     }) as unknown as typeof fetch
     expect(await probeLiveServer(100, failing)).toBe(false)
+  })
+})
+
+describe('testDroneConnection', () => {
+  it('posts a connection check to the local backend and returns the result', async () => {
+    const checked = { ok: true, message: 'Aircraft replied and telemetry is arriving. Battery 76%.' }
+    const fetcher = vi.fn(async () => Response.json(checked))
+    expect(await testDroneConnection(100, fetcher)).toEqual(checked)
+    expect(fetcher).toHaveBeenCalledWith('/api/ui/connection/test', {
+      method: 'POST',
+      signal: expect.any(AbortSignal),
+    })
+  })
+
+  it('reports the backend reason when the aircraft cannot be reached', async () => {
+    const failed = { ok: false, message: "Join the aircraft's Wi-Fi and test again." }
+    const fetcher = async () => Response.json(failed, { status: 409 })
+    expect(await testDroneConnection(100, fetcher)).toEqual(failed)
+  })
+
+  it('reports when the flight server is unreachable', async () => {
+    const fetcher = async () => { throw new Error('offline') }
+    expect(await testDroneConnection(100, fetcher)).toEqual({
+      ok: false,
+      message: 'Could not reach the flight server.',
+    })
   })
 })

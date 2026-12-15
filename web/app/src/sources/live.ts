@@ -174,3 +174,29 @@ export async function probeLiveServer(timeoutMs = 1500, fetcher: typeof fetch = 
     clearTimeout(timer)
   }
 }
+
+export interface ConnectionTestResult {
+  ok: boolean
+  message: string
+}
+
+export async function testDroneConnection(timeoutMs = 20_000, fetcher: typeof fetch = fetch): Promise<ConnectionTestResult> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetcher('/api/ui/connection/test', { method: 'POST', signal: controller.signal })
+    const result: unknown = await response.json()
+    if (typeof result === 'object' && result !== null && 'ok' in result && 'message' in result &&
+        typeof result.ok === 'boolean' && typeof result.message === 'string') {
+      return { ok: response.ok && result.ok, message: result.message }
+    }
+    return { ok: false, message: 'The flight server could not run the connection test.' }
+  } catch {
+    return {
+      ok: false,
+      message: controller.signal.aborted ? 'The connection test timed out. Try again.' : 'Could not reach the flight server.',
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}

@@ -5,6 +5,7 @@ GET  /api/ui/stream           The same events as Server-Sent Events. Resumes fro
                               Last-Event-ID ("<session>:<seq>"); a new session starts over
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
 POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while starting
+POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -19,6 +20,8 @@ from urllib.parse import parse_qs, urlparse
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.chats import ChatStore
 from drone_harness.drone.camera import CameraUnavailable
+from drone_harness.drone.connection import ConnectionCheckError, check_drone
+from drone_harness.drone.driver import DroneError
 from drone_harness.mission import FlightSession
 
 STREAM_HEARTBEAT_S = 15.0
@@ -122,6 +125,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Use the local UI"})
         if self.path == "/api/ui/camera/frame":
             return self._camera_frame()
+        if self.path == "/api/ui/connection/test":
+            return self._test_connection()
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
@@ -152,6 +157,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(200, frame, "image/jpeg")
 
+    def _test_connection(self):
+        if not self.app.connection_test_lock.acquire(blocking=False):
+            return self._json(409, {"ok": False, "message": "A connection test is already running."})
+        try:
+            if self.app.stopped.is_set():
+                return self._json(503, {"ok": False, "message": "The flight server is shutting down."})
+            session = self.app.session
+            if session.drone.kind == "sim":
+                battery = check_drone().battery
+                next_step = " Start the real backend to use the aircraft."
+            else:
+                if session.busy:
+                    return self._json(409, {"ok": False, "message": "Finish the current mission before testing."})
+                battery = session.drone.check_connection()
+                next_step = ""
+            return self._json(200, {
+                "ok": True, "message": f"Aircraft replied and telemetry is arriving. Battery {battery}%.{next_step}",
+            })
+        except (ConnectionCheckError, DroneError, OSError) as exc:
+            return self._json(409, {"ok": False, "message": str(exc)})
+        finally:
+            self.app.connection_test_lock.release()
+
     def _command(self, message: dict):
         kind = message.get("type")
         benchmark = self.app.benchmark
@@ -176,6 +204,7 @@ class WebApp:
         self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
+        self.connection_test_lock = threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, app=self))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.stopped = threading.Event()
