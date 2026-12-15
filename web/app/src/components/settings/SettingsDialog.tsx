@@ -125,7 +125,7 @@ export function SettingsDialog() {
           'flex h-[min(640px,calc(100vh-48px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:flex-row',
         )}
       >
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-0.5 overflow-x-auto border-b-[0.5px] border-border p-3 sm:w-52 sm:flex-col sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0">
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 overflow-x-auto border-b-[0.5px] border-border p-2.5 sm:w-52 sm:flex-col sm:gap-0.5 sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0 sm:p-3">
           {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -133,7 +133,7 @@ export function SettingsDialog() {
               aria-current={page === id ? 'page' : undefined}
               onClick={() => setPage(id)}
               className={cn(
-                'flex h-9 w-full items-center gap-3 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'flex h-9 flex-1 items-center justify-center gap-2 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-full sm:flex-none sm:justify-start sm:gap-3',
                 page === id && 'bg-accent',
               )}
             >
@@ -143,8 +143,8 @@ export function SettingsDialog() {
           ))}
         </nav>
 
-        <div className="relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
-          <DialogTitle className="mb-8 text-lg font-medium">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
+        <div className="scrollbar-quiet relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
+          <DialogTitle className="mb-6 pr-10 text-lg font-medium sm:mb-8">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
           <div className="space-y-8">
             {page === 'general' ? <General /> : page === 'models' ? <ModelProvider /> : <Safety />}
           </div>

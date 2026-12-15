@@ -31,7 +31,9 @@ To go live, start the flight server first (`cd ../../server && ./scripts/start-s
 Open **Settings → Models** or click the model button in the New mission composer.
 Choose a provider, enter its credentials, and click **Test connection** to check
 that the model replies. **Save connection** updates the composer and applies
-the model to new missions. The flight server stores credentials and the key
+the model to new missions. **Instant** is the default response mode. Choose
+**Thinking** on a supported model to give planning and review more time.
+The flight server stores credentials and the key
 field clears after saving. See the [server setup guide](../../server/README.md#quick-start).
 
 ## Real drone camera and emergency stop

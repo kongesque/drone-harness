@@ -41,7 +41,13 @@ Remote URLs require HTTPS.
 
 **Test connection** sends a short request to the selected model. **Save
 connection** applies the settings to new missions immediately. A mission in
-progress keeps the model it started with.
+progress keeps the model and mode it started with.
+
+**Instant** is the default. Choose **Thinking** to give DeepSeek or a supported
+OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan.
+The flight server processes only the final reply and checks the plan against
+the flight envelope before execution. An incomplete planning reply ends the run
+before it sends flight commands. OpenAI-compatible endpoints control their own reasoning mode.
 
 Credentials are stored by the backend in the system keychain when available.
 For a virtual environment created before Models settings was added, run
@@ -54,8 +60,7 @@ provider and base URL.
 
 An existing DeepSeek `.env` remains a fallback until a connection is saved.
 Save it from the Models page to move the active configuration into the app.
-DeepSeek uses non-thinking mode by default. An existing
-`DRONE_HARNESS_THINKING=1` setting carries over when you save that connection.
+An existing `DRONE_HARNESS_THINKING=1` setting carries over as Thinking mode.
 
 ## Flying the real drone
 
