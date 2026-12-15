@@ -21,7 +21,7 @@ const TRIGGER = 'min-w-0 shrink gap-1 rounded-full pr-2 pl-3 font-normal'
 
 const MODES: readonly { value: ResponseMode; label: string; detail: string }[] = [
   { value: 'instant', label: 'Instant', detail: 'Plans right away' },
-  { value: 'thinking', label: 'Thinking', detail: 'Reasons longer before planning' },
+  { value: 'thinking', label: 'Thinking', detail: 'Takes longer to plan' },
 ]
 
 function openModelSettings() {
