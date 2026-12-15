@@ -8,7 +8,10 @@ import { draftFrom, type ProviderConfig, type ProviderDraft } from '@/sources/pr
 import { ModelProviderView, type ModelProviderViewProps } from './ModelProvider.tsx'
 
 const PROVIDERS: ProviderConfig['providers'] = [
-  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinkingModels: null },
+  {
+    id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinkingModels: null,
+    modelChoices: [{ id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' }, { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }],
+  },
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5.4-mini' },
   { id: 'compatible', label: 'OpenAI-compatible', baseUrl: '', model: '' },
 ]
@@ -118,13 +121,13 @@ describe('composer model control', () => {
     expect(configured).not.toContain('bg-warn')
   })
 
-  it('labels the response mode and names the model it applies to', () => {
-    const instant = renderToStaticMarkup(<ResponseModePicker modelId="deepseek-flash" mode="instant" />)
-    expect(instant).toContain('aria-label="Response mode: Instant"')
+  it('labels the slider trigger with the current effort and model', () => {
+    const instant = renderToStaticMarkup(<ResponseModePicker modelId="deepseek-flash" mode="instant" onModeChange={() => {}} />)
+    expect(instant).toContain('aria-label="Thinking effort: Instant"')
     expect(instant).toContain('title="deepseek-v4.1-flash · Instant"')
-    expect(instant).toContain('aria-haspopup="menu"')
-    expect(renderToStaticMarkup(<ResponseModePicker modelId="gpt-5.4" mode="thinking" />)).toContain(
-      'aria-label="Response mode: Thinking"',
+    expect(instant).toContain('aria-haspopup="dialog"')
+    expect(renderToStaticMarkup(<ResponseModePicker modelId="gpt-5.4" mode="max" onModeChange={() => {}} />)).toContain(
+      'aria-label="Thinking effort: Max"',
     )
   })
 })

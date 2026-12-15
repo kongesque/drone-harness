@@ -1,4 +1,5 @@
 import { sendCommand } from '@/commands/channel'
+import type { RequestThinking } from '@/events'
 import { visibleRunIds } from '@/lib/status'
 import { chatPath, parseRoute } from '@/lib/routes'
 import { useChatsStore } from './chats'
@@ -42,7 +43,7 @@ async function openAndReport(id: string): Promise<string | null> {
  * the view switches to the live stream (the same as opening the current mission), and the
  * instruction is sent as the next run. Resolves with the reason when any step is declined.
  */
-export async function continueMission(id: string, instruction: string, thinking?: boolean): Promise<string | null> {
+export async function continueMission(id: string, instruction: string, thinking?: RequestThinking): Promise<string | null> {
   const resumed = await sendCommand({ type: 'chat.resume', chatId: id })
   if (resumed && !resumed.accepted) return resumed.reason ?? 'The mission could not be continued.'
   await useChatsStore.getState().refresh()

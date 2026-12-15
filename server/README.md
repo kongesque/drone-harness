@@ -35,8 +35,9 @@ Start the [React UI](../README.md#start-the-web-ui) separately and open
 
 For natural-language commands, open **Settings → Models** in the web app.
 Choose DeepSeek, OpenAI, or an OpenAI-compatible provider. Enter an API key and
-edit the model ID or base URL if needed. For a compatible endpoint, enter its
-model ID and base URL. A compatible endpoint on loopback can run without a key.
+edit the model ID or base URL if needed. The DeepSeek Model menu offers V4.1
+Flash and V4 Pro. For a compatible endpoint, enter its model ID and base URL.
+A compatible endpoint on loopback can run without a key.
 Remote URLs require HTTPS.
 
 **Test connection** sends a short request to the selected model. **Save**
@@ -44,8 +45,8 @@ applies the settings to new missions immediately. A mission in progress keeps
 the model and mode it started with.
 
 The message box sets the response mode for each request. **Instant** is the
-default. Choose **Thinking** to give DeepSeek or a supported OpenAI GPT-5.4
-model time to reason before drafting and reviewing a plan. The choice applies
+default. Move the slider to **Low**, **High**, or **Max** to give DeepSeek or a
+supported OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan. The choice applies
 from the next request, with no restart or new save. A run keeps the mode it
 was sent with, including while it waits for an answer to its question.
 The flight server processes only the final reply and checks the plan against

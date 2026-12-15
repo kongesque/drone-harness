@@ -86,14 +86,33 @@ def test_thinking_is_opt_in_and_persists_with_a_saved_connection(store, monkeypa
         settings.test({**CONFIG, "provider": "openai", "model": "gpt-4.1", "thinking": True})
 
 
-@pytest.mark.parametrize(("thinking", "effort"), [(False, "none"), (True, "low")])
-def test_openai_reasoning_parameters_follow_the_mode(thinking, effort):
+@pytest.mark.parametrize(("thinking", "effort", "budget"), [
+    (False, "none", 128), (True, "low", 2048), ("high", "high", 8192), ("max", "xhigh", 16384),
+])
+def test_openai_reasoning_parameters_follow_the_mode(thinking, effort, budget):
     client = FakeClient("OK")
-    Planner(client, provider="openai", model="gpt-5.4-mini-2026-03-17", thinking=thinking).test_connection()
+    planner = Planner(client, provider="openai", model="gpt-5.4-mini-2026-03-17", thinking=False)
+    planner.with_thinking(thinking).test_connection()
     [request] = client.requests
     assert request["reasoning_effort"] == effort
-    assert request["max_completion_tokens"] == (2048 if thinking else 128)
+    assert request["max_completion_tokens"] == budget
     assert "extra_body" not in request
+
+
+def test_switching_deepseek_models_reuses_the_connection(store):
+    settings = ProviderSettings(store)
+    activated = []
+    initial = settings.save({**CONFIG, "model": "deepseek-flash"}, None, activated.append)
+    deepseek = next(provider for provider in initial["providers"] if provider["id"] == "deepseek")
+    assert [option["id"] for option in deepseek["modelChoices"]] == ["deepseek-flash", "deepseek-v4-pro"]
+
+    active = settings.save({**CONFIG, "model": "deepseek-v4-pro", "apiKey": ""}, None, activated.append)
+    try:
+        assert active["model"] == "deepseek-v4-pro" and active["supportsThinking"]
+        assert store.load()[0].api_key == CONFIG["apiKey"]
+    finally:
+        for planner in activated:
+            planner.client.close()
 
 
 @pytest.mark.parametrize(("provider", "token_arg", "has_thinking"), [

@@ -23,6 +23,7 @@ from drone_harness.flight.executor import execute
 
 if TYPE_CHECKING:
     from drone_harness.planner import Planner
+    from drone_harness.planner.llm import ThinkingEffort
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),
@@ -133,9 +134,8 @@ class FlightSession:
         self._sampler.start()
 
     # ---- requests from a UI --------------------------------------------------
-    def submit(self, text: str, *, thinking: bool | None = None):
-        """Queue a request. `thinking` picks the planner's response mode for this run only;
-        None keeps the configured default. A run keeps the mode it was queued with."""
+    def submit(self, text: str, *, thinking: bool | ThinkingEffort | None = None):
+        """Queue a request with its own response mode. None keeps the configured default."""
         text = text.strip()
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
@@ -232,7 +232,7 @@ class FlightSession:
         return self.events.after(seq)
 
     # ---- internals -----------------------------------------------------------
-    def _enqueue(self, text: str, source: str, dsl: str | None, *, thinking: bool | None = None):
+    def _enqueue(self, text: str, source: str, dsl: str | None, *, thinking: bool | ThinkingEffort | None = None):
         with self._lock:
             if self.drone.emergency_requested:
                 raise Busy("Emergency stop is active. Restart the backend to fly again.")

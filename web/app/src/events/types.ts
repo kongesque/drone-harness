@@ -498,6 +498,9 @@ export type UiEventType = UiEvent['type']
 // Requests (UI -> server). The UI asks; the backend decides.
 // ---------------------------------------------------------------------------
 
+export type ThinkingEffort = 'low' | 'high' | 'max'
+export type RequestThinking = boolean | ThinkingEffort
+
 export type ClientMessage =
   | {
       type: 'run.start'
@@ -509,14 +512,14 @@ export type ClientMessage =
       /** Where to fly: the simulator or the real drone. The backend decides whether it can. */
       mode?: Mode
       /** Response mode for this run's planning and review. Absent keeps the server's default. */
-      thinking?: boolean
+      thinking?: RequestThinking
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
   /**
    * While a question is open, the answer (its run keeps its mode). Otherwise a follow-up that starts
    * the next run, in the given response mode.
    */
-  | { type: 'user.message'; runId?: RunId; text: string; thinking?: boolean }
+  | { type: 'user.message'; runId?: RunId; text: string; thinking?: RequestThinking }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }

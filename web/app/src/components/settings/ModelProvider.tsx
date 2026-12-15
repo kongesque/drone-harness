@@ -135,6 +135,7 @@ export function ModelProviderView({
 
   const { isConfigured, draftProvider, activeBaseUrl, savedKey, savedKeyBlockedByEndpoint, isLoopbackCompatible, isDirty, canSave } =
     describeDraft(config, draft)
+  const modelChoices = draftProvider?.modelChoices ?? []
   const busy = pending !== undefined
   const describedBy = (field: ProviderField, ...ids: (string | false)[]) =>
     [...ids, fieldError === field && statusId].filter(Boolean).join(' ') || undefined
@@ -169,20 +170,49 @@ export function ModelProviderView({
         </Field>
 
         <Field label="Model" htmlFor={modelId}>
-          <input
-            ref={inputRefs?.model}
-            id={modelId}
-            type="text"
-            value={draft.model}
-            placeholder={draftProvider?.model || 'Model ID'}
-            onChange={(event) => onEdit({ model: event.target.value })}
-            spellCheck={false}
-            maxLength={160}
-            aria-required={!draftProvider?.model || undefined}
-            aria-invalid={fieldError === 'model' || undefined}
-            aria-describedby={describedBy('model')}
-            className={INPUT}
-          />
+          <div className="flex w-full min-w-0 items-center gap-1 sm:max-w-72">
+            <input
+              ref={inputRefs?.model}
+              id={modelId}
+              type="text"
+              value={draft.model}
+              placeholder={draftProvider?.model || 'Model ID'}
+              onChange={(event) => onEdit({ model: event.target.value })}
+              spellCheck={false}
+              maxLength={160}
+              aria-required={!draftProvider?.model || undefined}
+              aria-invalid={fieldError === 'model' || undefined}
+              aria-describedby={describedBy('model')}
+              className={INPUT}
+            />
+            {modelChoices.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="size-8" aria-label="Choose a model" title="Choose a model">
+                    <ChevronDown aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-52"
+                  onEscapeKeyDown={(event) => {
+                    if (requestHoldIfPossible()) event.preventDefault()
+                  }}
+                >
+                  <DropdownMenuRadioGroup
+                    value={draft.model.trim() || draftProvider?.model}
+                    onValueChange={(model) => onEdit({ model })}
+                  >
+                    {modelChoices.map((option) => (
+                      <DropdownMenuRadioItem key={option.id} value={option.id}>
+                        {option.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </Field>
 
         <Field

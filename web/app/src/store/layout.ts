@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { parseRoute } from '@/lib/routes'
 import { isCompactViewport } from '@/lib/viewport'
-import type { MissionState, Mode } from '@/events'
+import type { MissionState, Mode, ThinkingEffort } from '@/events'
 import { useMissionStore } from './mission'
 
 /**
@@ -14,7 +14,7 @@ const STORAGE_KEY = 'uav-ui.layout.v1'
 
 export type SettingsPage = 'general' | 'models' | 'safety'
 
-export type ResponseMode = 'instant' | 'thinking'
+export type ResponseMode = 'instant' | ThinkingEffort
 
 interface Remembered {
   leftOpen: boolean
@@ -57,8 +57,7 @@ export interface LayoutStore {
    */
   flightMode: Mode
   /**
-   * How the model answers the next natural-language request: Instant, or Thinking on a model
-   * that offers it. Chosen in the composer, starts on Instant, and is not remembered.
+   * How much the model reasons on the next natural-language request. Each visit starts on Instant.
    */
   responseMode: ResponseMode
   settingsOpen: boolean

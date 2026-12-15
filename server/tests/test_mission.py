@@ -209,14 +209,15 @@ def test_each_run_can_choose_its_response_mode(sim_drone):
 
 def test_a_question_keeps_the_mode_its_run_was_queued_with(sim_drone):
     llm = FakeLLM('l("How high?");', "tk(1);", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash"))
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-v4-pro"))
     try:
-        session.submit("take off", thinking=True)
+        session.submit("take off", thinking="max")
         prompt = _wait_prompt(session, "question")
         session.reply(prompt["id"], text="1 m")
         wait_idle(session)
         assert session.run.result == "completed"
         assert _thinking_requests(llm) == ["enabled"] * 3
+        assert [request["reasoning_effort"] for request in llm.requests] == ["max"] * 3
     finally:
         session.close()
 

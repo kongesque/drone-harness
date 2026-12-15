@@ -380,16 +380,17 @@ def test_the_composer_mode_applies_to_the_next_run(sim_drone):
     bridge = ContractBridge(session)
     try:
         assert bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-                              "thinking": True}) == (True, None)
+                              "thinking": "high"}) == (True, None)
         wait_for(bridge, finished)
         time.sleep(0.1)
         assert bridge.handle({"type": "user.message", "text": "land", "thinking": False}) == (True, None)
         events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
         models = [e["model"] for e in events if e["type"] == "run.started"]
-        assert models == [{"id": "deepseek-flash", "thinking": True}, {"id": "deepseek-flash"}]
+        assert models == [{"id": "deepseek-flash", "thinking": True, "effort": "high"}, {"id": "deepseek-flash"}]
         assert [r["extra_body"]["thinking"]["type"] for r in llm.requests] == ["enabled"] * 2 + ["disabled"] * 2
         declined = bridge.handle({"type": "user.message", "text": "land", "thinking": "yes"})
-        assert declined == (False, "Choose Instant or Thinking.")
+        assert [request.get("reasoning_effort") for request in llm.requests] == ["high", "high", None, None]
+        assert declined == (False, "Choose Instant, Low, High, or Max.")
     finally:
         session.close()
         bridge.close()

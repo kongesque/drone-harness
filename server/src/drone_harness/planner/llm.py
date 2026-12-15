@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from typing import Literal
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAIError
 
@@ -17,6 +18,10 @@ DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
 OPENAI_THINKING_MODELS = ("gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano")
+ThinkingEffort = Literal["low", "high", "max"]
+THINKING_EFFORTS = ("low", "high", "max")
+_THINKING_BUDGETS = {"low": 2048, "high": 8192, "max": 16384}
+_THINKING_TIMEOUTS = {"high": 120, "max": 180}
 
 
 def api_key() -> str | None:
@@ -158,28 +163,35 @@ class Planner:
         # DeepSeek models think by default; reasoning tokens count against max_tokens and
         # can use the whole budget before any answer is written. Off unless asked for.
         self.thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
+        self.thinking_effort: ThinkingEffort = "low"
 
     @property
     def supports_thinking(self) -> bool:
         return supports_thinking(self.provider, self.model)
 
-    def with_thinking(self, thinking: bool) -> Planner:
+    def with_thinking(self, thinking: bool | ThinkingEffort) -> Planner:
         """This planner in another response mode, sharing its client. For one run's request."""
-        if thinking == self.thinking:
-            return self
-        if thinking and not self.supports_thinking:
+        enabled = thinking is not False
+        effort = thinking if isinstance(thinking, str) else "low"
+        if enabled and not self.supports_thinking:
             raise ValueError("Thinking is unavailable for this model. Choose Instant.")
+        if enabled == self.thinking and effort == self.thinking_effort:
+            return self
         planner = copy.copy(self)
-        planner.thinking = thinking
+        planner.thinking = enabled
+        planner.thinking_effort = effort
         return planner
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
-        supports_reasoning = supports_thinking(self.provider, self.model)
+        supports_reasoning = self.supports_thinking
         thinking = self.thinking and purpose != "title" and supports_reasoning
         if thinking:
-            max_tokens = max(max_tokens * 8, 2048)
-            extra["reasoning_effort"] = "low"
+            effort = self.thinking_effort
+            max_tokens = max(max_tokens * 8, _THINKING_BUDGETS[effort])
+            extra["reasoning_effort"] = "xhigh" if self.provider == "openai" and effort == "max" else effort
+            if effort in _THINKING_TIMEOUTS:
+                extra["timeout"] = _THINKING_TIMEOUTS[effort]
         if self.provider == "deepseek":
             extra["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
             if not thinking:

@@ -39,6 +39,7 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
+from drone_harness.planner.llm import THINKING_EFFORTS, ThinkingEffort
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -55,6 +56,13 @@ _OUTCOMES = {"completed": "success", "failed": "failed", "rejected": "failed", "
 def _next_model(planner) -> dict:
     """The contract's model for the next run: its id, and whether a run may ask it to think."""
     return {"id": planner.model, **({"supportsThinking": True} if getattr(planner, "supports_thinking", False) else {})}
+
+
+def _thinking_mode(message: dict) -> bool | ThinkingEffort | None:
+    thinking = message.get("thinking")
+    if thinking is None or isinstance(thinking, bool) or thinking in THINKING_EFFORTS:
+        return thinking
+    raise ValueError("Choose Instant, Low, High, or Max.")
 
 
 def _wrap(deg: float) -> float:
@@ -408,7 +416,8 @@ class ContractBridge:
             planner = self.session.run.planner if self.session.run else None
             model = {}
             if planner is not None and run.source == "operator":
-                model = {"model": {"id": planner.model, **({"thinking": True} if planner.thinking else {})}}
+                mode = {"thinking": True, "effort": planner.thinking_effort} if planner.thinking else {}
+                model = {"model": {"id": planner.model, **mode}}
             titler = self.titler
             if titler is None and self.name_missions and planner is not None:
                 titler = planner.title
@@ -659,10 +668,7 @@ class ContractBridge:
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
-                thinking = message.get("thinking")
-                if thinking is not None and type(thinking) is not bool:
-                    return False, "Choose Instant or Thinking."
-                s.submit(text, thinking=thinking)
+                s.submit(text, thinking=_thinking_mode(message))
             elif kind == "plan.approve":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
@@ -677,9 +683,7 @@ class ContractBridge:
                 text = message.get("text")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter a message of 1–1000 characters."
-                thinking = message.get("thinking")
-                if thinking is not None and type(thinking) is not bool:
-                    return False, "Choose Instant or Thinking."
+                thinking = _thinking_mode(message)
                 prompt = s.prompt
                 if prompt and prompt["kind"] == "question":
                     s.reply(prompt["id"], text=text)  # the answer belongs to its run, in that run's mode

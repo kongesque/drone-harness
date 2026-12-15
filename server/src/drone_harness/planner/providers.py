@@ -26,10 +26,14 @@ class Provider:
     base_url: str
     model: str
     thinking_models: tuple[str, ...] | None = ()  # None means all models for this provider.
+    model_choices: tuple[tuple[str, str], ...] = ()
 
 
 PROVIDERS = {
-    "deepseek": Provider("DeepSeek", DEFAULT_BASE_URL, DEFAULT_MODEL, thinking_models=None),
+    "deepseek": Provider(
+        "DeepSeek", DEFAULT_BASE_URL, DEFAULT_MODEL, thinking_models=None,
+        model_choices=((DEFAULT_MODEL, "DeepSeek V4.1 Flash"), ("deepseek-v4-pro", "DeepSeek V4 Pro")),
+    ),
     "openai": Provider("OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini", thinking_models=OPENAI_THINKING_MODELS),
     "compatible": Provider("OpenAI-compatible", "", ""),
 }
@@ -237,7 +241,8 @@ class ProviderSettings:
             "warning": self.warning,
             "providers": [
                 {"id": name, "label": spec.label, "baseUrl": spec.base_url, "model": spec.model,
-                 "thinkingModels": spec.thinking_models}
+                 "thinkingModels": spec.thinking_models,
+                 "modelChoices": [{"id": model, "label": label} for model, label in spec.model_choices]}
                 for name, spec in PROVIDERS.items()
             ],
         }

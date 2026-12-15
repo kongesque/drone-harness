@@ -5,6 +5,7 @@ export interface ProviderOption {
   label: string
   baseUrl: string
   model: string
+  modelChoices?: { id: string; label: string }[]
   /** Models that offer Thinking mode; null means all of them. The composer offers the mode. */
   thinkingModels?: string[] | null
 }

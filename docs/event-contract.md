@@ -23,7 +23,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
-| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model (`model.thinking` for a Thinking run), retry cap |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model (`model.thinking` and `model.effort` when reasoning is enabled), retry cap |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
 | Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
@@ -92,17 +92,18 @@ its Thinking capability (`supportsThinking`), the default reasoning mode (`think
 base URL override, key presence, and storage status.
 Each provider's `thinkingModels` lists the models that support Thinking mode.
 It is `null` when all the provider's models support it. Responses omit credentials.
+`modelChoices` lists suggested IDs and labels for the Model menu.
 `POST /api/ui/provider/test` and `POST /api/ui/provider` accept `provider`,
 `model`, `baseUrl`, `apiKey`, and the optional Boolean `thinking`. An empty key reuses the stored key only for the
 same provider and base URL. The test issues a model request with the submitted
 settings. Saving persists them and emits `model.configured`. Existing runs keep
 their starting model and mode. The `run.started` event identifies the model.
 
-The saved `thinking` value is only the default for requests that omit a mode.
-The web app sends `thinking` with each natural-language `run.start` and
-follow-up `user.message`, from the composer's Instant/Thinking control. The
-server applies it when it queues the run, so the run's planning and review keep
-that mode. It declines `thinking: true` for a model without Thinking mode.
+The saved `thinking` value is the default for requests that omit a mode.
+For `run.start` and follow-up `user.message`, `thinking` accepts `false` for
+Instant or an effort of `"low"`, `"high"`, or `"max"`. The existing `true`
+value selects Low. The server applies the choice when it queues the run, so
+planning and review keep the same level. Models without Thinking accept Instant.
 
 ## Derived in the UI (not sent)
 
