@@ -1,6 +1,7 @@
 """Decode one Tello video feed for the local web UI."""
 from __future__ import annotations
 
+import errno
 from io import BytesIO
 import logging
 import threading
@@ -11,6 +12,8 @@ IDLE_TIMEOUT_S = 3
 OPEN_TIMEOUT_S = 5
 READ_TIMEOUT_S = 2
 SDK_TIMEOUT_S = 2
+STOP_TIMEOUT_S = OPEN_TIMEOUT_S + READ_TIMEOUT_S + 3 * SDK_TIMEOUT_S
+RETIRED_TIMEOUT_S = 15
 FRAME_INTERVAL_S = 1 / 8
 LOGGER = logging.getLogger(__name__)
 
@@ -23,32 +26,45 @@ class TelloCamera:
     def __init__(self, send, video_address):
         self._send = send
         self._video_address = video_address
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
         self._worker: threading.Thread | None = None
         self._closed = False
-        self._last_request = float("-inf")
+        self._viewers: dict[str, float] = {}
+        self._retired: dict[str, float] = {}
         self._failed_at = float("-inf")
         self._failure = "Drone camera unavailable."
         self._frame_at = float("-inf")
         self._frame: bytes | None = None
 
-    def frame(self) -> bytes | None:
+    def frame(self, viewer: str = "live") -> bytes | None:
         """Request the latest JPEG and keep the shared decoder running while it is viewed."""
         with self._lock:
             now = time.monotonic()
             if self._closed:
                 raise CameraUnavailable("The drone camera is closed.")
+            self._expire_viewers(now)
+            if viewer in self._retired:
+                raise CameraUnavailable("This camera preview has ended.")
             if now - self._failed_at < READ_TIMEOUT_S:
                 raise CameraUnavailable(self._failure)
-            self._last_request = now
+            self._viewers[viewer] = now
             if self._worker is None:
-                self._worker = threading.Thread(target=self._capture, name="tello-camera", daemon=True)
-                self._worker.start()
+                self._start_worker()
+            self._lock.notify_all()
             return self._frame if now - self._frame_at < READ_TIMEOUT_S else None
+
+    def _expire_viewers(self, now: float):
+        self._viewers = {viewer: seen for viewer, seen in self._viewers.items() if now - seen < IDLE_TIMEOUT_S}
+        self._retired = {viewer: ended for viewer, ended in self._retired.items() if now - ended < RETIRED_TIMEOUT_S}
+
+    def _start_worker(self):
+        self._worker = threading.Thread(target=self._capture, name="tello-camera", daemon=True)
+        self._worker.start()
 
     def _wanted(self) -> bool:
         with self._lock:
-            return not self._closed and time.monotonic() - self._last_request < IDLE_TIMEOUT_S
+            self._expire_viewers(time.monotonic())
+            return not self._closed and bool(self._viewers)
 
     def _capture(self):
         requested = False
@@ -87,24 +103,42 @@ class TelloCamera:
             if self._wanted():
                 LOGGER.warning("Tello camera unavailable: %s", exc)
                 with self._lock:
-                    self._failure = (str(exc) if isinstance(exc, CameraUnavailable)
-                                     else "No camera frames arrived. Check the aircraft's Wi-Fi and UDP 11111.")
+                    if isinstance(exc, CameraUnavailable):
+                        self._failure = str(exc)
+                    elif getattr(exc, "errno", None) == errno.EADDRINUSE:
+                        self._failure = "UDP 11111 is already in use by another video receiver."
+                    else:
+                        self._failure = "Could not read the camera stream. Check the aircraft's Wi-Fi and UDP 11111."
                     self._failed_at = time.monotonic()
         finally:
             with self._lock:
                 self._frame = None
             try:
-                if requested:
-                    self._send("streamoff", timeout=SDK_TIMEOUT_S)
+                if requested and self._send("streamoff", timeout=SDK_TIMEOUT_S).strip().lower() != "ok":
+                    LOGGER.warning("The aircraft did not acknowledge streamoff.")
             except Exception as exc:
                 LOGGER.debug("Tello streamoff failed: %s", exc)
             finally:
                 with self._lock:
                     self._worker = None
+                    now = time.monotonic()
+                    self._expire_viewers(now)
+                    if not self._closed and self._viewers and now - self._failed_at >= READ_TIMEOUT_S:
+                        self._start_worker()
+                    self._lock.notify_all()
+
+    def stop(self, viewer: str) -> bool:
+        """Remove one preview and wait for video and SDK cleanup if it was the last viewer."""
+        with self._lock:
+            now = time.monotonic()
+            self._expire_viewers(now)
+            self._viewers.pop(viewer, None)
+            self._retired[viewer] = now
+            return self._lock.wait_for(lambda: self._worker is None or bool(self._viewers), timeout=STOP_TIMEOUT_S)
 
     def close(self):
         with self._lock:
             self._closed = True
             worker = self._worker
         if worker:
-            worker.join(timeout=OPEN_TIMEOUT_S + READ_TIMEOUT_S + 2 * SDK_TIMEOUT_S)
+            worker.join(timeout=STOP_TIMEOUT_S)

@@ -32,7 +32,7 @@ def call(app, path, body=None, origin=True, host=None):
             headers["Origin"] = app.url
     try:
         with urlopen(Request(app.url + path, data=data, headers=headers)) as response:
-            return response.status, json.loads(response.read()) if "json" in response.headers["Content-Type"] else None
+            return response.status, json.loads(response.read()) if "json" in response.headers.get("Content-Type", "") else None
     except HTTPError as error:
         return error.code, json.loads(error.read())
 
@@ -180,18 +180,22 @@ def test_connection_check_in_real_mode_uses_the_existing_sdk_session(app, monkey
     assert "another command" in result["message"]
 
 
-def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mode(app):
+def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mode(app, monkeypatch):
     camera = Mock()
     camera.frame.side_effect = [None, b"preview jpeg", CameraUnavailable("No camera frames arrived.")]
     app.connection_camera = camera
-    path = "/api/ui/connection/camera/frame"
+    path = "/api/ui/connection/camera/frame?viewer=panel-1"
 
     def frame(origin=app.url):
         return urlopen(Request(app.url + path, method="POST", headers={"Origin": origin}), timeout=2)
 
     with pytest.raises(HTTPError, match="403"):
         frame("http://example.com")
+    with pytest.raises(HTTPError, match="409"):
+        frame()
     camera.frame.assert_not_called()
+    monkeypatch.setattr("drone_harness.api.server.check_drone", Mock(return_value=ConnectionReading("wlan0", "192.168.10.2", 76, 0, 5)))
+    assert call(app, "/api/ui/connection/test", {})[0] == 200
     with frame() as response:
         assert response.status == 204
     with frame() as response:
@@ -201,13 +205,16 @@ def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mod
     with pytest.raises(HTTPError, match="503") as failed:
         frame()
     assert json.load(failed.value) == {"error": "No camera frames arrived."}
+    assert call(app, "/api/ui/connection/camera/stop?viewer=panel-1", {})[0] == 204
+    camera.stop.assert_called_once_with("preview:panel-1")
 
 
 def test_connection_preview_reuses_the_real_backend_camera(app):
     app.session.drone.kind = "tt"
     app.session.drone.camera = Mock()
     app.session.drone.camera.frame.return_value = b"real jpeg"
-    request = Request(app.url + "/api/ui/connection/camera/frame", method="POST", headers={"Origin": app.url})
+    assert call(app, "/api/ui/connection/test", {})[0] == 200
+    request = Request(app.url + "/api/ui/connection/camera/frame?viewer=panel-1", method="POST", headers={"Origin": app.url})
     with urlopen(request, timeout=2) as response:
         assert response.read() == b"real jpeg"
     assert app.session.run is None

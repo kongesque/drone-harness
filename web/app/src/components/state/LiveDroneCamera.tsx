@@ -6,8 +6,8 @@ const RETRY_MS = 1000
 const REQUEST_TIMEOUT_MS = 3000
 
 export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: { endpoint?: string; showCaption?: boolean }) {
-  const [src, setSrc] = useState<string>()
-  const [error, setError] = useState<string>()
+  const [frame, setFrame] = useState<{ endpoint: string; src?: string; error?: string }>()
+  const { src, error } = frame?.endpoint === endpoint ? frame : {}
 
   useEffect(() => {
     let disposed = false
@@ -15,16 +15,16 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
     let request: AbortController | undefined
     let currentUrl: string | undefined
 
-    function show(url: string | undefined) {
+    function show(url?: string, error?: string) {
       if (currentUrl) URL.revokeObjectURL(currentUrl)
       currentUrl = url
-      setSrc(url)
+      setFrame({ endpoint, src: url, error })
     }
 
     async function update() {
       let delay = RETRY_MS
       if (!document.hidden) {
-        let failure = 'Camera unavailable. Retrying…'
+        let failure = 'Camera unavailable.'
         request = new AbortController()
         const timeout = setTimeout(() => request?.abort(), REQUEST_TIMEOUT_MS)
         try {
@@ -42,17 +42,15 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
           }
           if (disposed) return
           show(frame ? URL.createObjectURL(frame) : undefined)
-          setError(undefined)
           if (frame) delay = FRAME_INTERVAL_MS
         } catch {
           if (disposed) return
-          show(undefined)
-          setError(failure)
+          show(undefined, failure)
         } finally {
           clearTimeout(timeout)
         }
       } else if (currentUrl) {
-        show(undefined)
+        show()
       }
       if (!disposed) nextRequest = setTimeout(update, delay)
     }
@@ -73,7 +71,7 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
           <img src={src} alt="Live view from the RoboMaster TT" className="size-full object-contain" />
         ) : (
           <p role="status" className="px-4 text-center text-sm text-muted-foreground">
-            {error ?? 'Waiting for the drone camera…'}
+            {error ? `${error} Retrying…` : 'Waiting for the drone camera…'}
           </p>
         )}
       </div>

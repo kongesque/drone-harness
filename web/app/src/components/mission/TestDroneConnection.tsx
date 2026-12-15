@@ -5,26 +5,68 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { testDroneConnection, type ConnectionTestResult } from '@/sources/live'
 
+const PREVIEW_PATH = '/api/ui/connection/camera'
+
 export function TestDroneConnection() {
   const titleId = useId()
-  const testing = useRef(false)
+  const testVersion = useRef(0)
+  const latestTest = useRef(Promise.resolve())
+  const activePreview = useRef<string | null>(null)
+  const pendingStop = useRef(Promise.resolve())
   const [result, setResult] = useState<ConnectionTestResult | null>(null)
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const [stopError, setStopError] = useState<string>()
 
-  const test = async () => {
-    if (testing.current) return
-    testing.current = true
-    setPreview(false)
+  const stopPreview = () => {
+    const viewer = activePreview.current
+    if (!viewer) return pendingStop.current
+    activePreview.current = null
+    setPreview(null)
+    setStopping(true)
+    pendingStop.current = fetch(`${PREVIEW_PATH}/stop?viewer=${viewer}`, {
+      method: 'POST', keepalive: true, signal: AbortSignal.timeout(15_000),
+    })
+      .then((response) => {
+        if (!response.ok) setStopError('The camera is still stopping. Give it a moment before previewing again.')
+      })
+      .catch(() => setStopError('Could not confirm the camera stopped.'))
+      .finally(() => setStopping(false))
+    return pendingStop.current
+  }
+
+  const test = () => {
+    const version = ++testVersion.current
+    const previous = latestTest.current
+    const stopped = stopPreview()
     setResult(null)
-    const result = await testDroneConnection()
-    testing.current = false
-    setResult(result)
+    setStopError(undefined)
+    latestTest.current = (async () => {
+      await Promise.all([previous, stopped])
+      if (version !== testVersion.current) return
+      const result = await testDroneConnection()
+      if (version === testVersion.current) setResult(result)
+    })()
+  }
+
+  const togglePreview = () => {
+    if (preview) {
+      void stopPreview()
+      return
+    }
+    const viewer = crypto.randomUUID()
+    activePreview.current = viewer
+    setStopError(undefined)
+    setPreview(viewer)
   }
 
   return (
     <Popover onOpenChange={(open) => {
-      if (open) void test()
-      else setPreview(false)
+      if (open) test()
+      else {
+        testVersion.current++
+        void stopPreview()
+      }
     }}>
       <PopoverTrigger asChild>
         <Button variant="ghost" className="h-7 px-2 text-xs">
@@ -47,19 +89,20 @@ export function TestDroneConnection() {
           )}
           <span>{result?.message ?? 'Checking the aircraft link…'}</span>
         </p>
-        {preview && <LiveDroneCamera endpoint="/api/ui/connection/camera/frame" showCaption={false} />}
+        {preview && <LiveDroneCamera endpoint={`${PREVIEW_PATH}/frame?viewer=${preview}`} showCaption={false} />}
+        {stopError && <p role="status" className="text-xs text-warn">{stopError}</p>}
         <div className="flex flex-wrap gap-1">
-          <Button variant="ghost" className="text-xs disabled:opacity-50" disabled={result === null} onClick={() => void test()}>
+          <Button variant="ghost" className="text-xs disabled:opacity-50" disabled={result === null} onClick={test}>
             Test again
           </Button>
           <Button
             variant="secondary"
             className="text-xs disabled:opacity-50"
-            disabled={!result?.ok}
-            onClick={() => setPreview((show) => !show)}
+            disabled={!result?.ok || stopping}
+            onClick={togglePreview}
           >
             <Video className="size-3.5" aria-hidden />
-            {preview ? 'Stop preview' : 'Preview camera'}
+            {stopping ? 'Stopping…' : preview ? 'Stop preview' : 'Preview camera'}
           </Button>
         </div>
       </PopoverContent>

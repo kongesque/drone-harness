@@ -77,10 +77,12 @@ and telemetry. It uses the active SDK session in real mode or a direct
 Wi-Fi probe in simulator mode. The result is `{ok, message}` with status 200
 on success, 409 if the check cannot pass, or 503 while shutting down.
 
-`POST /api/ui/connection/camera/frame` has the same frame format as the
-live camera route. In simulator mode it previews the aircraft over direct
-Wi-Fi, and in real mode it shares the active session's decoder. It stops
-streaming after the last viewer stops requesting frames.
+`POST /api/ui/connection/camera/frame?viewer=<id>` has the same frame format
+as the live camera route and requires a successful connection test. In
+simulator mode it previews the aircraft over direct Wi-Fi. In real mode it
+shares the active session's decoder. `POST /api/ui/connection/camera/stop?viewer=<id>`
+releases that preview and waits for cleanup if it was the last viewer.
+Inactive viewers also expire.
 
 ## Derived in the UI (not sent)
 

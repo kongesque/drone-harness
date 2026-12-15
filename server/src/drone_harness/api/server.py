@@ -7,6 +7,7 @@ POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a rea
 POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while starting
 POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 POST /api/ui/connection/camera/frame  Camera preview for the grounded connection test
+POST /api/ui/connection/camera/stop   Release one grounded camera preview
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import threading
 from urllib.parse import parse_qs, urlparse
 
@@ -50,6 +52,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, status: int, payload):
         self._send(status, json.dumps(payload, allow_nan=False, default=str).encode())
+
+    def _no_content(self):
+        self.send_response(204)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
     def _local_host(self) -> bool:
         port = self.server.server_port
@@ -124,13 +131,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_host() or self.headers.get("Origin") not in {f"http://127.0.0.1:{port}",
                                                                           f"http://localhost:{port}"}:
             return self._json(403, {"error": "Use the local UI"})
-        if self.path == "/api/ui/camera/frame":
+        url = urlparse(self.path)
+        if url.path == "/api/ui/camera/frame":
             return self._camera_frame(self.app.session.drone.camera)
-        if self.path == "/api/ui/connection/camera/frame":
-            drone = self.app.session.drone
-            camera = self.app.connection_camera if drone.kind == "sim" else drone.camera
-            return self._camera_frame(camera)
-        if self.path == "/api/ui/connection/test":
+        if url.path in ("/api/ui/connection/camera/frame", "/api/ui/connection/camera/stop"):
+            viewer = parse_qs(url.query).get("viewer", [""])[0]
+            if not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", viewer):
+                return self._json(400, {"error": "The camera preview needs a viewer ID."})
+            return self._connection_preview(f"preview:{viewer}", stop=url.path.endswith("/stop"))
+        if url.path == "/api/ui/connection/test":
             return self._test_connection()
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -141,25 +150,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self._json(400, {"error": "Expected a small JSON object"})
-        if self.path == "/api/ui/command":
+        if url.path == "/api/ui/command":
             return self._command(body)
         return self._json(404, {"error": "Not found"})
 
-    def _camera_frame(self, camera: TelloCamera | None):
+    def _camera_frame(self, camera: TelloCamera | None, viewer: str = "live"):
         if camera is None:
             return self._json(404, {"error": "No live drone camera"})
         if self.app.stopped.is_set():
             return self._json(503, {"error": "The server is shutting down"})
         try:
-            frame = camera.frame()
+            frame = camera.frame(viewer)
         except CameraUnavailable as exc:
             return self._json(503, {"error": str(exc)})
         if frame is None:
-            self.send_response(204)
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            return
+            return self._no_content()
         self._send(200, frame, "image/jpeg")
+
+    def _connection_preview(self, viewer: str, *, stop: bool):
+        session = self.app.session
+        drone = session.drone
+        camera = self.app.connection_camera if drone.kind == "sim" else drone.camera
+        if stop:
+            if camera is None or camera.stop(viewer):
+                return self._no_content()
+            return self._json(503, {"error": "The camera is still stopping. Try again in a moment."})
+        if self.app.checked_session is not session:
+            return self._json(409, {"error": "Test the aircraft connection before previewing its camera."})
+        if drone.kind != "sim" and (session.busy or drone.flying):
+            return self._json(409, {"error": "Finish the mission and land before testing the camera."})
+        return self._camera_frame(camera, viewer)
 
     def _test_connection(self):
         if not self.app.connection_test_lock.acquire(blocking=False):
@@ -169,15 +189,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(503, {"ok": False, "message": "The flight server is shutting down."})
             session = self.app.session
             if session.drone.kind == "sim":
-                battery = check_drone().battery
+                reading = check_drone()
+                self.app.checked_route = (reading.interface, reading.address)
+                battery = reading.battery
             else:
                 if session.busy:
                     return self._json(409, {"ok": False, "message": "Finish the current mission before testing."})
                 battery = session.drone.check_connection()
+            self.app.checked_session = session
             return self._json(200, {
                 "ok": True, "message": f"Aircraft replied and telemetry is arriving. Battery {battery}%.",
             })
         except (ConnectionCheckError, DroneError, OSError) as exc:
+            self.app.checked_session = None
+            self.app.checked_route = None
             return self._json(409, {"ok": False, "message": str(exc)})
         finally:
             self.app.connection_test_lock.release()
@@ -207,7 +232,9 @@ class WebApp:
         self.session = session          # replaced per episode during a baseline
         self.benchmark = None           # a BaselineRunner while one is attached
         self.connection_test_lock = threading.Lock()
-        self.connection_camera = direct_camera(self.connection_test_lock)
+        self.checked_session: FlightSession | None = None
+        self.checked_route: tuple[str, str] | None = None
+        self.connection_camera = direct_camera(self.connection_test_lock, lambda: self.checked_route)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, app=self))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.stopped = threading.Event()

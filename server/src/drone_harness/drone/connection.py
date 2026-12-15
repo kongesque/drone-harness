@@ -1,10 +1,13 @@
 """Check a grounded aircraft's direct Wi-Fi, SDK replies, and telemetry."""
 
 from _thread import LockType
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from ipaddress import ip_address, ip_network
 import json
+from pathlib import Path
+from select import select
 import socket
 import subprocess
 import time
@@ -33,28 +36,39 @@ class ConnectionReading:
     yaw: int
 
 
+def _wireless_interface(device: str) -> bool:
+    interface = Path("/sys/class/net") / device
+    return (interface / "phy80211").exists() or (interface / "wireless").is_dir()
+
+
 def _direct_route(interface: str | None) -> tuple[str, str]:
     try:
         result = subprocess.run(
             ["ip", "-j", "-4", "route", "get", DRONE_IP],
             check=True, capture_output=True, text=True, timeout=2,
         )
+        routes = json.loads(result.stdout)
+        route = routes[0] if routes else {}
+        source = ip_address(route.get("prefsrc", "0.0.0.0"))
     except FileNotFoundError as exc:
         raise ConnectionCheckError("Start the real backend to test the drone on this computer.") from exc
-    except subprocess.SubprocessError as exc:
+    except (subprocess.SubprocessError, ValueError) as exc:
         raise ConnectionCheckError("Join the aircraft's Wi-Fi and test again.") from exc
-    routes = json.loads(result.stdout)
-    route = routes[0] if routes else {}
-    source = ip_address(route.get("prefsrc", "0.0.0.0"))
     device = route.get("dev")
     if (not device or (interface is not None and device != interface)
-            or "gateway" in route or source not in DRONE_NETWORK or str(source) == DRONE_IP):
+            or "gateway" in route or source not in DRONE_NETWORK or str(source) == DRONE_IP
+            or not _wireless_interface(device)):
         raise ConnectionCheckError("Join the aircraft's Wi-Fi (TELLO- or RMTT-) and test again.")
     return device, str(source)
 
 
 def _exchange(client: socket.socket, request: bytes) -> bytes:
     try:
+        # Late replies on UDP 8889 can arrive after the next client has bound the same port.
+        for _ in range(8):
+            if not select([client], [], [], 0)[0]:
+                break
+            client.recv(1024)
         client.send(request)
         return client.recv(1024).strip()
     except TimeoutError as exc:
@@ -130,7 +144,7 @@ def check_drone(interface: str | None = None) -> ConnectionReading:
         return ConnectionReading(device, address, battery, height, yaw)
 
 
-def direct_camera(sdk_lock: LockType) -> TelloCamera:
+def direct_camera(sdk_lock: LockType, tested_route: Callable[[], tuple[str, str] | None]) -> TelloCamera:
     """Open a video-only SDK connection while the simulator backend is running."""
     stream_route: tuple[str, str] | None = None
 
@@ -141,7 +155,9 @@ def direct_camera(sdk_lock: LockType) -> TelloCamera:
                 if not sdk_lock.acquire(blocking=False):
                     raise CameraUnavailable("The aircraft SDK is busy.")
                 try:
-                    route = _direct_route(None)
+                    route = tested_route()
+                    if route is None or _direct_route(route[0]) != route:
+                        raise CameraUnavailable("Test the aircraft connection before previewing its camera.")
                     with _sdk_client(route[1], timeout) as client:
                         _enter_sdk(client)
                         # Attempt streamoff even if the streamon acknowledgement is lost.
@@ -156,10 +172,24 @@ def direct_camera(sdk_lock: LockType) -> TelloCamera:
                 with sdk_lock:
                     if _direct_route(route[0]) == route:
                         with _sdk_client(route[1], timeout) as client:
-                            return _exchange(client, b"streamoff").decode("ascii", errors="replace")
+                            for attempt in range(2):
+                                try:
+                                    reply = _exchange(client, b"streamoff").decode("ascii", errors="replace")
+                                    if reply.lower() == "ok" or attempt:
+                                        return reply
+                                except ConnectionCheckError:
+                                    if attempt:
+                                        raise
+                                time.sleep(0.1)
                 return "ok"
             raise ValueError("The camera only accepts video streaming commands.")
         except (ConnectionCheckError, OSError) as exc:
             raise CameraUnavailable(str(exc)) from exc
 
-    return TelloCamera(stream_command, lambda: f"udp://@0.0.0.0:{VIDEO_PORT}")
+    def video_address() -> str:
+        if stream_route is None:
+            raise CameraUnavailable("The camera stream has not started.")
+        address = stream_route[1]
+        return f"udp://@{address}:{VIDEO_PORT}?localaddr={address}&sources={DRONE_IP}"
+
+    return TelloCamera(stream_command, video_address)
