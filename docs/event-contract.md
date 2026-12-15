@@ -15,7 +15,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server; `model.supportsThinking` when a run may use Thinking mode) |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server; `model.supportsThinking` when a run may use Thinking mode; `model.choices` when the active provider offers multiple models) |
 | Session | `model.configured` | The updated `model` for subsequent runs. Marks natural-language planning available |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
@@ -56,9 +56,9 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, mode (`sim` or `real`: the backend declines a mode it is not running), and Boolean `thinking` |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, `model` (`{id}` from the active provider's catalog or configured default), mode (`sim` or `real`: the backend declines a mode it is not running), and `thinking` (`false`, `true`, or effort `"low" \| "high" \| "max"`) |
 | `plan.approve` | Approve a plan that requires approval |
-| `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer. Otherwise it starts the next run, with the optional Boolean `thinking` |
+| `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer (the run keeps its original model and mode). Otherwise it starts the next run, with the optional `model` and `thinking` |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
@@ -100,10 +100,13 @@ settings. Saving persists them and emits `model.configured`. Existing runs keep
 their starting model and mode. The `run.started` event identifies the model.
 
 The saved `thinking` value is the default for requests that omit a mode.
-For `run.start` and follow-up `user.message`, `thinking` accepts `false` for
-Instant or an effort of `"low"`, `"high"`, or `"max"`. The existing `true`
-value selects Low. The server applies the choice when it queues the run, so
-planning and review keep the same level. Models without Thinking accept Instant.
+For `run.start` and follow-up `user.message`, `model` (`{id}`) may override the
+model for that run within the active provider's catalog or configured model
+without modifying saved credentials or settings, and `thinking` accepts `false`
+for Instant or an effort of `"low"`, `"high"`, or `"max"`. The existing `true`
+value selects Low. The server validates and snapshots both choices when it queues
+the run, so planning and review keep the same model and level. Models without
+Thinking accept Instant.
 
 ## Derived in the UI (not sent)
 

@@ -1,4 +1,4 @@
-import type { NextModel } from '@/events'
+import type { ModelChoice, NextModel } from '@/events'
 
 export interface ProviderOption {
   id: string
@@ -62,9 +62,34 @@ export interface DraftSummary {
 
 const PROVIDER_PATH = '/api/ui/provider'
 
+function modelSupportsThinking(provider: ProviderOption | undefined, modelId: string): boolean {
+  if (!provider) return false
+  if (provider.thinkingModels === null) return true
+  if (!provider.thinkingModels?.length) return false
+  return provider.thinkingModels.includes(modelId.replace(/-\d{4}-\d{2}-\d{2}$/, ''))
+}
+
 export function configuredModel(config: ProviderConfig | undefined): NextModel | undefined {
   if (!config?.storage) return undefined
-  return { id: config.model, supportsThinking: config.supportsThinking }
+  const provider = config.providers.find((option) => option.id === config.provider)
+  const rawChoices = provider?.modelChoices ?? []
+  const choices: ModelChoice[] = rawChoices.map((choice) => ({
+    id: choice.id,
+    label: choice.label,
+    ...(modelSupportsThinking(provider, choice.id) ? { supportsThinking: true } : {}),
+  }))
+  if (choices.length > 0 && !choices.some((choice) => choice.id === config.model)) {
+    choices.push({
+      id: config.model,
+      label: config.model,
+      ...(config.supportsThinking ? { supportsThinking: true } : {}),
+    })
+  }
+  return {
+    id: config.model,
+    ...(config.supportsThinking ? { supportsThinking: true } : {}),
+    ...(choices.length > 1 ? { choices } : {}),
+  }
 }
 
 export function normalizeBaseUrl(url: string): string {

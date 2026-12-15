@@ -106,6 +106,13 @@ def test_switching_deepseek_models_reuses_the_connection(store):
     deepseek = next(provider for provider in initial["providers"] if provider["id"] == "deepseek")
     assert [option["id"] for option in deepseek["modelChoices"]] == ["deepseek-flash", "deepseek-v4-pro"]
 
+    # Per-run override shares the active client without modifying saved settings or credentials.
+    per_run = activated[0].for_run(model="deepseek-v4-pro", thinking="high")
+    assert per_run.client is activated[0].client
+    assert per_run.model == "deepseek-v4-pro" and per_run.thinking is True and per_run.thinking_effort == "high"
+    assert settings.public()["model"] == "deepseek-flash"
+    assert store.load()[0].model == "deepseek-flash"
+
     active = settings.save({**CONFIG, "model": "deepseek-v4-pro", "apiKey": ""}, None, activated.append)
     try:
         assert active["model"] == "deepseek-v4-pro" and active["supportsThinking"]

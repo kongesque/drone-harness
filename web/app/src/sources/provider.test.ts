@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  configuredModel,
   describeDraft,
   draftFrom,
   inspectEndpoint,
@@ -12,7 +13,17 @@ import {
 } from './provider.ts'
 
 const PROVIDERS: ProviderConfig['providers'] = [
-  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', thinkingModels: null },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash',
+    thinkingModels: null,
+    modelChoices: [
+      { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+    ],
+  },
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5.4-mini', thinkingModels: ['gpt-5.4-mini'] },
   { id: 'compatible', label: 'OpenAI-compatible', baseUrl: '', model: '', thinkingModels: [] },
 ]
@@ -228,6 +239,27 @@ describe('describeDraft and validateDraft', () => {
     expect(validateDraft(config, { ...draftFrom(config), apiKey: 'sk-with space' })).toEqual({
       field: 'apiKey',
       message: 'Enter an API key without spaces or control characters.',
+    })
+  })
+
+  it('derives composer model choices from the active provider catalog without inventing fake options', () => {
+    expect(configuredModel(makeConfig({ storage: null }))).toBeUndefined()
+    expect(configuredModel(makeConfig({ supportsThinking: true }))).toEqual({
+      id: 'deepseek-flash',
+      supportsThinking: true,
+      choices: [
+        { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', supportsThinking: true },
+        { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', supportsThinking: true },
+      ],
+    })
+    expect(configuredModel(makeConfig({ model: 'deepseek-custom', supportsThinking: true }))?.choices?.map((c) => c.id)).toEqual([
+      'deepseek-flash',
+      'deepseek-v4-pro',
+      'deepseek-custom',
+    ])
+    expect(configuredModel(makeConfig({ provider: 'openai', model: 'gpt-5.4-mini', supportsThinking: true }))).toEqual({
+      id: 'gpt-5.4-mini',
+      supportsThinking: true,
     })
   })
 })

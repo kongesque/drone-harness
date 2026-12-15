@@ -18,6 +18,12 @@ DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
 OPENAI_THINKING_MODELS = ("gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano")
+PROVIDER_MODEL_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
+    "deepseek": (
+        (DEFAULT_MODEL, "DeepSeek V4.1 Flash"),
+        ("deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ),
+}
 ThinkingEffort = Literal["low", "high", "max"]
 THINKING_EFFORTS = ("low", "high", "max")
 _THINKING_BUDGETS = {"low": 2048, "high": 8192, "max": 16384}
@@ -149,6 +155,14 @@ def supports_thinking(provider: str, model: str) -> bool:
     )
 
 
+def available_model_choices(provider: str, active_model: str) -> tuple[tuple[str, str], ...]:
+    """Models offered for the active provider connection, always including the configured model."""
+    choices = list(PROVIDER_MODEL_CHOICES.get(provider, ()))
+    if active_model and not any(model_id == active_model for model_id, _ in choices):
+        choices.append((active_model, active_model))
+    return tuple(choices)
+
+
 _LEADING_THINK_BLOCK = re.compile(r"^<think\s*>.*?</think\s*>\s*", re.IGNORECASE | re.DOTALL)
 _THINK_TAG = re.compile(r"</?think\b", re.IGNORECASE)
 
@@ -168,6 +182,20 @@ class Planner:
     @property
     def supports_thinking(self) -> bool:
         return supports_thinking(self.provider, self.model)
+
+    def for_run(self, *, model: str | None = None, thinking: bool | ThinkingEffort | None = None) -> Planner:
+        """This planner for one run's model and response mode, sharing its configured client."""
+        planner = self
+        if model is not None and model != self.model:
+            if not any(choice_id == model for choice_id, _ in available_model_choices(self.provider, self.model)):
+                raise ValueError(f"Model {model!r} is not available for the active provider.")
+            planner = copy.copy(self)
+            planner.model = model
+        if thinking is not None:
+            return planner.with_thinking(thinking)
+        if planner.thinking and not planner.supports_thinking:
+            return planner.with_thinking(False)
+        return planner
 
     def with_thinking(self, thinking: bool | ThinkingEffort) -> Planner:
         """This planner in another response mode, sharing its client. For one run's request."""

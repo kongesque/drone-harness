@@ -44,11 +44,15 @@ Remote URLs require HTTPS.
 applies the settings to new missions immediately. A mission in progress keeps
 the model and mode it started with.
 
-The message box sets the response mode for each request. **Instant** is the
-default. Move the slider to **Low**, **High**, or **Max** to give DeepSeek or a
-supported OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan. The choice applies
-from the next request, with no restart or new save. A run keeps the mode it
-was sent with, including while it waits for an answer to its question.
+The message box sets the model and response mode for each request without
+rewriting saved settings. When the active provider offers multiple models (such
+as DeepSeek V4.1 Flash and V4 Pro), you can switch between them directly from
+the composer alongside the configured model. **Instant** is the default effort.
+Move the slider to **Low**, **High**, or **Max** to give DeepSeek or a supported
+OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan. Both
+choices apply from the next request, with no restart or new save. A run keeps
+the model and mode it was sent with, including while it waits for an answer to
+its question.
 The flight server processes only the final reply and checks the plan against
 the flight envelope before execution. An incomplete planning reply ends the run
 before it sends flight commands. OpenAI-compatible endpoints control their own reasoning mode.

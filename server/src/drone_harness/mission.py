@@ -134,17 +134,18 @@ class FlightSession:
         self._sampler.start()
 
     # ---- requests from a UI --------------------------------------------------
-    def submit(self, text: str, *, thinking: bool | ThinkingEffort | None = None):
-        """Queue a request with its own response mode. None keeps the configured default."""
+    def submit(self, text: str, *, thinking: bool | ThinkingEffort | None = None, model: str | None = None):
+        """Queue a request with its own model and response mode. None keeps the configured default."""
         text = text.strip()
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
-        return self._enqueue(text, "operator", None, thinking=thinking)
+        return self._enqueue(text, "operator", None, thinking=thinking, model=model)
 
     def set_planner(self, planner: Planner):
         with self._lock:
             self.planner = planner
             self.events.emit("model.configured", model=planner.model,
+                             provider=getattr(planner, "provider", None),
                              supports_thinking=getattr(planner, "supports_thinking", False))
 
     def run_preset(self, name: str):
@@ -232,7 +233,8 @@ class FlightSession:
         return self.events.after(seq)
 
     # ---- internals -----------------------------------------------------------
-    def _enqueue(self, text: str, source: str, dsl: str | None, *, thinking: bool | ThinkingEffort | None = None):
+    def _enqueue(self, text: str, source: str, dsl: str | None, *,
+                 thinking: bool | ThinkingEffort | None = None, model: str | None = None):
         with self._lock:
             if self.drone.emergency_requested:
                 raise Busy("Emergency stop is active. Restart the backend to fly again.")
@@ -243,8 +245,8 @@ class FlightSession:
             if source == "operator" and self.planner is None:
                 raise Busy("Configure a model provider in Settings → Models, or use a preset or /dsl <plan>.")
             planner = self.planner
-            if planner is not None and thinking is not None and source == "operator":
-                planner = planner.with_thinking(thinking)
+            if planner is not None and source == "operator" and (model is not None or thinking is not None):
+                planner = planner.for_run(model=model, thinking=thinking)
             self._cancel.clear()
             self._enqueue_internal(("run", text, source, dsl, planner))
 

@@ -13,7 +13,7 @@ import {
   stepAvailable,
   type SlashCommand,
 } from '@/lib/commands'
-import { useNextRunThinking } from '@/lib/responseMode'
+import { snapshotNextRunConfig } from '@/lib/responseMode'
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
@@ -65,8 +65,6 @@ export function Composer({
   // there until the box is empty, so the wider layout cannot flip it straight back.
   const [stackedState, setStacked] = useState(false)
   const flightMode = useLayoutStore((state) => state.flightMode)
-  // Instant or Thinking, for the run this message starts. The server fixes it when it queues the run.
-  const thinking = useNextRunThinking()
   const field = useRef<HTMLTextAreaElement>(null)
   // The start box: the text on top, the controls in a row underneath. The in-run box is one line.
   const tall = mode === 'start'
@@ -146,14 +144,22 @@ export function Composer({
 
     if (sending) return
     setSending(true)
+    const nextRun = snapshotNextRunConfig()
     let declined: string | null
     if (continueChat) {
-      declined = await continueMission(continueChat, value, thinking)
+      declined = await continueMission(continueChat, value, nextRun)
     } else {
       const result = await sendCommand(
         mode === 'start'
-          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode, thinking }
-          : { type: 'user.message', text: value, thinking },
+          ? {
+              type: 'run.start',
+              instruction: value,
+              strategy: 'llm_replan',
+              mode: flightMode,
+              model: nextRun.model,
+              thinking: nextRun.thinking,
+            }
+          : { type: 'user.message', text: value, model: nextRun.model, thinking: nextRun.thinking },
       )
       declined = result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
     }
@@ -284,7 +290,7 @@ export function Composer({
               {plus}
               <FlightModeSwitch />
             </div>
-            <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
+            <div className="ml-auto flex max-w-full min-w-0 items-center justify-end gap-2">
               {model}
               {send}
             </div>
@@ -294,7 +300,7 @@ export function Composer({
         <div
           className={cn(
             FRAME,
-            'grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 p-2',
+            'grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-2 p-2',
             stacked ? 'gap-y-1' : '@max-md/composer:gap-y-1',
           )}
         >
@@ -303,7 +309,9 @@ export function Composer({
           <div
             className={cn(
               'flex min-w-0 justify-end',
-              stacked ? 'col-start-3 row-start-2' : `col-start-3 row-start-1 ${NARROW_ROW_2}`,
+              stacked
+                ? 'col-span-2 col-start-2 row-start-2'
+                : `col-start-3 row-start-1 @max-md/composer:col-span-2 @max-md/composer:col-start-2 ${NARROW_ROW_2}`,
             )}
           >
             {model}

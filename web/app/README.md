@@ -34,10 +34,11 @@ model replies. **Save** updates the composer and applies the model to new
 missions. The flight server stores credentials and the key field clears after
 saving.
 
-On supported models, tap **Instant** in the message box to open the thinking
-slider. It has four stops: **Instant**, **Low**, **High**, and **Max**. The choice
-is sent with each natural-language request and follow-up that starts a run.
-Use the Model field in Settings to choose DeepSeek V4.1 Flash or V4 Pro. See the
+Use the model control in the message box to pick between available models on the
+active provider (for example DeepSeek **V4.1 Flash** and **V4 Pro**) and, on
+supported models, set thinking effort (**Instant**, **Low**, **High**, or
+**Max**). Both choices are sent with each natural-language request, Quick flight,
+and follow-up that starts a run, without overwriting saved settings. See the
 [server setup guide](../../server/README.md#quick-start).
 
 ## Real drone camera and emergency stop

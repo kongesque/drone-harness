@@ -217,13 +217,17 @@ def test_resuming_a_chat_continues_it(bridge, store):
 
     assert bridge.handle({"type": "chat.resume", "chatId": first}) == (True, None)
     assert bridge.chat_id == first and bridge.session.history == history
-    resent = bridge.events_after(live_before)
-    assert resent[0] == {**resent[0], "type": "chat.resumed", "chatId": first}
+    live = bridge.events_after(0)
+    # A telemetry sample may arrive after the cursor and before the resume marker.
+    marker = next(i for i, e in enumerate(live) if e["seq"] > live_before and e["type"] == "chat.resumed")
+    resent = live[marker:]
+    assert resent[0]["chatId"] == first
     # The saved runs come back with fresh ids, unused anywhere in this live log so far.
-    earlier = set(run_ids(bridge.events_after(0)[: -len(resent)]))
-    assert len(run_ids(resent)) == 2 and not earlier & set(run_ids(resent))
+    earlier = set(run_ids(live[:marker]))
+    resumed = set(run_ids(resent))
+    assert len(run_ids(resent)) == 2 and len(resumed) == 2 and not earlier & resumed
     assert all(e.get("chatId") == first for e in resent if e["type"] == "run.started")
-    assert all(e["t"] <= resent[-1]["t"] for e in resent)  # backdated, not in the future
+    assert all(e["t"] <= resent[0]["t"] for e in resent if e.get("runId") in resumed)
     assert store.get(first)["events"] == saved_before  # nothing saved twice
     assert bridge.handle({"type": "chat.resume", "chatId": first}) == (True, None)  # already current
 

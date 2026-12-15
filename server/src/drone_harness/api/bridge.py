@@ -39,7 +39,9 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
-from drone_harness.planner.llm import THINKING_EFFORTS, ThinkingEffort
+from drone_harness.planner.llm import (
+    THINKING_EFFORTS, ThinkingEffort, available_model_choices, supports_thinking,
+)
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -53,9 +55,30 @@ _FLIPS = {"f": "forward", "b": "back", "l": "left", "r": "right"}
 _OUTCOMES = {"completed": "success", "failed": "failed", "rejected": "failed", "cancelled": "stopped"}
 
 
+def _model_descriptor(model_id: str, provider: str | None, can_think: bool) -> dict:
+    raw_choices = available_model_choices(provider, model_id) if provider else ()
+    choices = [
+        {
+            "id": choice_id,
+            "label": label,
+            **({"supportsThinking": True} if provider and supports_thinking(provider, choice_id) else {}),
+        }
+        for choice_id, label in raw_choices
+    ]
+    return {
+        "id": model_id,
+        **({"supportsThinking": True} if can_think else {}),
+        **({"choices": choices} if len(choices) > 1 else {}),
+    }
+
+
 def _next_model(planner) -> dict:
-    """The contract's model for the next run: its id, and whether a run may ask it to think."""
-    return {"id": planner.model, **({"supportsThinking": True} if getattr(planner, "supports_thinking", False) else {})}
+    """The contract's model for the next run: its id, thinking support, and available choices."""
+    return _model_descriptor(
+        planner.model,
+        getattr(planner, "provider", None),
+        bool(getattr(planner, "supports_thinking", False)),
+    )
 
 
 def _thinking_mode(message: dict) -> bool | ThinkingEffort | None:
@@ -63,6 +86,17 @@ def _thinking_mode(message: dict) -> bool | ThinkingEffort | None:
     if thinking is None or isinstance(thinking, bool) or thinking in THINKING_EFFORTS:
         return thinking
     raise ValueError("Choose Instant, Low, High, or Max.")
+
+
+def _requested_model(message: dict) -> str | None:
+    model = message.get("model")
+    if model is None:
+        return None
+    if isinstance(model, dict):
+        model_id = model.get("id")
+        if isinstance(model_id, str) and model_id.strip():
+            return model_id.strip()
+    raise ValueError("Choose a valid model.")
 
 
 def _wrap(deg: float) -> float:
@@ -403,7 +437,7 @@ class ContractBridge:
             self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
             return
         if kind == "model.configured":
-            model = {"id": e["model"], **({"supportsThinking": True} if e.get("supports_thinking") else {})}
+            model = _model_descriptor(e["model"], e.get("provider"), bool(e.get("supports_thinking")))
             self._session_event = {**self._session_event, "llm": True, "model": model}
             self._emit("model.configured", model=model)
             self._emit("link.status", link="pi_llm", state="ok")
@@ -668,7 +702,7 @@ class ContractBridge:
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
-                s.submit(text, thinking=_thinking_mode(message))
+                s.submit(text, thinking=_thinking_mode(message), model=_requested_model(message))
             elif kind == "plan.approve":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
@@ -684,15 +718,16 @@ class ContractBridge:
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter a message of 1–1000 characters."
                 thinking = _thinking_mode(message)
+                model = _requested_model(message)
                 prompt = s.prompt
                 if prompt and prompt["kind"] == "question":
-                    s.reply(prompt["id"], text=text)  # the answer belongs to its run, in that run's mode
+                    s.reply(prompt["id"], text=text)  # the answer belongs to its run, in that run's model and mode
                 elif prompt and prompt["kind"] == "approval":
                     return False, "Approve the plan, or type /land to cancel it."
                 elif s.busy:
                     return False, "The drone is flying a plan. Type /hover to stop it first."
                 else:
-                    s.submit(text, thinking=thinking)  # a follow-up in the same conversation
+                    s.submit(text, thinking=thinking, model=model)  # a follow-up in the same conversation
             elif kind == "safety.stop":
                 action = message.get("action")
                 if action == "hold":

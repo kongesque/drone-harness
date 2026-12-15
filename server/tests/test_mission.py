@@ -235,6 +235,25 @@ def test_thinking_is_refused_for_a_model_without_it(sim_drone):
         session.close()
 
 
+def test_per_run_model_override_validates_and_does_not_mutate_default(sim_drone):
+    llm = FakeLLM("tk(1);ld;", ok_review())
+    planner = Planner(llm, model="deepseek-flash", provider="deepseek")
+    session = FlightSession(sim_drone, planner=planner)
+    try:
+        with pytest.raises(ValueError, match="not available"):
+            session.submit("take off", model="gpt-5.4-mini", thinking="high")
+        assert not session.busy and not llm.requests
+
+        session.submit("take off and land", model="deepseek-v4-pro", thinking="high")
+        wait_idle(session)
+        assert session.run.result == "completed"
+        assert session.planner is planner and planner.model == "deepseek-flash" and planner.thinking is False
+        assert [r["model"] for r in llm.requests] == ["deepseek-v4-pro", "deepseek-v4-pro"]
+        assert [r["reasoning_effort"] for r in llm.requests] == ["high", "high"]
+    finally:
+        session.close()
+
+
 @pytest.mark.parametrize(("content", "finish_reason", "expected"), [
     ("<think>tk(1);mf(2);ld;</think>\ntk(1);ld;", "stop", "completed"),
     ("<think>tk(1);mf(2);ld;", "stop", "failed"),

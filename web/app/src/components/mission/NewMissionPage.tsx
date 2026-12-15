@@ -3,7 +3,7 @@ import { sendCommand } from '@/commands/channel'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
-import { useNextRunThinking } from '@/lib/responseMode'
+import { snapshotNextRunConfig } from '@/lib/responseMode'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
 import { isPreflightReady } from '@/events'
 import { FLIGHT_MODE_HINT } from '@/lib/flightMode'
@@ -80,14 +80,15 @@ function QuickFlights() {
   // (a moment later), so the page never grows and jumps when they appear.
   const live = useLiveStore((state) => state.active)
   const flightMode = useLayoutStore((state) => state.flightMode)
-  const thinking = useNextRunThinking()
-  // The same request the message box sends for a typed instruction, with its flight and response modes.
+  // The same request the message box sends for a typed instruction, with its flight, model, and effort choices.
   const fly = async (prompt: string) => {
+    const { model, thinking } = snapshotNextRunConfig()
     const result = await sendCommand({
       type: 'run.start',
       instruction: prompt,
       strategy: 'llm_replan',
       mode: flightMode,
+      model,
       thinking,
     })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)

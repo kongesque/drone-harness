@@ -60,6 +60,10 @@ export interface LayoutStore {
    * How much the model reasons on the next natural-language request. Each visit starts on Instant.
    */
   responseMode: ResponseMode
+  /**
+   * Per-run model override chosen from the composer, or null to follow the configured default.
+   */
+  selectedModel: string | null
   settingsOpen: boolean
   settingsPage: SettingsPage
   searchOpen: boolean
@@ -68,6 +72,7 @@ export interface LayoutStore {
   setAutoOpenLivePanel: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
   setResponseMode: (mode: ResponseMode) => void
+  setSelectedModel: (model: string | null) => void
   setSettingsOpen: (open: boolean) => void
   setSettingsPage: (page: SettingsPage) => void
   setSearchOpen: (open: boolean) => void
@@ -98,6 +103,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   autoOpenLivePanel: remembered.autoOpenLivePanel,
   flightMode: 'sim',
   responseMode: 'instant',
+  selectedModel: null,
   settingsOpen: false,
   settingsPage: 'general',
   searchOpen: false,
@@ -108,6 +114,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   },
   setFlightMode: (flightMode) => set({ flightMode }),
   setResponseMode: (responseMode) => set({ responseMode }),
+  setSelectedModel: (selectedModel) => set({ selectedModel }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSettingsPage: (settingsPage) => set({ settingsPage }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),

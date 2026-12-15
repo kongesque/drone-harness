@@ -184,10 +184,20 @@ export interface SessionStartedEvent extends Base {
   model?: NextModel
 }
 
-/** The model that plans the next run. `supportsThinking`: a run may ask it for Thinking mode. */
+export interface ModelChoice {
+  id: string
+  label: string
+  supportsThinking?: boolean
+}
+
+/**
+ * The model that plans the next run. `supportsThinking`: a run may ask it for Thinking mode.
+ * `choices`: models available on the active provider connection, including the configured model.
+ */
 export interface NextModel {
   id: string
   supportsThinking?: boolean
+  choices?: ModelChoice[]
 }
 
 export interface ModelConfiguredEvent extends Base {
@@ -516,10 +526,10 @@ export type ClientMessage =
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
   /**
-   * While a question is open, the answer (its run keeps its mode). Otherwise a follow-up that starts
-   * the next run, in the given response mode.
+   * While a question is open, the answer (its run keeps its model and mode). Otherwise a follow-up
+   * that starts the next run, with the optional model and response mode.
    */
-  | { type: 'user.message'; runId?: RunId; text: string; thinking?: RequestThinking }
+  | { type: 'user.message'; runId?: RunId; text: string; model?: { id: string; effort?: string }; thinking?: RequestThinking }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }

@@ -16,7 +16,8 @@ from openai import DefaultHttpxClient, OpenAI
 
 from drone_harness.flight.dsl import Envelope
 from .llm import (
-    DEFAULT_BASE_URL, DEFAULT_MODEL, OPENAI_THINKING_MODELS, LLMError, Planner, _env_flag, api_key, supports_thinking,
+    DEFAULT_BASE_URL, DEFAULT_MODEL, OPENAI_THINKING_MODELS, PROVIDER_MODEL_CHOICES,
+    LLMError, Planner, _env_flag, api_key, supports_thinking,
 )
 
 
@@ -32,7 +33,7 @@ class Provider:
 PROVIDERS = {
     "deepseek": Provider(
         "DeepSeek", DEFAULT_BASE_URL, DEFAULT_MODEL, thinking_models=None,
-        model_choices=((DEFAULT_MODEL, "DeepSeek V4.1 Flash"), ("deepseek-v4-pro", "DeepSeek V4 Pro")),
+        model_choices=PROVIDER_MODEL_CHOICES["deepseek"],
     ),
     "openai": Provider("OpenAI", "https://api.openai.com/v1", "gpt-5.4-mini", thinking_models=OPENAI_THINKING_MODELS),
     "compatible": Provider("OpenAI-compatible", "", ""),

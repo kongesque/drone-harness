@@ -24,6 +24,7 @@ import {
   type ProviderDraft,
   type ProviderField,
 } from '@/sources/provider'
+import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 
@@ -406,6 +407,7 @@ export function ModelProvider() {
       } else {
         const saved = await saveProvider(draft)
         useLiveStore.setState({ archivedNextModel: configuredModel(saved) })
+        useLayoutStore.getState().setSelectedModel(null)
         setConfig(saved)
         setDraft(draftFrom(saved))
         setDraftsByProvider({})

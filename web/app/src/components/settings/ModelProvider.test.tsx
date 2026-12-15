@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import {
+  ComposerModelPicker,
   ModelSettingsButton,
-  ResponseModePicker,
+  ThinkingEffortSlider,
 } from '@/components/composer/StartControls'
 import { draftFrom, type ProviderConfig, type ProviderDraft } from '@/sources/provider'
 import { ModelProviderView, type ModelProviderViewProps } from './ModelProvider.tsx'
@@ -121,13 +122,46 @@ describe('composer model control', () => {
     expect(configured).not.toContain('bg-warn')
   })
 
-  it('labels the slider trigger with the current effort and model', () => {
-    const instant = renderToStaticMarkup(<ResponseModePicker modelId="deepseek-flash" mode="instant" onModeChange={() => {}} />)
-    expect(instant).toContain('aria-label="Thinking effort: Instant"')
-    expect(instant).toContain('title="deepseek-v4.1-flash · Instant"')
-    expect(instant).toContain('aria-haspopup="dialog"')
-    expect(renderToStaticMarkup(<ResponseModePicker modelId="gpt-5.4" mode="max" onModeChange={() => {}} />)).toContain(
-      'aria-label="Thinking effort: Max"',
+  it('shows the selected model and thinking effort in one compact picker', () => {
+    const deepseekChoices = [
+      { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', supportsThinking: true },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', supportsThinking: true },
+    ]
+    const instant = renderToStaticMarkup(
+      <ComposerModelPicker
+        model={{ id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', supportsThinking: true, choices: deepseekChoices }}
+        mode="instant"
+        onModelChange={() => {}}
+        onModeChange={() => {}}
+      />,
     )
+    expect(instant).toContain('>DeepSeek V4.1 Flash</span>')
+    expect(instant).not.toContain('>· Instant</span>')
+    expect(instant).toContain('aria-label="Model: DeepSeek V4.1 Flash, thinking Instant"')
+    expect(instant).toContain('title="DeepSeek V4.1 Flash · Instant"')
+    expect(instant).toContain('aria-haspopup="dialog"')
+
+    const proHigh = renderToStaticMarkup(
+      <ComposerModelPicker
+        model={{ id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', supportsThinking: true, choices: deepseekChoices }}
+        mode="high"
+        onModelChange={() => {}}
+        onModeChange={() => {}}
+      />,
+    )
+    expect(proHigh).toContain('>DeepSeek V4 Pro</span>')
+    expect(proHigh).toContain('>· High</span>')
+    expect(proHigh).toContain('aria-label="Model: DeepSeek V4 Pro, thinking High"')
+  })
+
+  it('renders the restyled four-stop thinking slider with accessible semantics and all stops', () => {
+    const html = renderToStaticMarkup(<ThinkingEffortSlider mode="high" onChange={() => {}} />)
+    expect(html).toContain('type="range"')
+    expect(html).toContain('aria-label="Thinking effort"')
+    expect(html).toContain('aria-valuetext="High"')
+    expect(html).toContain('value="2"')
+    for (const stop of ['Instant', 'Low', 'High', 'Max']) {
+      expect(html).toContain(stop)
+    }
   })
 })

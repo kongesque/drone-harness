@@ -86,10 +86,14 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
       sink: missionSink,
       onStatus: (status) => set({ status }),
       onBatch: (batch) => {
+        const wasLoaded = loaded
         hideBacklog()
         // The server named a saved mission: show the name in the sidebar and top bar. The list
         // is fetched again rather than patched, since the server's copy wins over an old event.
         if (batch.some((event) => event.type === 'chat.titled')) void useChatsStore.getState().refresh()
+        if (wasLoaded && batch.some((event) => event.type === 'model.configured')) {
+          useLayoutStore.getState().setSelectedModel(null)
+        }
       },
     })
     set({ active: true, since: options?.fresh ? HIDE_ALL : 0 })
