@@ -78,8 +78,8 @@ function General() {
         </Row>
       </Group>
       <Group label="Interface">
-        <Row label="Open the live panel when a run starts">
-          <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Open the live panel when a run starts" />
+        <Row label="Auto-open the live panel on wide screens">
+          <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Auto-open the live panel on wide screens" />
         </Row>
       </Group>
     </>
@@ -122,7 +122,7 @@ export function SettingsDialog() {
         }}
         className={cn(
           DIALOG_SURFACE,
-          'flex h-[min(640px,calc(100vh-48px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:flex-row',
+          'flex h-[min(640px,calc(100dvh-24px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:h-[min(640px,calc(100dvh-48px))] sm:flex-row',
         )}
       >
         <nav aria-label="Settings pages" className="flex shrink-0 gap-1 overflow-x-auto border-b-[0.5px] border-border p-2.5 sm:w-52 sm:flex-col sm:gap-0.5 sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0 sm:p-3">
@@ -143,7 +143,7 @@ export function SettingsDialog() {
           ))}
         </nav>
 
-        <div className="scrollbar-quiet relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
+        <div className="scrollbar-quiet relative min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8 sm:py-8">
           <DialogTitle className="mb-6 pr-10 text-lg font-medium sm:mb-8">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
           <div className="space-y-8">
             {page === 'general' ? <General /> : page === 'models' ? <ModelProvider /> : <Safety />}

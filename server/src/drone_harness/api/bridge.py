@@ -52,6 +52,11 @@ _FLIPS = {"f": "forward", "b": "back", "l": "left", "r": "right"}
 _OUTCOMES = {"completed": "success", "failed": "failed", "rejected": "failed", "cancelled": "stopped"}
 
 
+def _next_model(planner) -> dict:
+    """The contract's model for the next run: its id, and whether a run may ask it to think."""
+    return {"id": planner.model, **({"supportsThinking": True} if getattr(planner, "supports_thinking", False) else {})}
+
+
 def _wrap(deg: float) -> float:
     return (deg + 180) % 360 - 180
 
@@ -337,8 +342,8 @@ class ContractBridge:
         s = self.session
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
-        # The model that will plan the next run.
-        model = {"model": {"id": s.planner.model}} if s.planner is not None else {}
+        # The model that will plan the next run, and whether a run may ask it to think.
+        model = {"model": _next_model(s.planner)} if s.planner is not None else {}
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=limits, requiresApproval=s.require_approval,
                                          llm=s.planner is not None, **model)
@@ -390,7 +395,7 @@ class ContractBridge:
             self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
             return
         if kind == "model.configured":
-            model = {"id": e["model"]}
+            model = {"id": e["model"], **({"supportsThinking": True} if e.get("supports_thinking") else {})}
             self._session_event = {**self._session_event, "llm": True, "model": model}
             self._emit("model.configured", model=model)
             self._emit("link.status", link="pi_llm", state="ok")
@@ -401,7 +406,9 @@ class ContractBridge:
             self._runs[e["runId"]] = run
             self._latest = run
             planner = self.session.run.planner if self.session.run else None
-            model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
+            model = {}
+            if planner is not None and run.source == "operator":
+                model = {"model": {"id": planner.model, **({"thinking": True} if planner.thinking else {})}}
             titler = self.titler
             if titler is None and self.name_missions and planner is not None:
                 titler = planner.title
@@ -652,7 +659,10 @@ class ContractBridge:
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
-                s.submit(text)
+                thinking = message.get("thinking")
+                if thinking is not None and type(thinking) is not bool:
+                    return False, "Choose Instant or Thinking."
+                s.submit(text, thinking=thinking)
             elif kind == "plan.approve":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
@@ -667,15 +677,18 @@ class ContractBridge:
                 text = message.get("text")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter a message of 1–1000 characters."
+                thinking = message.get("thinking")
+                if thinking is not None and type(thinking) is not bool:
+                    return False, "Choose Instant or Thinking."
                 prompt = s.prompt
                 if prompt and prompt["kind"] == "question":
-                    s.reply(prompt["id"], text=text)
+                    s.reply(prompt["id"], text=text)  # the answer belongs to its run, in that run's mode
                 elif prompt and prompt["kind"] == "approval":
                     return False, "Approve the plan, or type /land to cancel it."
                 elif s.busy:
                     return False, "The drone is flying a plan. Type /hover to stop it first."
                 else:
-                    s.submit(text)  # a follow-up in the same conversation
+                    s.submit(text, thinking=thinking)  # a follow-up in the same conversation
             elif kind == "safety.stop":
                 action = message.get("action")
                 if action == "hold":

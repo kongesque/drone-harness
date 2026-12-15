@@ -28,13 +28,15 @@ To go live, start the flight server first (`cd ../../server && ./scripts/start-s
 
 ## Model provider
 
-Open **Settings → Models** or click the model button in the New mission composer.
-Choose a provider, enter its credentials, and click **Test connection** to check
-that the model replies. **Save connection** updates the composer and applies
-the model to new missions. **Instant** is the default response mode. Choose
-**Thinking** on a supported model to give planning and review more time.
-The flight server stores credentials and the key
-field clears after saving. See the [server setup guide](../../server/README.md#quick-start).
+Open **Settings → Models**, or the model control in the message box. Choose a
+provider, enter its credentials, and click **Test connection** to check that the
+model replies. **Save** updates the composer and applies the model to new
+missions. The flight server stores credentials and the key field clears after
+saving.
+
+On a model that supports it, the message box shows **Instant** or **Thinking**.
+Instant is the default. The choice is sent with each natural-language request,
+and with each follow-up that starts the next run. See the [server setup guide](../../server/README.md#quick-start).
 
 ## Real drone camera and emergency stop
 
@@ -129,3 +131,4 @@ Every event source writes to the same `EventSink`, so components cannot tell a s
 - Use the `@/` alias for imports from `src/`.
 - Add shadcn components with `pnpm dlx shadcn@latest add <component>`.
 - Test viewports: 1440×900 (reference baseline) and 1280×720 (projector).
+- Check narrow layouts at 320×568 and 390×430, plus 768×600 and 844×390 for tablets and landscape phones. Below 900 px the sidebar opens over the page. Below 1200 px, open the live panel from the top bar to keep the conversation clear by default.

@@ -230,6 +230,7 @@ class ProviderSettings:
             "provider": provider,
             "model": config.model if config else defaults.model,
             "thinking": config.thinking if config else False,
+            "supportsThinking": bool(config and supports_thinking(config.provider, config.model)),
             "baseUrl": config.base_url if config and config.base_url != defaults.base_url else "",
             "hasApiKey": bool(config and config.api_key),
             "storage": self._storage,

@@ -30,8 +30,9 @@ pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 
 Open [localhost:5173](http://127.0.0.1:5173). Try `/dsl tk(1);sq(1);ld;`.
 For natural-language commands, open **Settings → Models**, choose a provider,
-and enter its API key. Click **Test connection**, then **Save connection**.
-The next mission uses the saved model immediately.
+and enter its API key. Click **Test connection**, then **Save**.
+The next mission uses the saved model immediately. On a model that supports it,
+choose **Instant** or **Thinking** for each request in the message box.
 
 Without the backend, the UI replays recorded flights. Stop both servers with
 **Ctrl+C** in each terminal.

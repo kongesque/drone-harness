@@ -15,15 +15,15 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server) |
-| Session | `model.configured` | The updated `model.id` for subsequent runs. Marks natural-language planning available |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, and which model (`model.id`, set on the server; `model.supportsThinking` when a run may use Thinking mode) |
+| Session | `model.configured` | The updated `model` for subsequent runs. Marks natural-language planning available |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. |
 | Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
-| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model (`model.thinking` for a Thinking run), retry cap |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
 | Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
@@ -56,9 +56,9 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not running) |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, mode (`sim` or `real`: the backend declines a mode it is not running), and Boolean `thinking` |
 | `plan.approve` | Approve a plan that requires approval |
-| `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer |
+| `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer. Otherwise it starts the next run, with the optional Boolean `thinking` |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
@@ -87,15 +87,22 @@ Inactive viewers also expire.
 
 ## Model settings API
 
-`GET /api/ui/provider` returns provider defaults, the current provider, model,
-reasoning mode (`thinking`), base URL override, key presence, and storage status.
-Each provider's `thinkingModels` lists the models whose mode the app controls.
-It is `null` when all the provider's models support the control. Responses omit credentials.
+`GET /api/ui/provider` returns provider defaults, the current provider and model,
+its Thinking capability (`supportsThinking`), the default reasoning mode (`thinking`),
+base URL override, key presence, and storage status.
+Each provider's `thinkingModels` lists the models that support Thinking mode.
+It is `null` when all the provider's models support it. Responses omit credentials.
 `POST /api/ui/provider/test` and `POST /api/ui/provider` accept `provider`,
 `model`, `baseUrl`, `apiKey`, and the optional Boolean `thinking`. An empty key reuses the stored key only for the
 same provider and base URL. The test issues a model request with the submitted
 settings. Saving persists them and emits `model.configured`. Existing runs keep
 their starting model and mode. The `run.started` event identifies the model.
+
+The saved `thinking` value is only the default for requests that omit a mode.
+The web app sends `thinking` with each natural-language `run.start` and
+follow-up `user.message`, from the composer's Instant/Thinking control. The
+server applies it when it queues the run, so the run's planning and review keep
+that mode. It declines `thinking: true` for a model without Thinking mode.
 
 ## Derived in the UI (not sent)
 

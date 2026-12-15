@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { ModelSettingsButton } from '@/components/composer/StartControls'
+import { describe, expect, it } from 'vitest'
+import {
+  ModelSettingsButton,
+  ResponseModePicker,
+} from '@/components/composer/StartControls'
 import { draftFrom, type ProviderConfig, type ProviderDraft } from '@/sources/provider'
-import { useMissionStore } from '@/store/mission'
 import { ModelProviderView, type ModelProviderViewProps } from './ModelProvider.tsx'
 
 const PROVIDERS: ProviderConfig['providers'] = [
@@ -33,7 +35,6 @@ function renderView(overrides: Partial<ModelProviderViewProps> & { config?: Prov
       draft={draft}
       onSelectProvider={() => {}}
       onEdit={() => {}}
-      onReset={() => {}}
       onSubmit={() => {}}
       {...overrides}
     />,
@@ -41,163 +42,89 @@ function renderView(overrides: Partial<ModelProviderViewProps> & { config?: Prov
 }
 
 describe('ModelProviderView', () => {
-  it('shows unconfigured status clearly when no model provider is saved yet', () => {
-    const config = makeConfig({ hasApiKey: false, storage: null })
-    const html = renderView({ config, draft: draftFrom(config) })
-
-    expect(html).toContain('No model connected')
-    expect(html).toContain('/dsl plans only')
-    expect(html).toContain('Set up connection')
-    expect(html).not.toContain('Reusing saved key')
-  })
-
-  it('emphasizes the active connection while editing a different provider', () => {
-    const config = makeConfig({ provider: 'deepseek', model: 'deepseek-flash', storage: 'keychain' })
-    const editedDraft: ProviderDraft = {
-      provider: 'openai',
-      model: 'gpt-5.4-mini',
-      baseUrl: '',
-      apiKey: '',
+  it('shows only the connection fields and actions', () => {
+    const html = renderView()
+    for (const label of ['Provider', 'Model', 'API key', 'Endpoint', 'Test connection', 'Save']) {
+      expect(html).toContain(label)
     }
-    const html = renderView({ config, draft: editedDraft })
-
-    // Active connection card still displays the live DeepSeek model and keychain storage.
-    expect(html).toContain('Active connection')
-    expect(html).toContain('deepseek-v4.1-flash')
-    expect(html).toContain('API key saved in system keychain')
-
-    // Edited draft clearly indicates unsaved changes and offers Reset.
-    expect(html).toContain('Unsaved changes')
-    expect(html).toContain('Reset')
-    expect(html).toContain('Default: gpt-5.4-mini')
+    expect(html).toContain('aria-label="Provider: DeepSeek"')
+    expect(html).toContain('placeholder="deepseek-flash"')
+    expect(html).toContain('placeholder="https://api.deepseek.com"')
+    // No response mode, summaries, or badges: the mode is chosen in the composer.
+    for (const gone of ['Response mode', 'Thinking', 'Instant', 'Active connection', 'Reset', 'keychain']) {
+      expect(html).not.toContain(gone)
+    }
   })
 
-  it('explains saved-key reuse and keeps the API key input masked', () => {
-    const config = makeConfig()
-    const cleanHtml = renderView({ config })
-    expect(cleanHtml).toContain('Reusing saved key')
-    expect(cleanHtml).toContain('Stored in the system keychain on this computer.')
-    expect(cleanHtml).toContain('type="password"')
-    expect(cleanHtml).not.toContain('type="text" value="sk-')
-    expect(cleanHtml).toContain('All changes saved')
-
-    // Typing a new key keeps it in a password input and offers Keep saved key without exposing plaintext UI controls.
-    const replacingHtml = renderView({
-      config,
-      draft: { ...draftFrom(config), apiKey: 'sk-secret-replacement' },
-    })
-    expect(replacingHtml).toContain('Replacing saved key')
-    expect(replacingHtml).toContain('Keep saved key')
-    expect(replacingHtml).toContain('type="password"')
-
-    // Changing the endpoint warns that the saved key will not be sent to another URL.
-    const customEndpointHtml = renderView({
-      config,
-      draft: { ...draftFrom(config), baseUrl: 'https://gateway.example.com/v1' },
-    })
-    expect(customEndpointHtml).toContain('New key required for custom URL')
-    expect(customEndpointHtml).toContain('For security, the saved key is only reused with https://api.deepseek.com.')
+  it('says when no model is connected', () => {
+    const config = makeConfig({ hasApiKey: false, storage: null })
+    const html = renderView({ config })
+    expect(html).toContain('Not connected. Natural-language missions need a model.')
+    expect(html).toContain('placeholder="Required"')
+    expect(html).not.toContain('disabled=""') // Save is available for a first connection
   })
 
-  it('explains local loopback OpenAI-compatible endpoints', () => {
-    const config = makeConfig()
-    const html = renderView({
-      config,
-      draft: {
-        provider: 'compatible',
-        model: 'qwen2.5:14b',
-        baseUrl: 'http://127.0.0.1:11434/v1',
-        apiKey: '',
-      },
-    })
-
-    expect(html).toContain('Optional on localhost')
-    expect(html).toContain('Local loopback endpoint — HTTP is allowed and an API key is optional.')
-    expect(html).not.toContain('Response mode')
-  })
-
-  it('starts in Instant mode and keeps the active mode visible while editing Thinking', () => {
+  it('keeps the key masked and only reuses the saved key for its own endpoint', () => {
     const config = makeConfig()
     const clean = renderView({ config })
-    expect(clean).toMatch(/data-state="checked"[^>]*value="instant"/)
-    expect(clean).toContain('Instant · https://api.deepseek.com')
+    expect(clean).toContain('type="password"')
+    expect(clean).toContain('placeholder="Saved key"')
+    expect(clean).toMatch(/type="submit"[^>]*disabled=""/) // nothing to save
 
-    const edited = renderView({ config, draft: { ...draftFrom(config), thinking: true } })
-    expect(edited).toMatch(/data-state="checked"[^>]*value="thinking"/)
-    expect(edited).toContain('Instant · https://api.deepseek.com')
-    expect(edited).toContain('Unsaved changes')
-    expect(edited).not.toContain('All changes saved')
+    const replacing = renderView({ config, draft: { ...draftFrom(config), apiKey: 'sk-secret-replacement' } })
+    expect(replacing).toContain('type="password"')
+    expect(replacing).toContain('Unsaved changes')
+
+    const otherEndpoint = renderView({ config, draft: { ...draftFrom(config), baseUrl: 'https://gateway.example.com/v1' } })
+    expect(otherEndpoint).toContain('placeholder="Required"')
+    expect(otherEndpoint).toContain('The saved key is only sent to https://api.deepseek.com.')
   })
 
-  it('renders accessible pending, success, and error states', () => {
-    const pendingHtml = renderView({ pending: 'test' })
-    expect(pendingHtml).toContain('aria-busy="true"')
-    expect(pendingHtml).toContain('Testing connection with DeepSeek (deepseek-v4.1-flash)…')
-    expect(pendingHtml).toContain('Testing…')
-
-    const successHtml = renderView({
-      notice: { ok: true, text: 'Model replied in 118 ms. Save connection to use it for missions.' },
+  it('makes the key optional for a local compatible server', () => {
+    const html = renderView({
+      draft: { provider: 'compatible', model: 'qwen2.5:14b', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' },
     })
-    expect(successHtml).toContain('role="status"')
-    expect(successHtml).toContain('Model replied in 118 ms. Save connection to use it for missions.')
+    expect(html).toContain('aria-label="Provider: OpenAI-compatible"')
+    expect(html).toContain('placeholder="Optional on localhost"')
+  })
 
-    const errorHtml = renderView({
-      fieldError: 'apiKey',
-      notice: { ok: false, text: 'The provider rejected the API key.' },
-    })
-    expect(errorHtml).toContain('role="alert"')
-    expect(errorHtml).toContain('aria-invalid="true"')
-    expect(errorHtml).toContain('The provider rejected the API key.')
+  it('reports pending, success, and error states accessibly', () => {
+    const pending = renderView({ pending: 'test' })
+    expect(pending).toContain('aria-busy="true"')
+    expect(pending).toContain('Testing…')
+    expect(pending).toMatch(/<fieldset disabled=""/)
+
+    const success = renderView({ notice: { ok: true, text: 'Replied in 118 ms.' } })
+    expect(success).toMatch(/role="status"[^>]*>Replied in 118 ms\./)
+
+    const error = renderView({ fieldError: 'apiKey', notice: { ok: false, text: 'The provider rejected the API key.' } })
+    expect(error).toContain('role="alert"')
+    expect(error).toMatch(/aria-invalid="true" aria-describedby="[^"]*-status"/)
+    expect(error).toContain('The provider rejected the API key.')
+
+    const warning = renderView({ config: makeConfig({ warning: 'Saved provider settings could not be read.' }) })
+    expect(warning).toContain('Saved provider settings could not be read.')
   })
 })
 
-describe('ModelSettingsButton composer shortcut', () => {
-  beforeEach(() => {
-    useMissionStore.getState().replace([])
+describe('composer model control', () => {
+  it('prompts to set up a model when connected without one, and names a configured model', () => {
+    expect(renderToStaticMarkup(<ModelSettingsButton sessionConnected={false} />)).not.toContain('bg-warn')
+    const unconfigured = renderToStaticMarkup(<ModelSettingsButton sessionConnected modelId="" />)
+    expect(unconfigured).toContain('Set up model')
+    expect(unconfigured).toContain('bg-warn')
+    const configured = renderToStaticMarkup(<ModelSettingsButton sessionConnected modelId="deepseek-flash" />)
+    expect(configured).toContain('deepseek-v4.1-flash')
+    expect(configured).not.toContain('bg-warn')
   })
 
-  it('prompts to set up a model when connected without an LLM and shows the display name once configured', () => {
-    const offlineSession = useMissionStore.getState().mission.session
-    const offlineHtml = renderToStaticMarkup(
-      <ModelSettingsButton sessionConnected={offlineSession !== null} modelId={offlineSession?.model?.id} />,
+  it('labels the response mode and names the model it applies to', () => {
+    const instant = renderToStaticMarkup(<ResponseModePicker modelId="deepseek-flash" mode="instant" />)
+    expect(instant).toContain('aria-label="Response mode: Instant"')
+    expect(instant).toContain('title="deepseek-v4.1-flash · Instant"')
+    expect(instant).toContain('aria-haspopup="menu"')
+    expect(renderToStaticMarkup(<ResponseModePicker modelId="gpt-5.4" mode="thinking" />)).toContain(
+      'aria-label="Response mode: Thinking"',
     )
-    expect(offlineHtml).toContain('Set up model')
-    expect(offlineHtml).not.toContain('bg-warn')
-
-    useMissionStore.getState().replace([
-      {
-        seq: 1,
-        t: 0,
-        type: 'session.started',
-        schemaVersion: 1,
-        mode: 'sim',
-        llm: false,
-        limits: { maxAltitudeCm: 250, minBatteryPct: 20 },
-      },
-    ])
-    const unconfiguredSession = useMissionStore.getState().mission.session
-    const unconfiguredHtml = renderToStaticMarkup(
-      <ModelSettingsButton
-        sessionConnected={unconfiguredSession !== null}
-        modelId={unconfiguredSession?.model?.id}
-      />,
-    )
-    expect(unconfiguredHtml).toContain('Set up model')
-    expect(unconfiguredHtml).toContain('bg-warn')
-
-    useMissionStore.getState().push([
-      {
-        seq: 2,
-        t: 10,
-        type: 'model.configured',
-        model: { id: 'deepseek-flash' },
-      },
-    ])
-    const configuredSession = useMissionStore.getState().mission.session
-    const configuredHtml = renderToStaticMarkup(
-      <ModelSettingsButton sessionConnected={configuredSession !== null} modelId={configuredSession?.model?.id} />,
-    )
-    expect(configuredHtml).toContain('deepseek-v4.1-flash')
-    expect(configuredHtml).not.toContain('bg-warn')
   })
 })

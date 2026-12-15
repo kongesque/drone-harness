@@ -24,7 +24,11 @@ export function SafetyStatus() {
   const error = useSafetyStore((store) => store.error)
 
   return (
-    <div className="flex items-center gap-4" role="group" aria-label="Safety status">
+    <div
+      className="order-last flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 pt-1 pl-10 text-xs [overflow-wrap:anywhere] empty:hidden sm:order-none sm:max-w-[42vw] sm:basis-auto sm:py-0 sm:pl-0 sm:text-sm"
+      role="group"
+      aria-label="Safety status"
+    >
       {error ? (
         <span role="alert" className="text-warn">{error}</span>
       ) : noResponse ? (
@@ -34,7 +38,7 @@ export function SafetyStatus() {
       ) : (
         pending && (
           <span role="status" className="flex items-center gap-1.5 text-text-secondary">
-            <LoaderCircle className="size-3.5 motion-safe:animate-spin" aria-hidden />
+            <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden />
             {PENDING_LABEL[pending]}
           </span>
         )
@@ -42,7 +46,7 @@ export function SafetyStatus() {
 
       {state !== 'normal' && (
         <span className="flex items-center gap-1.5" role="status">
-          <span className={cn('size-1.5 rounded-full', state === 'killed' ? 'bg-danger' : 'bg-warn')} aria-hidden />
+          <span className={cn('size-1.5 shrink-0 rounded-full', state === 'killed' ? 'bg-danger' : 'bg-warn')} aria-hidden />
           <span className="font-medium">{SAFETY_STATE_LABEL[state]}</span>
           {source && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
         </span>

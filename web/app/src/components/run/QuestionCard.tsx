@@ -86,7 +86,7 @@ export function QuestionCard({ runId }: { runId: string }) {
         COMPOSER_FRAME,
         // 4 px in, like the slash menu: rows highlight inside it, and the round keys land 8 px in,
         // right above the message box's plus button.
-        'mb-2 p-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200',
+        'scrollbar-quiet mb-2 max-h-[46dvh] overflow-y-auto overscroll-contain p-1 [overflow-wrap:anywhere] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200',
       )}
     >
       <h2 className="px-3 pt-3 pb-2 text-sm leading-6 font-normal">{question.text}</h2>
@@ -111,7 +111,7 @@ export function QuestionCard({ runId }: { runId: string }) {
         )}
       >
         {/* Your own answer, typed in place: Enter sends it. */}
-        <label className={cn(ROW, 'cursor-text hover:bg-accent focus-within:bg-accent')}>
+        <label className={cn(ROW, 'min-w-0 flex-1 cursor-text gap-2 hover:bg-accent focus-within:bg-accent')}>
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary">
             <Pencil className="size-4" aria-hidden />
           </span>

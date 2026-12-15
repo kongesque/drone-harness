@@ -364,7 +364,45 @@ def test_session_names_the_model_that_plans(sim_drone):
     bridge = ContractBridge(session)
     try:
         started = bridge.events_after(0)[0]
-        assert started["llm"] is True and started["model"] == {"id": "deepseek-flash"}
+        assert started["llm"] is True
+        assert started["model"] == {"id": "deepseek-flash", "supportsThinking": True}
+        session.set_planner(Planner(FakeLLM(), model="llama", provider="compatible"))
+        configured = wait_for(bridge, lambda es: any(e["type"] == "model.configured" for e in es))
+        assert next(e for e in configured if e["type"] == "model.configured")["model"] == {"id": "llama"}
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_the_composer_mode_applies_to_the_next_run(sim_drone):
+    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review())
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash"))
+    bridge = ContractBridge(session)
+    try:
+        assert bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan",
+                              "thinking": True}) == (True, None)
+        wait_for(bridge, finished)
+        time.sleep(0.1)
+        assert bridge.handle({"type": "user.message", "text": "land", "thinking": False}) == (True, None)
+        events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
+        models = [e["model"] for e in events if e["type"] == "run.started"]
+        assert models == [{"id": "deepseek-flash", "thinking": True}, {"id": "deepseek-flash"}]
+        assert [r["extra_body"]["thinking"]["type"] for r in llm.requests] == ["enabled"] * 2 + ["disabled"] * 2
+        declined = bridge.handle({"type": "user.message", "text": "land", "thinking": "yes"})
+        assert declined == (False, "Choose Instant or Thinking.")
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_thinking_is_declined_for_a_model_without_it(sim_drone):
+    session = FlightSession(sim_drone, planner=Planner(FakeLLM(), model="llama", provider="compatible"))
+    bridge = ContractBridge(session)
+    try:
+        accepted, reason = bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan",
+                                          "thinking": True})
+        assert not accepted and "Thinking is unavailable" in reason
+        assert "supportsThinking" not in bridge.events_after(0)[0]["model"]
     finally:
         session.close()
         bridge.close()

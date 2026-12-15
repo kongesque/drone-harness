@@ -26,12 +26,12 @@ export function TopNav() {
   )
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 border-b-[0.5px] border-border px-3 py-1.5 sm:flex-nowrap sm:gap-x-3">
       {/* With the sidebar shut the bar reaches the left edge, so it leaves room for the sidebar
           toggle, which the app shell keeps in that corner. */}
       <div
         className={cn(
-          'group/nav flex min-w-0 items-center gap-1',
+          'group/nav flex min-w-0 flex-1 items-center gap-1',
           rail.open && !rail.overlay ? 'pl-0' : 'pl-10',
           !nameKnown && 'invisible',
         )}
@@ -43,14 +43,14 @@ export function TopNav() {
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="contents sm:flex sm:min-w-0 sm:items-center sm:gap-2">
         <SafetyStatus />
         <IconButton
           label={rightOpen ? 'Hide live session panel' : 'Show live session panel'}
           shortcut={shortcutLabel('B', { alt: true })}
           pressed={rightOpen}
           onClick={toggleRight}
-          className="ml-1"
+          className="sm:ml-1"
         >
           <List />
         </IconButton>

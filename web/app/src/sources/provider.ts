@@ -1,8 +1,11 @@
+import type { NextModel } from '@/events'
+
 export interface ProviderOption {
   id: string
   label: string
   baseUrl: string
   model: string
+  /** Models that offer Thinking mode; null means all of them. The composer offers the mode. */
   thinkingModels?: string[] | null
 }
 
@@ -11,7 +14,6 @@ export interface ProviderDraft {
   model: string
   baseUrl: string
   apiKey: string
-  thinking?: boolean
 }
 
 export type ProviderStorage = 'keychain' | 'private-file' | 'environment'
@@ -19,6 +21,7 @@ export type ProviderStorage = 'keychain' | 'private-file' | 'environment'
 export interface ProviderConfig extends Omit<ProviderDraft, 'apiKey'> {
   providers: ProviderOption[]
   hasApiKey: boolean
+  supportsThinking?: boolean
   storage: ProviderStorage | null
   warning: string | null
 }
@@ -53,16 +56,14 @@ export interface DraftSummary {
   savedKeyBlockedByEndpoint: boolean
   isLoopbackCompatible: boolean
   isDirty: boolean
-  hasEditsFromInitial: boolean
   canSave: boolean
 }
 
 const PROVIDER_PATH = '/api/ui/provider'
 
-export function supportsThinking(provider: ProviderOption | undefined, model: string): boolean {
-  const models = provider?.thinkingModels
-  const alias = (model.trim() || provider?.model || '').replace(/-\d{4}-\d{2}-\d{2}$/, '')
-  return models === null || (models?.includes(alias) ?? false)
+export function configuredModel(config: ProviderConfig | undefined): NextModel | undefined {
+  if (!config?.storage) return undefined
+  return { id: config.model, supportsThinking: config.supportsThinking }
 }
 
 export function normalizeBaseUrl(url: string): string {
@@ -197,7 +198,6 @@ export function draftFrom(config: ProviderConfig): ProviderDraft {
     model: config.model,
     baseUrl: config.baseUrl,
     apiKey: '',
-    thinking: config.thinking ?? false,
   }
 }
 
@@ -220,22 +220,13 @@ export function describeDraft(config: ProviderConfig, draft: ProviderDraft): Dra
     isConfigured && config.hasApiKey && draft.provider === config.provider && !sameConnection
 
   const isLoopbackCompatible = draft.provider === 'compatible' && endpoint.valid && endpoint.loopback
-  const modeChanged = Boolean(draft.thinking) !== Boolean(config.thinking)
-
-  const hasEditsFromInitial =
-    draft.provider !== config.provider ||
-    draft.model.trim() !== config.model ||
-    normalizeBaseUrl(draft.baseUrl) !== normalizeBaseUrl(config.baseUrl) ||
-    draft.apiKey !== '' ||
-    modeChanged
 
   const isDirty =
     isConfigured &&
     (draft.provider !== config.provider ||
       effectiveModel !== config.model ||
       endpoint.effective !== activeBaseUrl ||
-      draft.apiKey !== '' ||
-      modeChanged)
+      draft.apiKey !== '')
 
   const canSave = isDirty || !isConfigured || config.storage === 'environment' || Boolean(config.warning)
 
@@ -251,7 +242,6 @@ export function describeDraft(config: ProviderConfig, draft: ProviderDraft): Dra
     savedKeyBlockedByEndpoint,
     isLoopbackCompatible,
     isDirty,
-    hasEditsFromInitial,
     canSave,
   }
 }
@@ -308,7 +298,7 @@ export function validateDraft(config: ProviderConfig, draft: ProviderDraft): Pro
     return {
       field: 'apiKey',
       message: summary.savedKeyBlockedByEndpoint
-        ? 'Enter an API key for this custom endpoint, or restore the saved endpoint to reuse the stored key.'
+        ? 'Enter an API key for this endpoint.'
         : 'Enter an API key for this provider and base URL.',
     }
   }
@@ -351,7 +341,7 @@ async function request<T>(
   return body as T
 }
 
-export function loadProvider(signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ProviderConfig> {
+export function loadProvider(signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<ProviderConfig> {
   return request(PROVIDER_PATH, 'Could not load provider settings from the flight server.', undefined, signal, fetcher)
 }
 

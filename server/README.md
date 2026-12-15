@@ -39,12 +39,15 @@ edit the model ID or base URL if needed. For a compatible endpoint, enter its
 model ID and base URL. A compatible endpoint on loopback can run without a key.
 Remote URLs require HTTPS.
 
-**Test connection** sends a short request to the selected model. **Save
-connection** applies the settings to new missions immediately. A mission in
-progress keeps the model and mode it started with.
+**Test connection** sends a short request to the selected model. **Save**
+applies the settings to new missions immediately. A mission in progress keeps
+the model and mode it started with.
 
-**Instant** is the default. Choose **Thinking** to give DeepSeek or a supported
-OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan.
+The message box sets the response mode for each request. **Instant** is the
+default. Choose **Thinking** to give DeepSeek or a supported OpenAI GPT-5.4
+model time to reason before drafting and reviewing a plan. The choice applies
+from the next request, with no restart or new save. A run keeps the mode it
+was sent with, including while it waits for an answer to its question.
 The flight server processes only the final reply and checks the plan against
 the flight envelope before execution. An incomplete planning reply ends the run
 before it sends flight commands. OpenAI-compatible endpoints control their own reasoning mode.
@@ -54,13 +57,13 @@ For a virtual environment created before Models settings was added, run
 `uv pip install --python .venv/bin/python -e .` from `server/` to install keychain support.
 Hosts without a usable keychain save an unencrypted, owner-only file at
 `$XDG_CONFIG_HOME/drone-harness/provider.json` (or
-`~/.config/drone-harness/provider.json`). The Models page shows where the
-connection was saved. Leave the key field blank to reuse the key for the same
-provider and base URL.
+`~/.config/drone-harness/provider.json`). Leave the key field blank to reuse
+the key for the same provider and base URL.
 
 An existing DeepSeek `.env` remains a fallback until a connection is saved.
 Save it from the Models page to move the active configuration into the app.
-An existing `DRONE_HARNESS_THINKING=1` setting carries over as Thinking mode.
+An existing `DRONE_HARNESS_THINKING=1` setting, or a saved Thinking mode,
+remains the default for API callers that do not send a mode.
 
 ## Flying the real drone
 

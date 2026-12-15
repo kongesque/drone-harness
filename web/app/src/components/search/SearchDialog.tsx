@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react'
-import { Drone, Search } from 'lucide-react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Drone, Search, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DIALOG_SURFACE, MENU_ITEM } from '@/components/ui/surface'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
@@ -61,9 +62,14 @@ function Palette({ onClose }: { onClose: () => void }) {
           aria-label="Search missions"
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
+        <DialogClose asChild>
+          <Button variant="ghost" size="icon" aria-label="Close search">
+            <X aria-hidden />
+          </Button>
+        </DialogClose>
       </div>
 
-      <div id={listId} role="listbox" aria-label="Missions" className="scrollbar-quiet max-h-[min(420px,50vh)] overflow-y-auto p-1">
+      <div id={listId} role="listbox" aria-label="Missions" className="scrollbar-quiet max-h-[min(420px,50dvh)] overflow-y-auto overscroll-contain p-1">
         {results.length === 0 ? (
           <p className="px-3 py-8 text-center text-text-secondary">
             {missions.length === 0 ? 'No saved missions yet.' : 'No missions match.'}
@@ -111,7 +117,7 @@ export function SearchDialog() {
         onEscapeKeyDown={(event) => {
           if (requestHoldIfPossible()) event.preventDefault()
         }}
-        className={cn(DIALOG_SURFACE, 'top-[34%] w-[min(560px,calc(100vw-48px))] overflow-hidden bg-popover')}
+        className={cn(DIALOG_SURFACE, 'w-[min(560px,calc(100vw-24px))] overflow-hidden bg-popover sm:[@media(min-height:600px)]:top-[34%]')}
       >
         <DialogTitle className="sr-only">Search missions</DialogTitle>
         <Palette onClose={() => setOpen(false)} />

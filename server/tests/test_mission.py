@@ -183,6 +183,57 @@ def test_thinking_mission_only_flies_the_final_answer(sim_drone, monkeypatch):
         session.close()
 
 
+def _thinking_requests(llm):
+    return [request["extra_body"]["thinking"]["type"] for request in llm.requests]
+
+
+def test_each_run_can_choose_its_response_mode(sim_drone):
+    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review(), "tk(1);", ok_review())
+    planner = Planner(llm, model="deepseek-flash")
+    session = FlightSession(sim_drone, planner=planner)
+    try:
+        session.submit("take off", thinking=True)
+        wait_idle(session)
+        assert _thinking_requests(llm) == ["enabled", "enabled"]
+        assert session.planner is planner and planner.thinking is False  # the saved default is unchanged
+
+        session.submit("land", thinking=False)
+        wait_idle(session)
+        session.submit("take off again")  # a caller that sends no mode keeps the configured default
+        wait_idle(session)
+        assert _thinking_requests(llm)[2:] == ["disabled"] * 4
+        assert session.run.result == "completed"
+    finally:
+        session.close()
+
+
+def test_a_question_keeps_the_mode_its_run_was_queued_with(sim_drone):
+    llm = FakeLLM('l("How high?");', "tk(1);", ok_review())
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash"))
+    try:
+        session.submit("take off", thinking=True)
+        prompt = _wait_prompt(session, "question")
+        session.reply(prompt["id"], text="1 m")
+        wait_idle(session)
+        assert session.run.result == "completed"
+        assert _thinking_requests(llm) == ["enabled"] * 3
+    finally:
+        session.close()
+
+
+def test_thinking_is_refused_for_a_model_without_it(sim_drone):
+    session = FlightSession(sim_drone, planner=Planner(FakeLLM(), model="llama", provider="compatible"))
+    try:
+        with pytest.raises(ValueError, match="Thinking is unavailable"):
+            session.submit("take off", thinking=True)
+        assert not session.busy
+        session.submit("/dsl tk(1);ld;", thinking=True)  # explicit plans never ask the model
+        wait_idle(session)
+        assert session.run.result == "completed"
+    finally:
+        session.close()
+
+
 @pytest.mark.parametrize(("content", "finish_reason", "expected"), [
     ("<think>tk(1);mf(2);ld;</think>\ntk(1);ld;", "stop", "completed"),
     ("<think>tk(1);mf(2);ld;", "stop", "failed"),

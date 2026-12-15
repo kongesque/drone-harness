@@ -181,12 +181,18 @@ export interface SessionStartedEvent extends Base {
   /** Natural-language planning is available. Without it only explicit plans (`/dsl ...`) fly. */
   llm?: boolean
   /** The model for the next run. Absent without an LLM. */
-  model?: { id: string }
+  model?: NextModel
+}
+
+/** The model that plans the next run. `supportsThinking`: a run may ask it for Thinking mode. */
+export interface NextModel {
+  id: string
+  supportsThinking?: boolean
 }
 
 export interface ModelConfiguredEvent extends Base {
   type: 'model.configured'
-  model: { id: string }
+  model: NextModel
 }
 
 export interface LinkStatusEvent extends Base {
@@ -248,7 +254,8 @@ export interface RunStartedEvent extends Base {
   scenarioId?: string
   /** Set when a fault is being injected on purpose. The UI must label it. */
   fault?: { id: string; label: string }
-  model?: { id: string; effort?: string }
+  /** `thinking`: the run plans and reviews in Thinking mode. */
+  model?: { id: string; effort?: string; thinking?: boolean }
   retryCap: number
   seed?: number
   /** The saved mission (chat) this run belongs to, when the backend saves missions. */
@@ -501,9 +508,15 @@ export type ClientMessage =
       model?: { id: string; effort?: string }
       /** Where to fly: the simulator or the real drone. The backend decides whether it can. */
       mode?: Mode
+      /** Response mode for this run's planning and review. Absent keeps the server's default. */
+      thinking?: boolean
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
-  | { type: 'user.message'; runId?: RunId; text: string }
+  /**
+   * While a question is open, the answer (its run keeps its mode). Otherwise a follow-up that starts
+   * the next run, in the given response mode.
+   */
+  | { type: 'user.message'; runId?: RunId; text: string; thinking?: boolean }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }

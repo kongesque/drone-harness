@@ -6,7 +6,6 @@ import {
   isLoopbackHost,
   loadProvider,
   saveProvider,
-  supportsThinking,
   testProvider,
   validateDraft,
   type ProviderConfig,
@@ -124,19 +123,20 @@ describe('endpoint inspection and loopback detection', () => {
 })
 
 describe('describeDraft and validateDraft', () => {
-  it('offers Thinking for supported models and enables saving a mode-only edit', () => {
-    const [deepseek, openai, compatible] = PROVIDERS
-    expect(supportsThinking(deepseek, 'deepseek-flash')).toBe(true)
-    expect(supportsThinking(openai, '')).toBe(true)
-    expect(supportsThinking(openai, 'gpt-5.4-mini-2026-03-17')).toBe(true)
-    expect(supportsThinking(openai, 'gpt-4.1')).toBe(false)
-    expect(supportsThinking(compatible, 'gpt-5.4-mini')).toBe(false)
+  it('leaves the response mode out of settings, so saving keeps the server default', async () => {
+    // A server that still reports a saved default mode (from an older app or the environment).
+    const config = { ...makeConfig(), thinking: true } as ProviderConfig
+    const draft = draftFrom(config)
+    expect(draft).not.toHaveProperty('thinking')
+    expect(describeDraft(config, draft)).toMatchObject({ isDirty: false, canSave: false, savedKey: true })
 
-    const config = makeConfig({ thinking: true })
-    expect(draftFrom(config).thinking).toBe(true)
-    expect(describeDraft(config, { ...draftFrom(config), thinking: false })).toMatchObject({
-      isDirty: true, hasEditsFromInitial: true, canSave: true, savedKey: true,
-    })
+    let body = ''
+    const fetcher = (async (_path: string, init?: RequestInit) => {
+      body = String(init?.body)
+      return Response.json(config)
+    }) as unknown as typeof fetch
+    await saveProvider(draft, fetcher)
+    expect(JSON.parse(body)).toEqual({ provider: 'deepseek', model: 'deepseek-flash', baseUrl: '', apiKey: '' })
   })
 
   it('distinguishes unconfigured state from an active saved connection', () => {
@@ -187,7 +187,7 @@ describe('describeDraft and validateDraft', () => {
     })
     expect(validateDraft(config, differentUrl)).toEqual({
       field: 'apiKey',
-      message: 'Enter an API key for this custom endpoint, or restore the saved endpoint to reuse the stored key.',
+      message: 'Enter an API key for this endpoint.',
     })
   })
 

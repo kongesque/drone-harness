@@ -1,6 +1,7 @@
 """LLM planning and plan review over an OpenAI-compatible API (DeepSeek by default)."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from importlib.resources import files
 import json
@@ -157,6 +158,20 @@ class Planner:
         # DeepSeek models think by default; reasoning tokens count against max_tokens and
         # can use the whole budget before any answer is written. Off unless asked for.
         self.thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
+
+    @property
+    def supports_thinking(self) -> bool:
+        return supports_thinking(self.provider, self.model)
+
+    def with_thinking(self, thinking: bool) -> Planner:
+        """This planner in another response mode, sharing its client. For one run's request."""
+        if thinking == self.thinking:
+            return self
+        if thinking and not self.supports_thinking:
+            raise ValueError("Thinking is unavailable for this model. Choose Instant.")
+        planner = copy.copy(self)
+        planner.thinking = thinking
+        return planner
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
