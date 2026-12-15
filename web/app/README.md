@@ -33,10 +33,9 @@ the grounded aircraft's SDK replies and telemetry. The test works with the
 simulator backend as soon as the computer joins the aircraft's Wi-Fi. It
 reports the aircraft's battery on success.
 
-Click **Camera** below the composer on **New mission**. The right panel opens
-before you submit a mission and shows the onboard feed once the real-drone
-backend is connected. Closing the panel pauses the feed. During a mission,
-the same feed is in the live session panel.
+With a real-drone backend connected, open **Show live session panel** to see
+the onboard camera. You can open the panel before starting a mission. Closing
+the panel pauses the feed.
 
 Type `/kill` in the composer and hold Enter for one second to send the
 motor-cut command. Use `/land` for a controlled landing.

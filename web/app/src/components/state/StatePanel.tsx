@@ -1,4 +1,3 @@
-import { VideoOff } from 'lucide-react'
 import { FLIGHT_STATE_LABEL } from '@/lib/status'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
@@ -88,31 +87,19 @@ function Readings({ runId }: { runId: string }) {
  * sections 24 px apart, each with a small muted label like the rail's "Recent". It follows the most recent run. The safety limit shows up where it
  * matters, as the red line on the altitude chart, not as a separate block.
  */
-export function StatePanel({ liveCamera, cameraOnly }: { liveCamera: boolean; cameraOnly: boolean }) {
+export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
 
   return (
     <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
-      {liveCamera ? <LiveDroneCamera /> : cameraOnly ? (
-        <div className="grid aspect-[4/3] place-items-center rounded-dialog bg-card px-6 text-center">
-          <div className="space-y-2">
-            <VideoOff className="mx-auto size-5 text-muted-foreground" aria-hidden />
-            <p className="text-sm font-medium">Camera disconnected</p>
-            <p className="text-xs leading-5 text-muted-foreground">
-              Join the aircraft’s Wi-Fi and start the real-drone backend to see the live feed.
-            </p>
-          </div>
-        </div>
-      ) : <DroneCamera />}
-      {!cameraOnly && (
-        runId ? (
-          <>
-            <Readings runId={runId} />
-            <FlightRecorder runId={runId} />
-          </>
-        ) : (
-          <p className="py-10 text-center text-text-secondary">No telemetry</p>
-        )
+      {liveCamera ? <LiveDroneCamera /> : <DroneCamera />}
+      {runId ? (
+        <>
+          <Readings runId={runId} />
+          <FlightRecorder runId={runId} />
+        </>
+      ) : (
+        <p className="py-10 text-center text-text-secondary">No telemetry</p>
       )}
     </div>
   )

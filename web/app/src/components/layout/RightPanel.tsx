@@ -1,11 +1,9 @@
-import { X } from 'lucide-react'
 import { StatePanel } from '@/components/state/StatePanel'
 import { useCompact } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
-import { useHasMission, useLiveDrone, useLiveStore } from '@/store/live'
-import { IconButton } from './IconButton'
+import { useHasMission, useLiveDrone } from '@/store/live'
 
 /**
  * The live session panel. It opens and closes at once. When closed it is `inert`, so it cannot
@@ -18,18 +16,15 @@ export function RightPanel() {
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
   const liveDrone = useLiveDrone()
-  const detected = useLiveStore((state) => state.available !== null)
-  const cameraOnly = !hasMission
   const opening = useChatsStore((state) => state.opening !== null)
-  const open = wanted && (hasMission || detected) && !opening
+  const open = wanted && (hasMission || liveDrone) && !opening
   // Keep the chat column steady while loading, with the previous mission's panel hidden.
   const reserveSpace = wanted && opening && !compact
   return (
     <>
       {compact && open && <div className="absolute inset-0 z-10 bg-overlay" onClick={() => setOpen(false)} aria-hidden />}
       <aside
-        id="drone-session-panel"
-        aria-label={cameraOnly ? 'Drone camera' : 'Live session'}
+        aria-label="Live session"
         inert={!open}
         className={cn(
           'shrink-0 overflow-hidden bg-background',
@@ -39,20 +34,8 @@ export function RightPanel() {
           compact && open && 'shadow-2xl',
         )}
       >
-        <div className={cn('flex h-full w-full flex-col', reserveSpace && 'hidden')}>
-          {cameraOnly && open && (
-            <header className="flex shrink-0 items-center justify-between gap-2 px-4 pt-2">
-              <h2 className="text-sm font-medium">Camera</h2>
-              <IconButton label="Close camera panel" onClick={() => setOpen(false)}>
-                <X />
-              </IconButton>
-            </header>
-          )}
-          {(open || (hasMission && !liveDrone)) && (
-            <div className="min-h-0 flex-1">
-              <StatePanel liveCamera={liveDrone} cameraOnly={cameraOnly} />
-            </div>
-          )}
+        <div className={cn('h-full w-full', reserveSpace && 'hidden')}>
+          {(!liveDrone || open) && <StatePanel liveCamera={liveDrone} />}
         </div>
       </aside>
     </>
