@@ -7,8 +7,9 @@ import { useMissionStore } from '@/store/mission'
 const RETRY_MS = 3000
 
 /**
- * While Drone is chosen and the drone is not answering, keeps trying: joining its Wi-Fi is enough.
- * A simulator mission on screen is left alone, since switching would take it away.
+ * While the server is not flying the side that was chosen, or the drone is not answering, keeps
+ * trying: joining its Wi-Fi, or landing, is enough. A mission on screen is left alone, since
+ * switching would take it away.
  */
 export function useKeepConnecting(): void {
   const wanted = useLayoutStore((state) => state.flightMode)
@@ -21,8 +22,8 @@ export function useKeepConnecting(): void {
   const apply = useDroneSwitchStore((state) => state.apply)
 
   const missing =
-    following && wanted === 'real' &&
-    (flying === 'sim' ? settingsOpen || !hasMission : flying === 'real' && linkDown)
+    following && flying !== undefined &&
+    (flying === wanted ? wanted === 'real' && linkDown : settingsOpen || !hasMission)
 
   useEffect(() => {
     if (!missing || connecting) return
