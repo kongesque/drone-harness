@@ -1,10 +1,11 @@
+import threading
 import time
 
 import pytest
 
 from conftest import FakeLLM, ok_review
 from drone_harness.planner import Planner, parse_draft
-from drone_harness.planner.llm import THINKING_MAX_TOKENS, clean_title
+from drone_harness.planner.llm import THINKING_MAX_TOKENS, THINKING_TIMEOUT_S, clean_title
 from drone_harness.mission import FlightSession
 
 
@@ -103,6 +104,37 @@ def test_land_cancels_and_lands(sim_drone):
     session.close()
 
 
+@pytest.mark.parametrize("stop", ["land", "hold"])
+@pytest.mark.parametrize("stuck", ["plan", "review"])
+def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
+    reply = threading.Event()
+
+    class SlowLLM(FakeLLM):
+        def create(self, **request):
+            if len(self.requests) == (0 if stuck == "plan" else 1):
+                self.requests.append(request)
+                reply.wait(30)  # still thinking
+                raise RuntimeError("never read")
+            return super().create(**request)
+
+    llm = SlowLLM("tk(1);ld;")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=True))
+    try:
+        session.submit("hop")
+        deadline = time.monotonic() + 5
+        while len(llm.requests) < (1 if stuck == "plan" else 2) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        started = time.monotonic()
+        getattr(session, stop)()
+        wait_idle(session)
+        assert time.monotonic() - started < 2
+        assert session.run.result == "cancelled" and not sim_drone.flying
+        assert len(llm.requests) == (1 if stuck == "plan" else 2)  # no review after the stop
+    finally:
+        reply.set()
+        session.close()
+
+
 def test_natural_language_needs_api_key(sim_drone):
     session = FlightSession(sim_drone)
     with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
@@ -134,7 +166,7 @@ def test_thinking_can_be_turned_on_for_one_run():
     planner.plan("land", {"flying": False}, [])
     first = llm.requests[0]
     assert "extra_body" not in first and first["reasoning_effort"] == "max"
-    assert first["max_tokens"] == THINKING_MAX_TOKENS["max"]
+    assert first["max_tokens"] == THINKING_MAX_TOKENS and first["timeout"] == THINKING_TIMEOUT_S["max"]
     assert llm.requests[1]["extra_body"] == {"thinking": {"type": "disabled"}}
 
 

@@ -17,9 +17,13 @@ MODELS = (DEFAULT_MODEL, "deepseek-v4-pro")  # what a request may ask for
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
 # "instant" turns reasoning off; the others are DeepSeek's reasoning_effort levels.
 EFFORTS = ("instant", "low", "high", "max")
-# Reasoning tokens count against max_tokens, so a thinking call needs far more than its answer.
-THINKING_MAX_TOKENS = {"low": 4096, "high": 16384, "max": 32768}
-MAX_EFFORT_TIMEOUT_S = 120  # the others keep the client's 60 s
+# Reasoning tokens count against max_tokens, and their number swings widely: even "low" used
+# 1,800 to 8,500 on hard requests. A tight limit returns no answer at all, so this one only stops
+# a runaway (it is DeepSeek's own default for thinking). The time limit bounds the wait.
+THINKING_MAX_TOKENS = 65536
+# About twice the slowest reply measured on hard requests: low 30 s, high 63 s, max 110 s.
+# The client retries once, so a dead request can take twice this to fail. Land and Hold do not wait.
+THINKING_TIMEOUT_S = {"low": 60, "high": 120, "max": 180}
 
 
 def api_key() -> str | None:
@@ -167,10 +171,9 @@ class Planner:
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
         if self.effort != "instant" and purpose != "title":  # a mission name needs no reasoning
-            max_tokens = THINKING_MAX_TOKENS[self.effort]
+            max_tokens = THINKING_MAX_TOKENS
             extra["reasoning_effort"] = self.effort
-            if self.effort == "max":
-                extra["timeout"] = MAX_EFFORT_TIMEOUT_S
+            extra["timeout"] = THINKING_TIMEOUT_S[self.effort]
         else:
             extra["extra_body"] = {"thinking": {"type": "disabled"}}
         response = self.client.chat.completions.create(model=self.model, messages=messages, temperature=0,

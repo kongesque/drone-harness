@@ -33,6 +33,10 @@ class Busy(RuntimeError):
     pass
 
 
+class _Cancelled(Exception):
+    """The operator stopped the run while a model call was still waiting for its reply."""
+
+
 @dataclass
 class Run:
     id: int
@@ -361,6 +365,29 @@ class FlightSession:
                              completion_tokens=call.completion_tokens,
                              summary=f"{call.purpose.capitalize()} answered in {call.latency_ms / 1000:.1f} s")
 
+    def _await(self, call):
+        """Run a model call, but stop waiting as soon as the operator cancels, so that Land and Hold
+        never wait for a model that is still thinking. The abandoned request finishes on its own
+        thread and its answer is thrown away."""
+        done: queue.Queue = queue.Queue(maxsize=1)
+
+        def work():
+            try:
+                done.put((call(), None))
+            except Exception as exc:
+                done.put((None, exc))
+
+        threading.Thread(target=work, name="model-call", daemon=True).start()
+        while not self._cancel.is_set():
+            try:
+                value, error = done.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if error is not None:
+                raise error
+            return value
+        raise _Cancelled("stopped by the operator")
+
     def _plan(self, run: Run) -> str | None:
         """Draft, check, and review a plan. Returns DSL, or None after finishing the run."""
         planner = self.planner.with_model(run.model).with_effort(run.effort)
@@ -370,8 +397,12 @@ class FlightSession:
                 return None
             self._update(run, phase="planning", summary="Planning…")
             call_id = self._llm_started(run, "plan")
+            state, history = self._state_for_planner(), list(self.history)
             try:
-                draft = planner.plan(task, self._state_for_planner(), self.history, feedback)
+                draft = self._await(lambda: planner.plan(task, state, history, feedback))
+            except _Cancelled as exc:
+                self._llm_failed(run, call_id, "plan", exc)
+                return None
             except Exception as exc:
                 self._llm_failed(run, call_id, "plan", exc)
                 self._finish(run, "failed", f"Planner request failed: {exc}")
@@ -392,8 +423,12 @@ class FlightSession:
                 if self.review_enabled:
                     self._update(run, phase="reviewing", plan=dsl, summary="Reviewing the plan…")
                     call_id = self._llm_started(run, "review")
+                    state, history = self._state_for_planner(), list(self.history)
                     try:
-                        review = planner.review(task, dsl, self._state_for_planner(), self.history)
+                        review = self._await(lambda: planner.review(task, dsl, state, history))
+                    except _Cancelled as exc:
+                        self._llm_failed(run, call_id, "review", exc)
+                        return None
                     except Exception as exc:
                         review = None
                         self._llm_failed(run, call_id, "review", exc)
