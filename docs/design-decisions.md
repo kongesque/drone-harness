@@ -108,7 +108,7 @@ The diagram assumes the T3U carries the drone link and the Pi's other interfaces
 
 ### 4.4 Stop paths and policies
 
-- **UI controls:** the slash commands `/hover`, `/resume`, `/land`, and `/kill` in the message box (kill needs Enter held for one second), and **Esc, which is Hold from anywhere**, even with the message box focused. See 5.11 for why they are not buttons.
+- **UI controls:** the slash commands `/hover`, `/resume`, `/land`, and `/kill` in the message box (kill needs Enter held for one second), and **Esc, which is Hold from anywhere while a run is going**, even with the message box focused. See 5.11 for why they are not buttons.
 - **Physical button on the Pi:** wired to a GPIO pin or a USB button. A small standalone process sends `land` (or `emergency`) straight to the drone, independent of the Mac, network, web server, and agent. Whether the Tello accepts commands from a second process **must be verified on hardware**.
 - **Pre-flight button test:** the checklist requires pressing the physical button, and it turns green only when the Pi detects it.
 - **Optional:** a stop-only `/stop` page on the Pi for a phone. This only works if the phone can reach the Pi.
@@ -332,7 +332,7 @@ One 4 px grid. New UI should use these values so the layout stays balanced and q
 | `/resume` | Continue after a hover | |
 | `/land` | Land now | |
 | `/kill` | Cut the motors | **Enter held for 1 second**, or a pointer press held for 1 second. A fill shows the progress, and letting go early cancels |
-| **Esc** | Same as `/hover`, from anywhere, even with the message box focused | |
+| **Esc** | Same as `/hover`, from anywhere, even with the message box focused, while a run is going | |
 
 Which commands can run depends on the state the backend reports. Unavailable ones stay in the list, greyed out and marked "not available now", and the arrow keys skip them.
 
@@ -348,7 +348,8 @@ Which commands can run depends on the state the backend reports. Unavailable one
 
 **Rules (unchanged by the move):**
 - The UI only sends requests. What is true comes from the backend's `safety.state` event.
-- Esc is ignored if a menu or popover already used it to close itself, if it is a key repeat, or while an input method is composing text. **No menu in this app uses Esc**, so Esc always means Hold. The slash menu closes by deleting the slash or sending the line.
+- Esc is ignored if a menu or popover already used it to close itself, if it is a key repeat, or while an input method is composing text. **No menu in this app uses Esc**, so while a run is going Esc always means Hold. The slash menu closes by deleting the slash or sending the line.
+- With every run finished, Esc does not hold; it only closes what is open. A hold then would send nothing to the drone and just block the next instruction. When the page cannot tell (a saved mission on screen, a lost link) Esc holds. `/hover` always holds.
 - A typed line that starts with `/` is never sent as an instruction. An unknown command, an unavailable command, or `/kill` typed out without the hold each say why nothing happened.
 
 **The trade-off, stated plainly.** A typed command takes longer than a click, and the controls are no longer on screen all the time. In an emergency the fast paths are **Esc** (Hold) and the **physical stop button**, which does not depend on the UI at all. Typing `/` also needs the message box, which exists during a run and after pre-flight, but not on the pre-flight screen (the drone is not flying there).
@@ -362,7 +363,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 "New mission" in the rail opens a start page and clears the open mission. It is one column with nothing extra:
 
 - **Addresses and loading:** the address bar follows the open mission: `/` is this page and `/c/<id>` is a saved mission, so a mission can be reloaded, bookmarked, and moved through with Back and Forward. A new live mission takes its address once its first run opens it. While a mission loads, the chat area shows one centered loading circle (still with reduced motion) and the right panel is hidden. On desktop, an open panel keeps its space so the loader stays centered in the chat column. The title and sidebar selection already show the new mission.
-- **No top bar:** the page looks the same whether the server flies the simulator or the drone. A lost or weak drone link, a lost flight server, and a stop that was asked for are said in one line under the box, only while they last; a hold adds "Type /resume to continue."
+- **No top bar:** the page looks the same whether the server flies the simulator or the drone. A lost or weak drone link, a lost flight server, and a stop that was asked for are said in one line under the box, only while they last; a hold adds "Type /resume to fly again."
 - The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the planning model's name, and send. On Simulator nothing sits under the box. Drone adds one line there, "Real drone. Clear the area." and Test connection, without moving anything. A live server declines a run for the mode it is not running, with the reason under the box.
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
 - **Quick flights** underneath, only when the flight server is live: three ready prompts for a demo, simple, medium and complex, each a job people really give a small indoor drone: look around (climb and turn a full circle), sweep and return (a pass over a strip, then home) and inspect the corners (a 2 m square with a 2 s stop at each corner), each sent exactly as if typed, so the LLM plans it and the agent verifies it. Each row shows the prompt word for word.

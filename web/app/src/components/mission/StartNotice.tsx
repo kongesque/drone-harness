@@ -27,8 +27,8 @@ export function StartNotice({ children }: { children?: ReactNode }) {
           {label}
         </p>
       )}
-      {stopped && <SafetyStatus />}
-      {safety === 'holding' && <p>Type /resume to continue.</p>}
+      {stopped && <SafetyStatus showSource={false} />}
+      {safety === 'holding' && <p>Type /resume to fly again.</p>}
     </div>
   )
 }

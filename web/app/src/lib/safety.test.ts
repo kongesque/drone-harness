@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createHoldTracker, safetyAvailability, shouldTriggerHold } from './safety.ts'
+import { createHoldTracker, escapeCanStop, safetyAvailability, shouldTriggerHold } from './safety.ts'
 
 describe('safetyAvailability', () => {
   it('offers nothing without a session', () => {
@@ -82,5 +82,22 @@ describe('createHoldTracker', () => {
 
   it('does nothing when it was never started', () => {
     expect(createHoldTracker(1000).update(5000)).toEqual({ progress: 0, done: false })
+  })
+})
+
+describe('escapeCanStop', () => {
+  it('has nothing to stop on a new mission, or once every run is over', () => {
+    expect(escapeCanStop(true, [])).toBe(false)
+    expect(escapeCanStop(true, ['finished', 'finished'])).toBe(false)
+  })
+
+  it('stops a run that is still going', () => {
+    expect(escapeCanStop(true, ['finished', 'planning'])).toBe(true)
+    expect(escapeCanStop(true, ['executing'])).toBe(true)
+  })
+
+  it('stops anyway when the page cannot tell what the drone is doing', () => {
+    expect(escapeCanStop(false, [])).toBe(true)
+    expect(escapeCanStop(false, ['finished'])).toBe(true)
   })
 })

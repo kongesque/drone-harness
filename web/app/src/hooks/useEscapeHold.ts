@@ -1,32 +1,31 @@
 import { useEffect } from 'react'
-import { safetyAvailability, shouldTriggerHold } from '@/lib/safety'
+import { escapeCanStop, safetyAvailability, shouldTriggerHold } from '@/lib/safety'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { useSafetyStore } from '@/store/safety'
+
+/** Asks for a hold if there is something to hold. Returns whether it did. */
+export function requestHoldIfPossible(): boolean {
+  const { session, safety, runOrder, runs } = useMissionStore.getState().mission
+  if (!safetyAvailability(session !== null, safety.state).hold) return false
+  const { active, status } = useLiveStore.getState()
+  const following = active && status !== 'reconnecting' && status !== 'closed'
+  if (!escapeCanStop(following, runOrder.map((id) => runs[id]?.phase))) return false
+  useSafetyStore.getState().request('hold')
+  return true
+}
 
 /**
  * Esc is Hold, from anywhere on the page, including with the message box focused. It is the one
  * fast path left now that the safety buttons are slash commands, so it must stay reliable: no
  * menu in this app uses Esc, and an Esc that a popover already used to close itself is ignored.
  */
-/** Asks for a hold if one can be asked for right now. Returns whether it did. */
-export function requestHoldIfPossible(): boolean {
-  const { session, safety } = useMissionStore.getState().mission
-  if (!safetyAvailability(session !== null, safety.state).hold) return false
-  useSafetyStore.getState().request('hold')
-  return true
-}
-
 export function useEscapeHold(): void {
-  const hasSession = useMissionStore((state) => state.mission.session !== null)
-  const safetyState = useMissionStore((state) => state.mission.safety.state)
-  const request = useSafetyStore((store) => store.request)
-  const canHold = safetyAvailability(hasSession, safetyState).hold
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (canHold && shouldTriggerHold(event)) request('hold')
+      if (shouldTriggerHold(event)) requestHoldIfPossible()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canHold, request])
+  }, [])
 }

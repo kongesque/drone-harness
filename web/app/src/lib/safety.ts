@@ -48,6 +48,15 @@ export function shouldTriggerHold(event: {
 /** Cutting the motors mid-air is a crash, so Kill needs a deliberate one-second press. */
 export const KILL_HOLD_MS = 1000
 
+/**
+ * Whether Esc has anything to stop. No only when the page is following the flight server and every
+ * run is over: a hold would then send nothing to the drone and just block the next instruction.
+ * Without that knowledge (a saved mission on screen, a lost link) the answer is yes.
+ */
+export function escapeCanStop(following: boolean, phases: readonly (string | undefined)[]): boolean {
+  return !following || phases.some((phase) => phase !== 'finished')
+}
+
 export const STOP_SOURCE_LABEL: Record<StopSource, string> = {
   ui: 'from the UI',
   hardware: 'stop button',
