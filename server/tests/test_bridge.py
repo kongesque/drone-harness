@@ -115,7 +115,7 @@ def test_dsl_run_maps_to_contract_events(bridge):
 
 def test_a_run_for_the_other_mode_is_declined(bridge):
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "mode": "real"})
-    assert not accepted and "not connected" in reason and not bridge.session.busy
+    assert not accepted and "Choose Simulator" in reason and not bridge.session.busy
     assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);ld;", "mode": "sim"}) == (True, None)
     wait_for(bridge, finished)
 
@@ -189,6 +189,23 @@ def test_question_and_approval_round_trip(sim_drone):
         assert next(e for e in events if e["type"] == "plan.approved")["by"] == "user"
         assert next(e for e in events if e["type"] == "message.user")["text"] == "1.5 metres"
         assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_cancelling_a_plan_ends_the_run_without_flying_or_holding(sim_drone):
+    session = FlightSession(sim_drone, require_approval=True)
+    bridge = ContractBridge(session)
+    try:
+        bridge.handle({"type": "run.start", "scenarioId": "hop"})
+        wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
+        assert bridge.handle({"type": "plan.reject", "runId": "r9", "planId": "p1"})[0] is False
+        assert bridge.handle({"type": "plan.reject", "runId": "r1", "planId": "p1"}) == (True, None)
+        events = wait_for(bridge, finished)
+        end = next(e for e in events if e["type"] == "run.finished")
+        assert end["outcome"] == "stopped" and "nothing was flown" in end["report"]
+        assert "takeoff" not in sim_drone.tello.log and not session.holding
     finally:
         session.close()
         bridge.close()

@@ -511,6 +511,8 @@ export type ClientMessage =
       thinking?: ThinkingEffort
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
+  /** Turn down a plan waiting for approval: the run ends and nothing flies. */
+  | { type: 'plan.reject'; runId: RunId; planId: string }
   | { type: 'user.message'; runId?: RunId; text: string; model?: { id: string }; thinking?: ThinkingEffort }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }

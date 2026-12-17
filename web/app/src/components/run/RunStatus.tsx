@@ -61,25 +61,28 @@ export function LoopStrip({ runId }: { runId: string }) {
 }
 
 /**
- * A plan that needs a person's go-ahead. The button only sends the request; the plan runs when the
- * backend says it was approved. If the request is declined, the reason is shown.
+ * A plan that needs a person's go-ahead: fly it, or turn it down. The buttons only send the
+ * request; what happens next comes from the backend. If the request is declined, the reason is shown.
  */
-function ApproveButton({ runId }: { runId: string }) {
+function ApprovePlan({ runId }: { runId: string }) {
   const planId = useRun(runId, (run) => run.plan?.id)
   const [reason, setReason] = useState<string | null>(null)
   if (!planId) return null
-  const approve = async () => {
-    const result = await sendCommand({ type: 'plan.approve', runId, planId })
+  const answer = async (type: 'plan.approve' | 'plan.reject') => {
+    const result = await sendCommand({ type, runId, planId })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
   return (
-    <div className="ml-auto flex items-center gap-3">
+    <div className="ml-auto flex shrink-0 items-center gap-2">
       {reason && (
         <span role="status" className="text-xs text-text-secondary">
           {reason}
         </span>
       )}
-      <Button onClick={() => void approve()}>Approve plan</Button>
+      <Button variant="secondary" aria-label="Cancel plan" onClick={() => void answer('plan.reject')}>
+        Cancel
+      </Button>
+      <Button onClick={() => void answer('plan.approve')}>Approve plan</Button>
     </div>
   )
 }
@@ -131,7 +134,7 @@ function ActivityLog({ runId }: { runId: string }) {
 /**
  * The line under the list: what the agent is doing right now, how long it has been at it, and a
  * chevron that opens the log of everything done so far. It is the one place that says "Planning",
- * "Replanning" or the step in motion. A plan that needs approval gets its button on this line.
+ * "Replanning" or the step in motion. A plan that needs approval gets its two buttons on this line.
  */
 export function RunStatus({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false)
@@ -176,7 +179,8 @@ export function RunStatus({ runId }: { runId: string }) {
   return (
     // Under the list it lines up with the step icons; before there is a list it sits at the left edge.
     <div className={cn('transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'mt-3 px-4' : 'px-0')}>
-      <div className="flex items-center gap-3">
+      {/* On a phone the approval buttons go under the words rather than cutting them short. */}
+      <div className={cn('flex items-center gap-x-3 gap-y-2', phase === 'awaiting_approval' && 'flex-wrap')}>
         <ActivityDots />
         {/* Nothing to open until a step has finished, so there is no chevron to promise one. */}
         <button
@@ -201,7 +205,7 @@ export function RunStatus({ runId }: { runId: string }) {
             />
           )}
         </button>
-        {phase === 'awaiting_approval' && <ApproveButton runId={runId} />}
+        {phase === 'awaiting_approval' && <ApprovePlan runId={runId} />}
       </div>
       {open && hasLog && <ActivityLog runId={runId} />}
     </div>

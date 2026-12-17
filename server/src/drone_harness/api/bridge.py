@@ -659,7 +659,7 @@ class ContractBridge:
             if kind == "run.start":
                 wanted = message.get("mode")
                 if wanted in ("sim", "real") and wanted != self.mode:
-                    return False, ("The drone is not connected. Choose Simulator to fly without it."
+                    return False, ("Not sent. Choose Simulator to fly without the drone."
                                    if self.mode == "sim" else
                                    "Still on the real drone. Choose Simulator again once it has landed.")
                 scenario = message.get("scenarioId")
@@ -670,11 +670,11 @@ class ContractBridge:
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
                 s.submit(text, effort=thinking, model=model)
-            elif kind == "plan.approve":
+            elif kind in ("plan.approve", "plan.reject"):
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
                     return False, "This plan is no longer waiting for approval."
-                s.reply(prompt["id"], approve=True)
+                s.reply(prompt["id"], approve=kind == "plan.approve")
             elif kind == "question.skip":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "question" or self._run_of(message.get("runId")) is not s.run:
@@ -688,7 +688,7 @@ class ContractBridge:
                 if prompt and prompt["kind"] == "question":
                     s.reply(prompt["id"], text=text)
                 elif prompt and prompt["kind"] == "approval":
-                    return False, "Approve the plan, or type /land to cancel it."
+                    return False, "Approve or cancel the plan first."
                 elif s.busy:
                     return False, "The drone is flying a plan. Type /hover to stop it first."
                 else:

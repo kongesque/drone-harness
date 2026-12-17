@@ -224,7 +224,7 @@ What the bridge adds:
 
 How requests map: `run.start` submits the instruction (or a preset named by
 `scenarioId`); `user.message` answers the planner's question (`question.skip` gives up on it), or starts a follow-up when
-idle; `plan.approve` approves; `safety.stop` holds (cancel the run and hover; new runs
+idle; `plan.approve` approves a plan and `plan.reject` turns it down; `safety.stop` holds (cancel the run and hover; new runs
 wait for `safety.release`), lands, or kills the motors.
 
 ### Saved missions

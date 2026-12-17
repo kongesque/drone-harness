@@ -27,7 +27,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
 | Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
-| Run | `message.user`, `message.agent` | Steering messages and short agent notes |
+| Run | `message.user`, `message.agent` | Your answers and short agent notes |
 | Run | `question.asked` | The planner needs an answer before it can plan (`questionId`, `text`, up to four suggested `options`, `timeoutS`). The run waits; nothing flies. The answer is a `user.message`, which comes back as `message.user`. With no answer in time, or on `question.skip`, the run ends without flying |
 | Run | `task.started` | A task began, with the **expectation** the verifier derived in code (target, tolerance, baseline), or null if unverifiable |
 | Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
@@ -58,7 +58,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 |---|---|
 | `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash` or `deepseek-v4-pro`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
 | `plan.approve` | Approve a plan that requires approval |
-| `user.message` | A steering message, optionally tied to a run. While a question is open it is the answer |
+| `plan.reject` | Turn down a plan that waits for approval: the run ends and nothing flies, with no hold |
+| `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
