@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
+import type { SendResult } from '@/commands/channel'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
@@ -7,6 +8,7 @@ import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
 import type { ChatSummary } from '@/sources/chats'
 import { useChatsStore } from '@/store/chats'
+import { goHome } from '@/store/navigation'
 
 /**
  * What a saved mission's options menu does, shared by the sidebar's ⋯ button and the top bar's
@@ -143,24 +145,31 @@ export function RenameField({
   )
 }
 
-/** Asks before deleting a saved mission, since its runs and flight data are removed for good. */
-export function DeleteMissionDialog({
-  chat,
+/** A delete that cannot be undone: it asks first, and says why when the server declines. */
+function ConfirmDeleteDialog({
+  title,
+  action,
   open,
   onOpenChange,
+  onConfirm,
   onDeleted,
+  children,
 }: {
-  chat: ChatSummary
+  title: string
+  /** The confirm button's words. */
+  action: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onConfirm: () => Promise<SendResult>
   /** Called after the server deleted it, so an open view can move away. */
   onDeleted: () => void
+  /** What will be removed. */
+  children: ReactNode
 }) {
-  const remove = useChatsStore((state) => state.remove)
   const [reason, setReason] = useState<string | null>(null)
 
   const confirm = async () => {
-    const result = await remove(chat.id)
+    const result = await onConfirm()
     if (!result.accepted) {
       setReason(result.reason ?? 'Not deleted.')
       return
@@ -179,11 +188,8 @@ export function DeleteMissionDialog({
       }}
     >
       <DialogContent className={cn(DIALOG_SURFACE, 'w-[min(26rem,calc(100vw-2rem))] bg-popover p-6')}>
-        <DialogTitle className="text-lg font-medium">Delete this mission?</DialogTitle>
-        <p className="mt-2 text-sm text-text-secondary">
-          “{chat.title}” and its {chat.runs === 1 ? 'run' : `${chat.runs} runs`}, with the flight data, are removed from
-          this computer. This cannot be undone.
-        </p>
+        <DialogTitle className="text-lg font-medium">{title}</DialogTitle>
+        <p className="mt-2 text-sm text-text-secondary">{children}</p>
         {reason && (
           <p role="status" className="mt-3 text-sm text-danger">
             {reason}
@@ -194,10 +200,61 @@ export function DeleteMissionDialog({
             <Button variant="secondary">Cancel</Button>
           </DialogClose>
           <Button variant="danger" onClick={() => void confirm()}>
-            Delete
+            {action}
           </Button>
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Asks before deleting a saved mission, since its runs and flight data are removed for good. */
+export function DeleteMissionDialog({
+  chat,
+  open,
+  onOpenChange,
+  onDeleted,
+}: {
+  chat: ChatSummary
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onDeleted: () => void
+}) {
+  const remove = useChatsStore((state) => state.remove)
+  return (
+    <ConfirmDeleteDialog
+      title="Delete this mission?"
+      action="Delete"
+      open={open}
+      onOpenChange={onOpenChange}
+      onConfirm={() => remove(chat.id)}
+      onDeleted={onDeleted}
+    >
+      “{chat.title}” and its {chat.runs === 1 ? 'run' : `${chat.runs} runs`}, with the flight data, are removed from
+      this computer. This cannot be undone.
+    </ConfirmDeleteDialog>
+  )
+}
+
+/** The same question for every saved mission at once. Whatever was on screen is gone afterwards. */
+export function DeleteAllMissionsDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const removeAll = useChatsStore((state) => state.removeAll)
+  return (
+    <ConfirmDeleteDialog
+      title="Delete all missions?"
+      action="Delete all"
+      open={open}
+      onOpenChange={onOpenChange}
+      onConfirm={removeAll}
+      onDeleted={goHome}
+    >
+      Every saved mission, with its runs and flight data, is removed from this computer. This cannot be undone.
+    </ConfirmDeleteDialog>
   )
 }

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, Settings, ShieldCheck, X } from 'lucide-react'
+import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -13,6 +14,7 @@ import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
+import { useChatsStore } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
@@ -67,6 +69,25 @@ function ThemePicker() {
   )
 }
 
+function DeleteAllRow() {
+  const none = useChatsStore((state) => state.chats.length === 0)
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <Row label="Delete all missions">
+      <Button
+        variant="secondary"
+        aria-label="Delete all missions"
+        className="font-normal text-danger disabled:opacity-50"
+        disabled={none}
+        onClick={() => setConfirming(true)}
+      >
+        Delete all
+      </Button>
+      <DeleteAllMissionsDialog open={confirming} onOpenChange={setConfirming} />
+    </Row>
+  )
+}
+
 function General() {
   const autoOpen = useLayoutStore((state) => state.autoOpenLivePanel)
   const setAutoOpen = useLayoutStore((state) => state.setAutoOpenLivePanel)
@@ -81,6 +102,9 @@ function General() {
         <Row label="Open the live panel when a run starts">
           <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Open the live panel when a run starts" />
         </Row>
+      </Group>
+      <Group label="Missions">
+        <DeleteAllRow />
       </Group>
     </>
   )
@@ -104,8 +128,8 @@ function Safety() {
 
 /**
  * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. Only what
- * this UI can honestly own is here: the theme, one preference, and the safety limits, read-only, because the
- * backend sets them. Esc is still Hold while a drone can be held, so the dialog closes on Esc
+ * this UI can honestly own is here: the theme, one preference, deleting the saved missions, and the safety
+ * limits, read-only, because the backend sets them. Esc is still Hold while a drone can be held, so the dialog closes on Esc
  * only when there is nothing to hold; otherwise use the close button or click outside.
  */
 export function SettingsDialog() {

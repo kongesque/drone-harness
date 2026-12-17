@@ -6,7 +6,7 @@ Status: **live with the flight server**. The UI includes mission threads, teleme
 
 The address bar follows the open mission, like a chat app: `/` is New mission and `/c/<id>` is a saved mission (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
 
-The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too). Without a server, Recent is empty.
+The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too); Settings, General, deletes them all. Without a server, Recent is empty.
 
 ## Stack
 

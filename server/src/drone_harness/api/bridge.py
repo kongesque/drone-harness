@@ -720,6 +720,14 @@ class ContractBridge:
                 if saved is None:
                     return False, "That mission no longer exists."
                 self._resume_chat(saved)
+            elif kind == "chat.delete_all":
+                if self.store is None:
+                    return False, "Missions are not being saved on this server."
+                if s.busy:
+                    return False, "A mission is flying. Stop or land first."
+                self.store.delete_all()
+                self._chat = None
+                s.history.clear()
             elif kind in ("chat.rename", "chat.delete"):
                 chat_id = message.get("chatId")
                 if self.store is None:

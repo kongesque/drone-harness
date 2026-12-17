@@ -224,7 +224,8 @@ never overwritten, and with no API key the request stays the name.
 mission current again: its history comes back, its runs are re-sent on the live stream, and the
 next instruction continues it. Run ids only go up within a server session, and a resumed
 mission's new runs get ids above the ones it saved. `chat.rename`
-and `chat.delete` rename and permanently delete one (not while it is flying).
+and `chat.delete` rename and permanently delete one (not while it is flying), and
+`chat.delete_all` deletes them all (not while a run is flying).
 Baseline episodes are not saved. To start over, stop the server and delete the file.
 
 Record a simulator flight as a replay fixture for the UI with

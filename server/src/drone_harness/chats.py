@@ -115,6 +115,11 @@ class ChatStore:
         with self._lock:
             return self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,)).rowcount > 0
 
+    def delete_all(self):
+        """Every chat and, by cascade, its events."""
+        with self._lock:
+            self._db.execute("DELETE FROM chats")
+
     # ---- reading -------------------------------------------------------------
     def list(self, limit: int = 100) -> list[dict]:
         with self._lock, closing(self._db.execute(

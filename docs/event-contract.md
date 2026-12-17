@@ -66,6 +66,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.new` | Start a new mission: later runs go into a new saved chat, and the planner forgets the old conversation |
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
+| `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the

@@ -24,6 +24,8 @@ export interface ChatsStore {
   refresh: () => Promise<void>
   rename: (id: string, title: string) => Promise<SendResult>
   remove: (id: string) => Promise<SendResult>
+  /** Deletes every saved mission, including any beyond the ones listed. */
+  removeAll: () => Promise<SendResult>
 }
 
 /**
@@ -80,6 +82,12 @@ export const useChatsStore = create<ChatsStore>()((set, get) => ({
         current: state.current === id ? null : state.current,
       }))
     }
+    void get().refresh()
+    return result
+  },
+  removeAll: async () => {
+    const result = await request({ type: 'chat.delete_all' })
+    if (result.accepted) set({ chats: [], current: null })
     void get().refresh()
     return result
   },

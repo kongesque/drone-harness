@@ -104,6 +104,28 @@ def test_rename_and_delete_requests(bridge, store):
     assert bridge.handle({"type": "chat.delete", "chatId": chat})[0] is False
 
 
+def test_delete_all_request(bridge, store):
+    fly(bridge, "/dsl tk(1);ld;", 1)
+    first = bridge.chat_id
+    assert bridge.handle({"type": "chat.new"}) == (True, None)
+    fly(bridge, "/dsl tk(1);ld;", 2)
+    assert len(store.list()) == 2
+    assert bridge.handle({"type": "chat.delete_all"}) == (True, None)
+    assert store.list() == [] and store.get(first) is None and bridge.chat_id is None
+    assert bridge.handle({"type": "chat.delete_all"}) == (True, None)  # nothing left to delete
+
+
+def test_delete_all_waits_for_the_flight(bridge, store):
+    fly(bridge, "/dsl tk(1);ld;", 1)
+    earlier = bridge.chat_id
+    assert bridge.handle({"type": "chat.new"}) == (True, None)
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);hv(5);ld;"}) == (True, None)
+    accepted, reason = bridge.handle({"type": "chat.delete_all"})
+    assert not accepted and "flying" in reason
+    assert store.get(earlier) is not None
+    bridge.session.land()
+
+
 def test_without_a_store_nothing_is_saved(sim_drone):
     session = FlightSession(sim_drone)
     bridge = ContractBridge(session)
@@ -112,6 +134,7 @@ def test_without_a_store_nothing_is_saved(sim_drone):
         started = next(e for e in bridge.events_after(0) if e["type"] == "run.started")
         assert "chatId" not in started and bridge.chat_id is None
         assert bridge.handle({"type": "chat.rename", "chatId": "x", "title": "y"})[0] is False
+        assert bridge.handle({"type": "chat.delete_all"})[0] is False
         assert bridge.handle({"type": "chat.new"}) == (True, None)
     finally:
         session.close()

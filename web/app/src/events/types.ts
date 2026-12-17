@@ -517,3 +517,4 @@ export type ClientMessage =
   | { type: 'chat.resume'; chatId: string }
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }
+  | { type: 'chat.delete_all' }
