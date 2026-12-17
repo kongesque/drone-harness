@@ -17,6 +17,6 @@ describe('composerPlaceholder', () => {
   })
 
   it('asks for the next instruction when the run is done', () => {
-    expect(composerPlaceholder('finished')).toMatch(/^Give a follow-up instruction/)
+    expect(composerPlaceholder('finished')).toMatch(/^Give a follow-up,/)
   })
 })

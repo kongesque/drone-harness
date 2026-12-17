@@ -56,8 +56,8 @@ the same subnet, without a `via` gateway.
 
 ## 2. Verify the SDK link with the drone grounded
 
-With the simulator backend still running, open **New mission** and click
-**Test connection** below the composer. It reports whether the aircraft
+With the simulator backend still running, open **New mission**, choose
+**Drone**, and click **Test connection** below the composer. It reports whether the aircraft
 replied and sent telemetry. After it passes, click **Preview camera** in
 the same panel to check the live feed while the aircraft is grounded. The
 preview uses the direct link while the flight backend stays in simulator

@@ -45,9 +45,10 @@ export function FlightModeSwitch({ className }: { className?: string }) {
         <RadioGroup.Item
           key={value}
           value={value}
-          className="relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs text-text-secondary transition-colors duration-300 ease-soft outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:text-foreground"
+          className="relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs sm:px-2.5 text-text-secondary transition-colors duration-300 ease-soft outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:text-foreground"
         >
-          <Icon className="size-3.5" aria-hidden />
+          {/* The labels say it alone on a phone, where the icons would crush them. */}
+          <Icon className="size-3.5 max-sm:hidden" aria-hidden />
           {label}
         </RadioGroup.Item>
       ))}

@@ -18,6 +18,7 @@ import type {
   RunId,
   RunOutcome,
   RunStartedEvent,
+  ThinkingEffort,
   SafetyLimits,
   SafetyRule,
   SafetyState,
@@ -221,6 +222,7 @@ export interface MissionState {
     requiresApproval?: boolean
     llm?: boolean
     model?: { id: string }
+    thinking?: ThinkingEffort
   } | null
   links: Partial<Record<LinkId, { state: LinkState; latencyMs?: number }>>
   preflight: Partial<Record<PreflightCheckId, { state: CheckState; detail?: string }>>
@@ -414,6 +416,7 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         requiresApproval: event.requiresApproval,
         llm: event.llm,
         model: event.model,
+        thinking: event.thinking,
       },
     }
   }

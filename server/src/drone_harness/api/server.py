@@ -73,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "after must be an integer"})
             bridge = self.app.bridge
             return self._json(200, {"session": bridge.id, "lastSeq": bridge.last_seq,
-                                    "events": bridge.events_after(after)})
+                                    "events": bridge.events_after(after), "thinking": bridge.thinking})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
         if url.path == "/api/ui/chats":

@@ -9,6 +9,6 @@ import type { Phase } from '@/events'
 export function composerPlaceholder(phase: Phase | undefined): string {
   if (phase === undefined) return 'Message the run, or type / for drone commands'
   if (phase === 'awaiting_reply') return 'Or reply directly…'
-  if (phase === 'finished') return 'Give a follow-up instruction, or type / for drone commands'
+  if (phase === 'finished') return 'Give a follow-up, or type / for drone commands'
   return 'Steer the run, or type / for drone commands'
 }

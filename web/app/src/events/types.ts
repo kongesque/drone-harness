@@ -171,6 +171,9 @@ interface Base {
 // ---- Session scope
 
 /** First event of a stream. A UI that receives it discards any previous state. */
+/** `instant` answers at once; the others let the model reason first, for longer each step. */
+export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
+
 export interface SessionStartedEvent extends Base {
   type: 'session.started'
   schemaVersion: number
@@ -182,6 +185,8 @@ export interface SessionStartedEvent extends Base {
   llm?: boolean
   /** The model that plans every run, set on the server. Absent without an LLM. */
   model?: { id: string }
+  /** How much the model thinks, unless a request says otherwise. Absent without an LLM. */
+  thinking?: ThinkingEffort
 }
 
 export interface LinkStatusEvent extends Base {
@@ -495,9 +500,11 @@ export type ClientMessage =
       model?: { id: string; effort?: string }
       /** Where to fly: the simulator or the real drone. The backend decides whether it can. */
       mode?: Mode
+      /** How much the model thinks before it answers. Left out, the server's setting applies. */
+      thinking?: ThinkingEffort
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
-  | { type: 'user.message'; runId?: RunId; text: string }
+  | { type: 'user.message'; runId?: RunId; text: string; model?: { id: string }; thinking?: ThinkingEffort }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }

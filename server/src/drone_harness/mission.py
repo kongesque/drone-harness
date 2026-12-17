@@ -44,12 +44,14 @@ class Run:
     steps: list[dict] = field(default_factory=list)
     result: str | None = None         # completed | failed | cancelled | rejected
     review: dict | None = None
+    model: str = ""                   # the model that plans it; empty when none does
+    effort: str = "instant"           # how long the model thinks before it answers
     started: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "text": self.text, "source": self.source, "phase": self.phase,
                 "summary": self.summary, "plan": self.plan, "steps": self.steps, "result": self.result,
-                "review": self.review, "started": self.started}
+                "review": self.review, "model": self.model, "effort": self.effort, "started": self.started}
 
 
 class EventLog:
@@ -128,13 +130,17 @@ class FlightSession:
         self._sampler.start()
 
     # ---- requests from a UI --------------------------------------------------
-    def submit(self, text: str):
+    def submit(self, text: str, *, effort: str | None = None, model: str | None = None):
+        """`effort` is the model's thinking level for this run and `model`
+        the model that plans it; None keeps the server's setting."""
         text = text.strip()
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
         if self.planner is None:
             raise Busy("Natural-language planning needs DEEPSEEK_API_KEY in .env. Use a preset or /dsl <plan>.")
-        return self._enqueue(text, "operator", None)
+        if model is not None:
+            self.planner.with_model(model)  # refuse an unknown one now, not once the run has started
+        return self._enqueue(text, "operator", None, effort, model)
 
     def run_preset(self, name: str):
         if name not in PRESETS:
@@ -221,7 +227,8 @@ class FlightSession:
         return self.events.after(seq)
 
     # ---- internals -----------------------------------------------------------
-    def _enqueue(self, text: str, source: str, dsl: str | None):
+    def _enqueue(self, text: str, source: str, dsl: str | None, effort: str | None = None,
+                 model: str | None = None):
         with self._lock:
             if self.drone.emergency_requested:
                 raise Busy("Emergency stop is active. Restart the backend to fly again.")
@@ -230,7 +237,7 @@ class FlightSession:
             if self._busy:
                 raise Busy("The drone is busy with another request")
             self._cancel.clear()
-            self._enqueue_internal(("run", text, source, dsl))
+            self._enqueue_internal(("run", text, source, dsl, effort, model))
 
     def _enqueue_internal(self, job):
         try:
@@ -356,6 +363,7 @@ class FlightSession:
 
     def _plan(self, run: Run) -> str | None:
         """Draft, check, and review a plan. Returns DSL, or None after finishing the run."""
+        planner = self.planner.with_model(run.model).with_effort(run.effort)
         task, feedback, questions = run.text, None, 0
         for _ in range(self.plan_attempts):
             if self._cancel.is_set():
@@ -363,7 +371,7 @@ class FlightSession:
             self._update(run, phase="planning", summary="Planning…")
             call_id = self._llm_started(run, "plan")
             try:
-                draft = self.planner.plan(task, self._state_for_planner(), self.history, feedback)
+                draft = planner.plan(task, self._state_for_planner(), self.history, feedback)
             except Exception as exc:
                 self._llm_failed(run, call_id, "plan", exc)
                 self._finish(run, "failed", f"Planner request failed: {exc}")
@@ -385,7 +393,7 @@ class FlightSession:
                     self._update(run, phase="reviewing", plan=dsl, summary="Reviewing the plan…")
                     call_id = self._llm_started(run, "review")
                     try:
-                        review = self.planner.review(task, dsl, self._state_for_planner(), self.history)
+                        review = planner.review(task, dsl, self._state_for_planner(), self.history)
                     except Exception as exc:
                         review = None
                         self._llm_failed(run, call_id, "review", exc)
@@ -430,11 +438,16 @@ class FlightSession:
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {feedback}")
         return None
 
-    def _mission(self, text: str, source: str, dsl: str | None):
+    def _mission(self, text: str, source: str, dsl: str | None, effort: str | None = None,
+                 model: str | None = None):
         run = Run(next(self._run_ids), text, source)
+        if source == "operator":
+            run.model = model or self.planner.model
+            run.effort = effort or self.planner.effort
         with self._lock:
             self.run = run
-        self.events.emit("run.started", runId=run.id, instruction=text, source=source, summary=f"New request: {text}")
+        self.events.emit("run.started", runId=run.id, instruction=text, source=source,
+                         model=run.model, effort=run.effort, summary=f"New request: {text}")
         if self._cancel.is_set():
             self._finish(run, "cancelled", "Stopped by the operator.")
             return

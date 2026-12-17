@@ -4,7 +4,7 @@ import pytest
 
 from conftest import FakeLLM, ok_review
 from drone_harness.planner import Planner, parse_draft
-from drone_harness.planner.llm import clean_title
+from drone_harness.planner.llm import THINKING_MAX_TOKENS, clean_title
 from drone_harness.mission import FlightSession
 
 
@@ -125,6 +125,23 @@ def test_thinking_is_disabled_by_default():
     Planner(llm, model="m", thinking=False).plan("take off", {"flying": False}, [])
     assert llm.requests[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert llm.requests[0]["max_tokens"] == 400
+
+
+def test_thinking_can_be_turned_on_for_one_run():
+    llm = FakeLLM("ld;", "ld;")
+    planner = Planner(llm, model="m", thinking=False)
+    planner.with_effort("max").plan("land", {"flying": False}, [])
+    planner.plan("land", {"flying": False}, [])
+    first = llm.requests[0]
+    assert "extra_body" not in first and first["reasoning_effort"] == "max"
+    assert first["max_tokens"] == THINKING_MAX_TOKENS["max"]
+    assert llm.requests[1]["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+def test_a_mission_name_needs_no_thinking():
+    llm = FakeLLM("Land")
+    Planner(llm, model="m", thinking=True).title("land")
+    assert llm.requests[0]["extra_body"] == {"thinking": {"type": "disabled"}}
 
 
 def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):

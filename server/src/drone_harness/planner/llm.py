@@ -1,6 +1,7 @@
 """LLM planning and plan review over an OpenAI-compatible API (DeepSeek by default)."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from importlib.resources import files
 import json
@@ -12,7 +13,13 @@ from drone_harness.flight.dsl import Envelope, skills_for_prompt
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
+MODELS = (DEFAULT_MODEL, "deepseek-v4-pro")  # what a request may ask for
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
+# "instant" turns reasoning off; the others are DeepSeek's reasoning_effort levels.
+EFFORTS = ("instant", "low", "high", "max")
+# Reasoning tokens count against max_tokens, so a thinking call needs far more than its answer.
+THINKING_MAX_TOKENS = {"low": 4096, "high": 16384, "max": 32768}
+MAX_EFFORT_TIMEOUT_S = 120  # the others keep the client's 60 s
 
 
 def api_key() -> str | None:
@@ -134,12 +141,36 @@ class Planner:
         self.envelope = envelope or Envelope()
         # DeepSeek models think by default; reasoning tokens count against max_tokens and
         # can use the whole budget before any answer is written. Off unless asked for.
-        self.thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
+        thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
+        self.effort = "high" if thinking else "instant"  # high is DeepSeek's own default
+
+    def with_model(self, model: str) -> Planner:
+        """This planner on another model, sharing its client. For one run."""
+        if model == self.model:
+            return self
+        if model not in MODELS:
+            raise ValueError(f"Model {model!r} is not available.")
+        planner = copy.copy(self)
+        planner.model = model
+        return planner
+
+    def with_effort(self, effort: str) -> Planner:
+        """This planner at another thinking level, sharing its client. For one run."""
+        if effort not in EFFORTS:
+            raise ValueError(f"Unknown thinking level {effort!r}.")
+        if effort == self.effort:
+            return self
+        planner = copy.copy(self)
+        planner.effort = effort
+        return planner
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
         started = time.monotonic()
-        if self.thinking:
-            max_tokens *= 8  # room for reasoning before the answer
+        if self.effort != "instant" and purpose != "title":  # a mission name needs no reasoning
+            max_tokens = THINKING_MAX_TOKENS[self.effort]
+            extra["reasoning_effort"] = self.effort
+            if self.effort == "max":
+                extra["timeout"] = MAX_EFFORT_TIMEOUT_S
         else:
             extra["extra_body"] = {"thinking": {"type": "disabled"}}
         response = self.client.chat.completions.create(model=self.model, messages=messages, temperature=0,

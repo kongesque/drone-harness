@@ -5,7 +5,6 @@ import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
 import { isPreflightReady } from '@/events'
-import { FLIGHT_MODE_HINT } from '@/lib/flightMode'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
@@ -127,13 +126,17 @@ function Start() {
       {PREFLIGHT_REQUIRED && <PassedSummary />}
       <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
 
-      <div className="space-y-2">
+      {/* The line under the box keeps its height when empty, so choosing Drone moves nothing;
+          the negative margin takes that height back out of the gap below. */}
+      <div className="-mb-4 space-y-1">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
-        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-          <p className="text-center text-xs text-muted-foreground" aria-live="polite">
-            {offline ? 'The flight server is not running. Start it, then reload this page.' : FLIGHT_MODE_HINT[flightMode]}
+        <div className="flex min-h-7 items-center justify-center gap-1 text-center text-xs text-muted-foreground">
+          <p aria-live="polite">
+            {offline
+              ? 'The flight server is not running. Start it, then reload this page.'
+              : flightMode === 'real' && 'Real drone. Clear the area.'}
           </p>
-          <TestDroneConnection />
+          {flightMode === 'real' && <TestDroneConnection />}
         </div>
       </div>
 

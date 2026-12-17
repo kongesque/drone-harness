@@ -16,13 +16,13 @@ import {
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
-import { useLayoutStore } from '@/store/layout'
+import { modelChoice, useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
-import { ModelLabel, ModelPicker } from './StartControls'
+import { ModelPicker } from './StartControls'
 
 const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
@@ -147,8 +147,8 @@ export function Composer({
     } else {
       const result = await sendCommand(
         mode === 'start'
-          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode }
-          : { type: 'user.message', text: value },
+          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode, ...modelChoice() }
+          : { type: 'user.message', text: value, ...modelChoice() },
       )
       declined = result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
     }
@@ -196,7 +196,7 @@ export function Composer({
       aria-label="Drone commands"
       title="Drone commands"
       className={cn(
-        'grid size-8 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
+        'grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
         HOVER_TRANSITION,
         FOCUS_RING,
         stacked ? 'col-start-1 row-start-2' : 'col-start-1 row-start-1',
@@ -239,7 +239,7 @@ export function Composer({
 
   const model = (
     <div className={cn(stacked ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1')}>
-      {mode === 'start' ? <ModelPicker /> : <ModelLabel />}
+      <ModelPicker />
     </div>
   )
 
@@ -250,7 +250,7 @@ export function Composer({
       disabled={!canSend || sending}
       aria-label="Send"
       className={cn(
-        'grid size-8 place-items-center rounded-full',
+        'grid size-8 shrink-0 place-items-center rounded-full',
         HOVER_TRANSITION,
         FOCUS_RING,
         stacked ? 'col-start-4 row-start-2' : 'col-start-4 row-start-1',
@@ -277,7 +277,8 @@ export function Composer({
       {tall ? (
         <div className={cn(FRAME, 'flex flex-col gap-2 p-2')}>
           {textarea}
-          <div className="flex items-center gap-2">
+          {/* Closer on a phone, where the row is full. */}
+          <div className="flex items-center gap-1 sm:gap-2">
             {plus}
             <FlightModeSwitch />
             <div className="min-w-0 flex-1" />

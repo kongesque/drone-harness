@@ -368,3 +368,44 @@ def test_session_names_the_model_that_plans(sim_drone):
     finally:
         session.close()
         bridge.close()
+
+
+@pytest.mark.parametrize("kind", ["run.start", "user.message"])
+def test_a_request_can_set_the_thinking_level(sim_drone, kind):
+    llm = FakeLLM("tk(1);ld;")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=False), review=False)
+    bridge = ContractBridge(session)
+    try:
+        key = "instruction" if kind == "run.start" else "text"
+        assert bridge.handle({"type": kind, key: "hop", "thinking": "huge"})[0] is False
+        assert bridge.handle({"type": kind, key: "hop", "thinking": "low"}) == (True, None)
+        deadline = time.monotonic() + 30
+        while session.busy and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert "extra_body" not in llm.requests[0] and llm.requests[0]["reasoning_effort"] == "low"
+        started = next(e for e in bridge.events_after(0) if e["type"] == "run.started")
+        assert started["model"] == {"id": "m", "effort": "low"}
+    finally:
+        bridge.close()
+        session.close()
+
+
+def test_a_request_can_choose_the_model(sim_drone):
+    llm = FakeLLM("tk(1);ld;")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False), review=False)
+    bridge = ContractBridge(session)
+    try:
+        request = {"type": "run.start", "instruction": "hop"}
+        assert bridge.handle({**request, "model": "deepseek-v4-pro"})[0] is False
+        assert bridge.handle({**request, "model": {"id": "gpt-4"}})[0] is False
+        assert bridge.handle({**request, "model": {"id": "deepseek-v4-pro"}}) == (True, None)
+        deadline = time.monotonic() + 30
+        while session.busy and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert llm.requests[0]["model"] == "deepseek-v4-pro"
+        started = next(e for e in bridge.events_after(0) if e["type"] == "run.started")
+        assert started["model"] == {"id": "deepseek-v4-pro"}
+    finally:
+        bridge.close()
+        session.close()
+

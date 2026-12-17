@@ -1,5 +1,5 @@
+import type { ThinkingEffort } from '@/events/types'
 import { create } from 'zustand'
-import { DEFAULT_MODEL } from '@/lib/models'
 import { parseRoute } from '@/lib/routes'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
@@ -52,8 +52,10 @@ export interface LayoutStore {
    * every visit starts in the simulator and the real drone is always a choice made this time.
    */
   flightMode: Mode
-  /** The model the next run plans with (the start box's picker). Not remembered. */
-  model: string
+  /** The model the next request plans with; null follows the server. Not remembered. */
+  model: string | null
+  /** The thinking level chosen for the next request; null follows the server. Not remembered. */
+  thinking: ThinkingEffort | null
   settingsOpen: boolean
   searchOpen: boolean
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
@@ -61,6 +63,7 @@ export interface LayoutStore {
   setAutoOpenLivePanel: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
   setModel: (model: string) => void
+  setThinking: (thinking: ThinkingEffort) => void
   setSettingsOpen: (open: boolean) => void
   setSearchOpen: (open: boolean) => void
   setRailDrawerOpen: (open: boolean) => void
@@ -89,7 +92,8 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   autoOpenLivePanel: remembered.autoOpenLivePanel,
   flightMode: 'sim',
-  model: DEFAULT_MODEL,
+  model: null,
+  thinking: null,
   settingsOpen: false,
   searchOpen: false,
   railDrawerOpen: false,
@@ -99,6 +103,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   },
   setFlightMode: (flightMode) => set({ flightMode }),
   setModel: (model) => set({ model }),
+  setThinking: (thinking) => set({ thinking }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),
   setRailDrawerOpen: (railDrawerOpen) => set({ railDrawerOpen }),
@@ -110,6 +115,12 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
   setRightOpen: (rightOpen) => set({ rightOpen }),
 }))
+
+/** What a request to the flight server says about its model: only what was chosen in the message box. */
+export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffort } {
+  const { model, thinking } = useLayoutStore.getState()
+  return { ...(model !== null && { model: { id: model } }), ...(thinking !== null && { thinking }) }
+}
 
 /**
  * Opens the live session panel once a run is initialized (unless the setting is off): the plan

@@ -2,6 +2,7 @@ import { sendCommand } from '@/commands/channel'
 import { visibleRunIds } from '@/lib/status'
 import { chatPath, parseRoute } from '@/lib/routes'
 import { useChatsStore } from './chats'
+import { modelChoice } from './layout'
 import { newMission, openChat, useLiveStore } from './live'
 import { useMissionStore } from './mission'
 import { usePlayerStore } from './player'
@@ -48,7 +49,7 @@ export async function continueMission(id: string, instruction: string): Promise<
   await useChatsStore.getState().refresh()
   const reason = await openChat(id)
   if (reason) return reason
-  const sent = await sendCommand({ type: 'user.message', text: instruction })
+  const sent = await sendCommand({ type: 'user.message', text: instruction, ...modelChoice() })
   return sent && !sent.accepted ? (sent.reason ?? 'The request was not sent.') : null
 }
 

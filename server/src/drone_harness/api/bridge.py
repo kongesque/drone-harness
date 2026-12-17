@@ -39,6 +39,7 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
+from drone_harness.planner.llm import EFFORTS
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -211,6 +212,12 @@ class ContractBridge:
         with self._cond:
             return self._log[-1]["seq"] if self._log else 0
 
+    @property
+    def thinking(self) -> str | None:
+        """The thinking level a request gets when it names none. None without an LLM."""
+        planner = self.session.planner
+        return planner.effort if planner is not None else None
+
     def events_after(self, seq: int) -> list[dict]:
         with self._cond:
             return self._after(seq)
@@ -337,7 +344,8 @@ class ContractBridge:
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
         # The one model that plans every run (set on the server), so the UI can show it.
-        model = {"model": {"id": s.planner.model}} if s.planner is not None else {}
+        model = ({"model": {"id": s.planner.model}, "thinking": s.planner.effort}
+                 if s.planner is not None else {})
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=limits, requiresApproval=s.require_approval,
                                          llm=s.planner is not None, **model)
@@ -393,7 +401,10 @@ class ContractBridge:
             self._runs[e["runId"]] = run
             self._latest = run
             planner = self.session.planner
-            model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
+            model = {}
+            if planner is not None and run.source == "operator":
+                effort = {} if e.get("effort") == "instant" else {"effort": e.get("effort")}
+                model = {"model": {"id": e.get("model"), **effort}}
             self._save_history()  # what the previous run added
             chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
             if chat is not None:
@@ -627,6 +638,14 @@ class ContractBridge:
         """Apply one ClientMessage. Returns (accepted, reason)."""
         s = self.session
         kind = message.get("type")
+        thinking = message.get("thinking")
+        if thinking is not None and thinking not in EFFORTS:
+            return False, "Unknown thinking level."
+        model = message.get("model")
+        if model is not None:
+            if not isinstance(model, dict) or not isinstance(model.get("id"), str):
+                return False, "Name the model by its id."
+            model = model["id"]
         try:
             if kind == "run.start":
                 wanted = message.get("mode")
@@ -641,7 +660,7 @@ class ContractBridge:
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
-                s.submit(text)
+                s.submit(text, effort=thinking, model=model)
             elif kind == "plan.approve":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
@@ -664,7 +683,7 @@ class ContractBridge:
                 elif s.busy:
                     return False, "The drone is flying a plan. Type /hover to stop it first."
                 else:
-                    s.submit(text)  # a follow-up in the same conversation
+                    s.submit(text, effort=thinking, model=model)  # a follow-up in the same conversation
             elif kind == "safety.stop":
                 action = message.get("action")
                 if action == "hold":
