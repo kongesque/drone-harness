@@ -62,6 +62,11 @@ export function escapeCanStop(following: boolean, phases: readonly (string | und
   return !following || phases.some((phase) => phase !== 'finished')
 }
 
+/** The one hold nobody asked for: a landing that did not happen. /land tries it again. */
+export function landingFailed(state: SafetyState, source: StopSource | null | undefined): boolean {
+  return state === 'holding' && source === 'supervisor'
+}
+
 /** Who asked for a stop, said only when it was not you, here. */
 export const STOP_SOURCE_LABEL: Record<StopSource, string | null> = {
   ui: null,

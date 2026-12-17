@@ -1,11 +1,13 @@
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
 from conftest import FakeLLM, ok_review
 from drone_harness.planner import Planner, parse_draft
 from drone_harness.planner.llm import THINKING_MAX_TOKENS, THINKING_TIMEOUT_S, clean_title
+from drone_harness.drone.driver import DroneError
 from drone_harness.mission import FlightSession
 
 
@@ -115,6 +117,26 @@ def test_a_stopped_run_says_how_it_left_the_drone(sim_drone, stop, says):
     getattr(session, stop)()
     wait_idle(session)
     assert says in session.run.summary
+    session.close()
+
+
+def test_a_failed_landing_holds_and_can_be_tried_again(sim_drone, monkeypatch):
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);")
+    wait_idle(session)
+    events = []
+    monkeypatch.setattr(session.events, "emit", lambda kind, **data: events.append((kind, data)))
+    with monkeypatch.context() as broken:
+        broken.setattr(sim_drone, "land", Mock(side_effect=DroneError("land: no reply")))
+        session.land()
+        wait_idle(session)
+    assert sim_drone.flying and session.holding
+    states = [data for kind, data in events if kind == "safety.state"]
+    assert (states[-1]["state"], states[-1]["summary"]) == ("holding", "Landing failed")
+
+    session.land()
+    wait_idle(session)
+    assert not sim_drone.flying and not session.holding
     session.close()
 
 

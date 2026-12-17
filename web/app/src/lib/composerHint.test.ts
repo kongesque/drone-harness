@@ -21,4 +21,8 @@ describe('composerPlaceholder', () => {
     expect(composerPlaceholder('finished', 'holding')).toMatch(/^Type \/start to fly again/)
     expect(composerPlaceholder('finished', 'killed')).toMatch(/^Restart the flight server/)
   })
+
+  it('asks for /land again when a landing failed', () => {
+    expect(composerPlaceholder('finished', 'holding', false, true)).toBe('Type /land to try again')
+  })
 })

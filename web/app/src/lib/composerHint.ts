@@ -6,7 +6,13 @@ import type { Phase, SafetyState } from '@/events'
  * While a run goes it takes no instructions, only stops, so it names them; once the run is done it
  * asks for the next instruction. A touch screen has no Esc, and usually little room.
  */
-export function composerPlaceholder(phase: Phase | undefined, safety: SafetyState = 'normal', touch = false): string {
+export function composerPlaceholder(
+  phase: Phase | undefined,
+  safety: SafetyState = 'normal',
+  touch = false,
+  failedLanding = false,
+): string {
+  if (failedLanding) return 'Type /land to try again'
   if (safety === 'killed') return 'Restart the flight server to fly again'
   if (safety === 'holding') return 'Type /start to fly again'
   if (phase === 'awaiting_reply') return 'Or reply directly…'

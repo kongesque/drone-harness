@@ -18,6 +18,7 @@ import { useKeepConnecting } from '@/hooks/useKeepConnecting'
 import { useLayoutShortcuts } from '@/hooks/useLayoutShortcuts'
 import { useRail } from '@/hooks/useRail'
 import { composerPlaceholder } from '@/lib/composerHint'
+import { landingFailed } from '@/lib/safety'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useTouch } from '@/lib/viewport'
 import { PanelLeft } from 'lucide-react'
@@ -49,6 +50,7 @@ function MissionView({ loading }: { loading: boolean }) {
   const live = useLiveStore((state) => state.active)
   const chatId = useShownChatId()
   const safety = useMissionStore((state) => state.mission.safety.state)
+  const failedLanding = useMissionStore((state) => landingFailed(state.mission.safety.state, state.mission.safety.source))
   const touch = useTouch()
   if (loading) return <ChatLoading />
   return (
@@ -59,7 +61,7 @@ function MissionView({ loading }: { loading: boolean }) {
         <Composer
           mode="steer"
           continueChat={live ? undefined : chatId}
-          placeholder={composerPlaceholder(phase, safety, touch)}
+          placeholder={composerPlaceholder(phase, safety, touch, failedLanding)}
           focusWhen={phase === 'finished'}
         />
       </div>

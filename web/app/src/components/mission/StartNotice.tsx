@@ -1,6 +1,7 @@
 import { SafetyStatus } from '@/components/safety/SafetyStatus'
 import { Button } from '@/components/ui/button'
 import { useDroneStatus } from '@/hooks/useDroneStatus'
+import { landingFailed } from '@/lib/safety'
 import { activeRun, isAirborne } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
@@ -24,6 +25,7 @@ export function StartNotice() {
   const { tone, label, lost } = useDroneStatus()
   const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
   const safety = useMissionStore((state) => state.mission.safety.state)
+  const failedLanding = useMissionStore((state) => landingFailed(state.mission.safety.state, state.mission.safety.source))
   const asked = useSafetyStore((store) => store.pending !== null || store.noResponse || store.error !== null)
 
   const running = useMissionStore((state) => activeRun(state.mission) !== undefined)
@@ -51,7 +53,7 @@ export function StartNotice() {
         </p>
       )}
       {stopped && <SafetyStatus />}
-      {safety === 'holding' && <p>Type /start to fly again.</p>}
+      {safety === 'holding' && <p>{failedLanding ? 'Type /land to try again.' : 'Type /start to fly again.'}</p>}
       {running && !lost && !stopped && (
         <div className="flex items-center gap-1">
           <p>A mission is still running.</p>

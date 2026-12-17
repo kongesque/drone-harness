@@ -311,6 +311,12 @@ class FlightSession:
             self.events.emit("safety.state", state="normal", source="supervisor", summary="Landed")
         except DroneError as exc:
             self.events.emit("system.notice", level="error", summary=f"Landing failed: {exc}")
+            if self.drone.emergency_requested:
+                return  # the emergency stop interrupted it, and already says so
+            # Still in the air as far as anything knows. Leaving the state at "landing" would refuse
+            # another /land, so hold: nothing new flies, and /land can be typed again.
+            self._holding = True
+            self.events.emit("safety.state", state="holding", source="supervisor", summary="Landing failed")
 
     def _pose(self) -> PoseState:
         x, y = self.drone.position()

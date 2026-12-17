@@ -1,5 +1,5 @@
 import { LoaderCircle } from 'lucide-react'
-import { SAFETY_STATE_LABEL, STOP_SOURCE_LABEL } from '@/lib/safety'
+import { SAFETY_STATE_LABEL, STOP_SOURCE_LABEL, landingFailed } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
 import { useSafetyStore, type StopAction } from '@/store/safety'
@@ -22,6 +22,7 @@ export function SafetyStatus() {
   const pending = useSafetyStore((store) => store.pending)
   const noResponse = useSafetyStore((store) => store.noResponse)
   const error = useSafetyStore((store) => store.error)
+  const failed = landingFailed(state, source)
 
   return (
     <div className="flex items-center gap-4" role="group" aria-label="Safety status">
@@ -43,8 +44,8 @@ export function SafetyStatus() {
       {state !== 'normal' && (
         <span className="flex items-center gap-1.5" role="status">
           <span className={cn('size-1.5 rounded-full', state === 'killed' ? 'bg-danger' : 'bg-warn')} aria-hidden />
-          <span className="font-medium">{SAFETY_STATE_LABEL[state]}</span>
-          {source && STOP_SOURCE_LABEL[source] && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
+          <span className="font-medium">{failed ? 'Landing failed' : SAFETY_STATE_LABEL[state]}</span>
+          {!failed && source && STOP_SOURCE_LABEL[source] && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
         </span>
       )}
     </div>
