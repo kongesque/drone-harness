@@ -20,6 +20,13 @@ function watch(query: string) {
   return () => useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false)
 }
 
+/** The same question outside a component. False where there is no browser to ask. */
+export function isCompact(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(COMPACT).matches
+}
+
 export const useCompact = watch(COMPACT)
 export const useNarrow = watch(NARROW)
 export const usePhone = watch(PHONE)
+/** A finger rather than a mouse: there is likely no Esc key to press. */
+export const useTouch = watch('(pointer: coarse)')

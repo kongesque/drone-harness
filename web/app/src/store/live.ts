@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import type { ThinkingEffort } from '@/events/types'
 import { LiveConnection, fetchLastSeq, fetchServerThinking, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
-import { useLayoutStore } from './layout'
+import { panelOpensItself, useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
 import { usePlayerStore } from './player'
 
@@ -165,8 +165,7 @@ export async function openChat(id: string): Promise<string | null> {
   chats.setState({ opening: id, openError: null })
   // Its run will open the live panel; hold the panel's space while it loads (see RightPanel), so
   // the conversation appears in place instead of shifting sideways when the panel opens.
-  const layout = useLayoutStore.getState()
-  if (layout.autoOpenLivePanel) layout.setRightOpen(true)
+  if (panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
   // Always clear the loading state, whatever goes wrong.
   const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
   const done = () => {

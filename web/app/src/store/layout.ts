@@ -1,6 +1,7 @@
 import type { ThinkingEffort } from '@/events/types'
 import { create } from 'zustand'
 import { parseRoute } from '@/lib/routes'
+import { isCompact } from '@/lib/viewport'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
 
@@ -81,7 +82,7 @@ const remembered = loadRemembered()
  */
 function opensOnAChat(): boolean {
   try {
-    return remembered.autoOpenLivePanel && parseRoute(window.location.pathname).kind === 'chat'
+    return remembered.autoOpenLivePanel && !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
   } catch {
     return false
   }
@@ -116,6 +117,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   setRightOpen: (rightOpen) => set({ rightOpen }),
 }))
 
+/**
+ * Whether the live panel opens by itself. Not on a screen where it floats over the conversation:
+ * there it would cover the steps and the message box, which is where the drone is stopped from.
+ */
+export function panelOpensItself(): boolean {
+  return useLayoutStore.getState().autoOpenLivePanel && !isCompact()
+}
+
 /** What a request to the flight server says about its model: only what was chosen in the message box. */
 export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffort } {
   const { model, thinking } = useLayoutStore.getState()
@@ -123,7 +132,7 @@ export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffo
 }
 
 /**
- * Opens the live session panel once a run is initialized (unless the setting is off): the plan
+ * Opens the live session panel once a run is initialized (see panelOpensItself): the plan
  * is written and, if it needed approval, approved, so the drone is about to move. While the agent
  * is still planning the panel stays shut and the thread shows the thinking dots. Closing the
  * panel by hand sticks until the next run is initialized. Returns an unsubscribe function.
@@ -134,11 +143,11 @@ export function startAutoOpenLiveSession(): () => void {
 
   let previous = initialized(useMissionStore.getState().mission)
   // The app can open on a mission whose run is already under way.
-  if (previous > 0 && useLayoutStore.getState().autoOpenLivePanel) useLayoutStore.getState().setRightOpen(true)
+  if (previous > 0 && panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
 
   return useMissionStore.subscribe((state) => {
     const count = initialized(state.mission)
-    if (count > previous && useLayoutStore.getState().autoOpenLivePanel) useLayoutStore.getState().setRightOpen(true)
+    if (count > previous && panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
     previous = count
   })
 }
