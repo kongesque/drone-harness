@@ -1,9 +1,12 @@
 import { SafetyStatus } from '@/components/safety/SafetyStatus'
+import { Button } from '@/components/ui/button'
 import { useDroneStatus } from '@/hooks/useDroneStatus'
+import { activeRun, isAirborne } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
+import { goToChat } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { TestDroneConnection } from './TestDroneConnection'
 
@@ -11,7 +14,8 @@ const NOT_CONNECTED = 'Drone not connected. Turn it on and join its Wi-Fi.'
 
 /**
  * The line under the New mission box. Choosing Drone says here whether the drone is there. The
- * page has no top bar, so a lost link or a stop that was asked for is said here too.
+ * page has no top bar, so a lost link, a stop that was asked for, and a drone that an earlier
+ * mission is still flying or left in the air are said here too.
  */
 export function StartNotice() {
   const wanted = useLayoutStore((state) => state.flightMode)
@@ -21,6 +25,10 @@ export function StartNotice() {
   const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
   const safety = useMissionStore((state) => state.mission.safety.state)
   const asked = useSafetyStore((store) => store.pending !== null || store.noResponse || store.error !== null)
+
+  const running = useMissionStore((state) => activeRun(state.mission) !== undefined)
+  const runningChat = useMissionStore((state) => activeRun(state.mission)?.chatId)
+  const airborne = useMissionStore((state) => isAirborne(state.mission))
 
   const real = wanted === 'real'
   const switched = flying === undefined || flying === wanted
@@ -44,7 +52,18 @@ export function StartNotice() {
       )}
       {stopped && <SafetyStatus />}
       {safety === 'holding' && <p>Type /start to fly again.</p>}
-      {real && !trouble && !stopped && (
+      {running && !lost && !stopped && (
+        <div className="flex items-center gap-1">
+          <p>A mission is still running.</p>
+          {runningChat && (
+            <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => void goToChat(runningChat)}>
+              Open
+            </Button>
+          )}
+        </div>
+      )}
+      {airborne && !running && !trouble && !stopped && <p>The drone is in the air. Type /land to land it.</p>}
+      {real && !trouble && !stopped && !running && !airborne && (
         <div className="flex items-center gap-1">
           <p>Real drone. Clear the area.</p>
           <TestDroneConnection />

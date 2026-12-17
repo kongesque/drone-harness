@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { sendCommand } from '@/commands/channel'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
@@ -8,8 +7,8 @@ import { isPreflightReady } from '@/events'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
-import { useLayoutStore } from '@/store/layout'
-import { useLiveStore } from '@/store/live'
+import { useReason } from '@/hooks/useReason'
+import { startRun, useLiveStore } from '@/store/live'
 import { StartNotice } from './StartNotice'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
@@ -73,21 +72,12 @@ function Chevron() {
 }
 
 function QuickFlights() {
-  const [reason, setReason] = useState<string | null>(null)
+  const [reason, setReason] = useReason()
   // Shown from the first frame when a server answered; usable once its stream is connected
   // (a moment later), so the page never grows and jumps when they appear.
   const live = useLiveStore((state) => state.active)
-  const flightMode = useLayoutStore((state) => state.flightMode)
-  // The same request the message box sends for a typed instruction, with its flight mode.
-  const fly = async (prompt: string) => {
-    const result = await sendCommand({
-      type: 'run.start',
-      instruction: prompt,
-      strategy: 'llm_replan',
-      mode: flightMode,
-    })
-    setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
-  }
+  // The same request the message box sends for a typed instruction.
+  const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
     <section aria-labelledby="quick-heading" className="space-y-2">
       <h2 id="quick-heading" className="px-1 text-xs text-muted-foreground">
@@ -123,7 +113,7 @@ function Start() {
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
-      <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
+      <h1 className="text-center text-2xl font-medium text-balance">What should the drone do?</h1>
 
       {/* The line under the box keeps its height when empty, so choosing Drone moves nothing;
           the negative margin takes that height back out of the gap below. */}

@@ -28,7 +28,12 @@ export function createLiveChannel(fetcher: typeof fetch = (...args) => fetch(...
       } catch {
         // No JSON body (a proxy error page, say).
       }
-      return { accepted: false, reason: reason ?? `The flight server answered ${response.status}.` }
+      // 502 to 504 come from the proxy in front of a flight server that is not there.
+      const gone = response.status >= 502 && response.status <= 504
+      return {
+        accepted: false,
+        reason: reason ?? (gone ? 'Could not reach the flight server.' : `The flight server answered ${response.status}.`),
+      }
     },
   }
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { ArrowUp, Plus } from 'lucide-react'
 import { sendCommand } from '@/commands/channel'
 import { useHoldToConfirm } from '@/hooks/useHoldToConfirm'
+import { useReason } from '@/hooks/useReason'
 import {
   SLASH_COMMANDS,
   commandQuery,
@@ -17,8 +18,8 @@ import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { activeRun } from '@/lib/status'
-import { modelChoice, useLayoutStore } from '@/store/layout'
-import { useLiveStore } from '@/store/live'
+import { modelChoice } from '@/store/layout'
+import { startRun, useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
@@ -33,8 +34,8 @@ const TALL_EMPTY_PX = 56
 const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join(', ')
 
 /**
- * The message box. On the new-mission page it starts a run (`run.start`); during a run it steers
- * it (`user.message`). Typing "/" opens the drone commands (hover, start, land, kill): the safety
+ * The message box. On the new-mission page it starts a run (`run.start`); in a mission it answers
+ * the agent's question or gives the next instruction (`user.message`). Typing "/" opens the drone commands (hover, start, land, kill): the safety
  * controls live here, as requests, never as buttons. It only sends requests: if the channel
  * declines, the text stays and the reason is shown underneath. Enter sends and Shift+Enter adds a
  * line. Esc is deliberately not used for the menu: Esc always means Hold.
@@ -58,12 +59,11 @@ export function Composer({
   continueChat?: string
 }) {
   const [text, setText] = useState('')
-  const [reason, setReason] = useState<string | null>(null)
+  const [reason, setReason] = useReason()
   const [activeName, setActiveName] = useState<string | null>(null)
   // Once the text outgrows one line the send button drops below it, like the reference. It stays
   // there until the box is empty, so the wider layout cannot flip it straight back.
   const [stackedState, setStacked] = useState(false)
-  const flightMode = useLayoutStore((state) => state.flightMode)
   const field = useRef<HTMLTextAreaElement>(null)
   // The start box: the text on top, the controls in a row underneath. The in-run box is one line.
   const tall = mode === 'start'
@@ -75,6 +75,8 @@ export function Composer({
   const release = useSafetyStore((store) => store.release)
 
   const live = useLiveStore((state) => state.active)
+  // Without a flight server nothing can be sent, which the page says already.
+  const offline = useLiveStore((state) => state.available === false)
   const escHovers = useMissionStore((state) => activeRun(state.mission) !== undefined)
 
   const availability = safetyAvailability(hasSession, safetyState, live)
@@ -116,7 +118,7 @@ export function Composer({
   }, [text, tall])
 
   const stacked = stackedState && text !== ''
-  const canSend = text.trim().length > 0
+  const canSend = text.trim().length > 0 && !offline
 
   // The plus button opens the drone commands: it types the "/" that opens the list.
   const openCommands = () => {
@@ -144,17 +146,15 @@ export function Composer({
       return
     }
 
-    if (sending) return
+    if (sending || offline) return
     setSending(true)
     let declined: string | null
     if (continueChat) {
       declined = await continueMission(continueChat, value)
+    } else if (mode === 'start') {
+      declined = await startRun(value)
     } else {
-      const result = await sendCommand(
-        mode === 'start'
-          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode, ...modelChoice() }
-          : { type: 'user.message', text: value, ...modelChoice() },
-      )
+      const result = await sendCommand({ type: 'user.message', text: value, ...modelChoice() })
       declined = result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
     }
     setSending(false)
@@ -307,7 +307,7 @@ export function Composer({
         </div>
       )}
       {reason && (
-        <p role="status" className="px-4 pt-2 text-xs text-text-secondary">
+        <p role="status" className={cn('px-4 pt-2 text-xs text-text-secondary', tall && 'text-center')}>
           {reason}
         </p>
       )}

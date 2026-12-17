@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { visibleRunIds } from '@/lib/status'
 import { fetchChat } from '@/sources/chats'
+import { sendCommand } from '@/commands/channel'
 import { create } from 'zustand'
 import type { ThinkingEffort } from '@/events/types'
 import { LiveConnection, fetchLastSeq, fetchServerThinking, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
-import { panelOpensItself, useLayoutStore } from './layout'
+import { modelChoice, panelOpensItself, useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
 import { usePlayerStore } from './player'
 
@@ -155,6 +156,25 @@ export function newMission(): void {
 }
 
 /**
+ * Starts a new mission with its first instruction, typed or a quick flight, with the model and the
+ * Drone | Simulator choice on the page. The server is told again that the mission is new: it
+ * declines that while a run is going, so "New mission" chosen during a flight would otherwise add
+ * this run to the mission before it. Resolves with the reason when declined.
+ */
+export async function startRun(instruction: string): Promise<string | null> {
+  const fresh = await sendCommand({ type: 'chat.new' })
+  if (fresh && !fresh.accepted) return fresh.reason ?? 'The request was not sent.'
+  const result = await sendCommand({
+    type: 'run.start',
+    instruction,
+    strategy: 'llm_replan',
+    mode: useLayoutStore.getState().flightMode,
+    ...modelChoice(),
+  })
+  return result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
+}
+
+/**
  * Opens a saved mission. The one the server is still adding to opens live, so you can keep
  * flying it; an earlier one opens as it was saved, finished. Resolves with a reason when
  * it could not be opened.
@@ -186,7 +206,9 @@ export async function openChat(id: string): Promise<string | null> {
     // Another mission was chosen while this one loaded: leave the screen to it.
     if (chats.getState().opening !== id) return null
     useLiveStore.getState().disconnect()
-    usePlayerStore.getState().loadEvents(`chat:${id}`, chat.events)
+    // A hold or a landing in its log is over: shown now, it would read as what the drone is doing.
+    const events = chat.events.filter((event) => event.type !== 'safety.state')
+    usePlayerStore.getState().loadEvents(`chat:${id}`, events)
     return null
   } catch (error) {
     return error instanceof Error ? error.message : 'The mission could not be opened.'
