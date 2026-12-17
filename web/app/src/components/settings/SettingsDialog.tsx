@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, Settings, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, Drone, Settings, ShieldCheck, X } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
@@ -12,17 +12,20 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
+import { useDroneReading } from '@/hooks/useDroneReading'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
+import { droneGroups } from '@/lib/droneReading'
 import { cn } from '@/lib/utils'
 import { useChatsStore } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
-type Page = 'general' | 'safety'
+type Page = 'general' | 'drone' | 'safety'
 
 const PAGES: { id: Page; label: string; icon: typeof Settings }[] = [
   { id: 'general', label: 'General', icon: Settings },
+  { id: 'drone', label: 'Drone', icon: Drone },
   { id: 'safety', label: 'Safety', icon: ShieldCheck },
 ]
 
@@ -110,6 +113,20 @@ function General() {
   )
 }
 
+/** What the connected drone is reporting now. It asks only while this page is open. */
+function DronePage() {
+  const reading = useDroneReading()
+  return droneGroups(reading).map((group) => (
+    <Group key={group.label} label={group.label} note={group.note}>
+      {group.rows.map((row) => (
+        <Row key={row.label} label={row.label}>
+          <span className={cn(row.warn && 'text-warn')}>{row.value}</span>
+        </Row>
+      ))}
+    </Group>
+  ))
+}
+
 function Safety() {
   const limits = useMissionStore((state) => state.mission.session?.limits)
   const mode = useMissionStore((state) => state.mission.session?.mode)
@@ -128,8 +145,8 @@ function Safety() {
 
 /**
  * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. Only what
- * this UI can honestly own is here: the theme, one preference, deleting the saved missions, and the safety
- * limits, read-only, because the backend sets them. Esc is still Hold while a drone can be held, so the dialog closes on Esc
+ * this UI can honestly own is here: the theme, one preference, deleting the saved missions, and, read-only,
+ * the drone's telemetry and the safety limits, which the backend reports. Esc is still Hold while a drone can be held, so the dialog closes on Esc
  * only when there is nothing to hold; otherwise use the close button or click outside.
  */
 export function SettingsDialog() {
@@ -167,9 +184,11 @@ export function SettingsDialog() {
           ))}
         </nav>
 
-        <div className="relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
+        <div className="scrollbar-quiet relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
           <DialogTitle className="mb-8 text-lg font-medium">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
-          <div className="space-y-8">{page === 'general' ? <General /> : <Safety />}</div>
+          <div className="space-y-8">
+            {page === 'general' ? <General /> : page === 'drone' ? <DronePage /> : <Safety />}
+          </div>
           <DialogClose
             aria-label="Close settings"
             // A 36 px icon button like the rest: centered on the title's line, its glyph flush with the

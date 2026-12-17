@@ -68,6 +68,12 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
 
+`GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
+latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`
+(`sim` or `tt`) and `fresh`. It sends nothing to the drone. With no
+packet in the last 2 seconds, `fresh` is false and `state` is empty. It is not
+an event and is not logged.
+
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
 simulator, or 503 when temporarily unavailable. Camera frames are transient

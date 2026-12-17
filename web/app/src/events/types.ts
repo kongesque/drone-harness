@@ -518,3 +518,22 @@ export type ClientMessage =
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }
   | { type: 'chat.delete_all' }
+
+/** The Tello SDK state packet fields, in the SDK's own units. */
+export type DroneStateField =
+  | 'pitch' | 'roll' | 'yaw' // degrees
+  | 'vgx' | 'vgy' | 'vgz' // dm/s
+  | 'templ' | 'temph' // lowest and highest board temperature, °C
+  | 'tof' | 'h' // cm: distance below, and height above takeoff
+  | 'bat' // percent
+  | 'baro' // m
+  | 'time' // motor running time, s
+  | 'agx' | 'agy' | 'agz' // cm/s²
+
+/** `GET /api/ui/drone`: the connected drone's latest state packet. Asked for, not a logged event. */
+export interface DroneReading {
+  source: 'sim' | 'tt'
+  /** A packet arrived in the last 2 s. When false, `state` is empty. */
+  fresh: boolean
+  state: Partial<Record<DroneStateField, number>>
+}

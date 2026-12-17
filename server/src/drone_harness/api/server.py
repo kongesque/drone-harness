@@ -8,6 +8,7 @@ POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while st
 POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 POST /api/ui/connection/camera/frame  Camera preview for the grounded connection test
 POST /api/ui/connection/camera/stop   Release one grounded camera preview
+GET  /api/ui/drone            The connected drone's latest state packet
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -76,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "events": bridge.events_after(after), "thinking": bridge.thinking})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
+        if url.path == "/api/ui/drone":
+            return self._json(200, self.app.session.drone.reading())
         if url.path == "/api/ui/chats":
             store = self.app.store
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,

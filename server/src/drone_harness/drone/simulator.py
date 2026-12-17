@@ -114,7 +114,8 @@ class SimTello:
         pose, velocity, attitude = self._kinematics()
         with self._lock:
             return {"pitch": _wrap(attitude[0]), "roll": _wrap(attitude[1]), "yaw": _wrap(pose.yaw),
-                    "vgx": round(velocity[0]), "vgy": round(velocity[1]), "vgz": round(velocity[2]),
+                    # dm/s, as the real drone reports speed (velocity here is cm/s).
+                    "vgx": round(velocity[0] / 10), "vgy": round(velocity[1] / 10), "vgz": round(velocity[2] / 10),
                     "templ": 60, "temph": 63, "tof": max(10, int(pose.z)) if self._flying else 10,
                     "h": int(round(pose.z)), "bat": int(self._battery), "baro": 0.0,
                     "time": int(self._flight_s),

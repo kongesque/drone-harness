@@ -25,6 +25,9 @@ from .connection import battery_reply
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
 MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
+# The SDK state packet fields the UI shows, in the SDK's own units.
+STATE_FIELDS = ("pitch", "roll", "yaw", "vgx", "vgy", "vgz", "templ", "temph", "tof", "h", "bat",
+                "baro", "time", "agx", "agy", "agz")
 
 
 class DroneError(RuntimeError):
@@ -379,6 +382,14 @@ class TelloDriver:
     def position(self) -> tuple[float, float]:
         with self._state_lock:
             return self._interpolated(self._motion)
+
+    def reading(self) -> dict:
+        """The drone's latest state packet, for display. It sends no command, so it is safe to
+        call in flight. Without a recent packet the fields are left out rather than shown stale."""
+        state = self._state()
+        fresh = self._connected and time.monotonic() - self._last_state_change < 2.0
+        return {"source": self.kind, "fresh": fresh,
+                "state": {key: state[key] for key in STATE_FIELDS if key in state} if fresh else {}}
 
     def telemetry(self) -> dict:
         state = self._state()
