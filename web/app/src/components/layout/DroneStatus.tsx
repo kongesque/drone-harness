@@ -2,9 +2,9 @@ import { useRef, useState } from 'react'
 import { Drone } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { droneStatus, type DroneTone } from '@/lib/status'
+import { useDroneStatus } from '@/hooks/useDroneStatus'
+import type { DroneTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
-import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 
 const DOT: Record<DroneTone, string> = {
@@ -25,18 +25,7 @@ const CLOSE_DELAY_MS = 120
  * card stays open while the pointer is over the icon or the card.
  */
 export function DroneStatus() {
-  const reportedTone = useMissionStore((state) => droneStatus(state.mission).tone)
-  const reportedLabel = useMissionStore((state) => droneStatus(state.mission).label)
-  // A lost link to the flight server outranks what it last reported: stop requests cannot get through.
-  const live = useLiveStore((state) => state.active)
-  const link = useLiveStore((state) => state.status)
-  const lost = live && (link === 'reconnecting' || link === 'closed')
-  const tone: DroneTone = lost ? 'danger' : reportedTone
-  const label = lost
-    ? link === 'closed'
-      ? 'Disconnected from the flight server'
-      : 'Reconnecting to the flight server'
-    : reportedLabel
+  const { tone, label, lost } = useDroneStatus()
   const [open, setOpen] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const show = () => {

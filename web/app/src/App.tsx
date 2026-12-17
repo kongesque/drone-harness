@@ -22,7 +22,7 @@ import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
 import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
-import { useHasMission, useLiveDrone, useLiveStore, useShownChatId } from '@/store/live'
+import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { startSafetyWatcher } from '@/store/safety'
 import { startThemeSync } from '@/store/theme'
@@ -30,8 +30,8 @@ import { startThemeSync } from '@/store/theme'
 /**
  * App shell. With a mission open: a top bar over three columns (left rail, conversation, live
  * session panel), where the conversation is the Run view fed by the live flight server, or a saved
- * mission shown as it finished. On New mission, a real drone's session panel is available
- * before a run so the operator can check the camera while the drone is grounded.
+ * mission shown as it finished. With no mission open it is the New mission page: just the left
+ * rail and the page, no top bar and no live panel.
  *
  * On start the app looks for a flight server (server/, proxied by Vite). If one answers, the UI
  * goes live; otherwise it stays on New mission, which says the server is not running.
@@ -64,7 +64,6 @@ function MissionView({ loading }: { loading: boolean }) {
 
 function App() {
   const hasMission = useHasMission()
-  const liveDrone = useLiveDrone()
   const detected = useLiveStore((state) => state.available !== null)
   const opening = useChatsStore((state) => state.opening !== null)
 
@@ -133,7 +132,7 @@ function App() {
         {/* The sidebar runs the full height of the window; the top bar sits beside it, not over it. */}
         <LeftRail />
         <div className="flex min-w-0 flex-1 flex-col">
-          {(hasMission || opening || liveDrone) && <TopNav />}
+          {(hasMission || opening) && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
             <main className="relative flex min-w-0 flex-1 flex-col">
               {hasMission || opening ? <MissionView loading={opening} /> : detected ? <NewMissionPage /> : null}

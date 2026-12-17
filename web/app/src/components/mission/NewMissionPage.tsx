@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useMissionStore } from '@/store/mission'
 import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
+import { StartNotice } from './StartNotice'
 import { TestDroneConnection } from './TestDroneConnection'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
@@ -131,11 +132,11 @@ function Start() {
       <div className="-mb-4 space-y-1">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
         <div className="flex min-h-7 items-center justify-center gap-1 text-center text-xs text-muted-foreground">
-          <p aria-live="polite">
-            {offline
-              ? 'The flight server is not running. Start it, then reload this page.'
-              : flightMode === 'real' && 'Real drone. Clear the area.'}
-          </p>
+          {offline ? (
+            <p aria-live="polite">The flight server is not running. Start it, then reload this page.</p>
+          ) : (
+            <StartNotice>{flightMode === 'real' && 'Real drone. Clear the area.'}</StartNotice>
+          )}
           {flightMode === 'real' && <TestDroneConnection />}
         </div>
       </div>

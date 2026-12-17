@@ -17,7 +17,7 @@ export function RightPanel() {
   const hasMission = useHasMission()
   const liveDrone = useLiveDrone()
   const opening = useChatsStore((state) => state.opening !== null)
-  const open = wanted && (hasMission || liveDrone) && !opening
+  const open = wanted && hasMission && !opening
   // Keep the chat column steady while loading, with the previous mission's panel hidden.
   const reserveSpace = wanted && opening && !compact
   return (
