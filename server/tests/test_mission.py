@@ -104,9 +104,9 @@ def test_land_cancels_and_lands(sim_drone):
     session.close()
 
 
-@pytest.mark.parametrize("stop, says", [("land", "told to land"), ("hold", "Type /start to fly again"),
+@pytest.mark.parametrize("stop, says", [("land", "told to land"), ("hold", "left hovering"),
                                         ("emergency", "Emergency stop sent.")])
-def test_a_stopped_run_says_what_the_drone_does_and_what_to_type(sim_drone, stop, says):
+def test_a_stopped_run_says_how_it_left_the_drone(sim_drone, stop, says):
     session = FlightSession(sim_drone)
     session.submit("/dsl tk(1);hv(30);")
     deadline = time.monotonic() + 5

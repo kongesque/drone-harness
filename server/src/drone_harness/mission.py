@@ -487,15 +487,15 @@ class FlightSession:
         return None
 
     def _whereabouts(self) -> str:
-        """After a run that did not finish: what the drone is doing, and what can be typed next."""
+        """How a run that did not finish left the drone. It is saved, so it must stay true later; the
+        message box says what can be typed next."""
         if self.drone.emergency_requested:
             return "Emergency stop sent."
         if not self.drone.flying:
             return "The drone is on the ground."
         if self._land_requested:
             return "The drone was told to land."
-        return "The drone is hovering. " + ("Type /start to fly again, or /land to land." if self._holding
-                                            else "Give a new command, or type /land.")
+        return "The drone was left hovering."
 
     def _mission(self, text: str, source: str, dsl: str | None, effort: str | None = None,
                  model: str | None = None):

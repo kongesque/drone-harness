@@ -352,7 +352,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 - Esc is ignored if a menu or popover already used it to close itself, if it is a key repeat, or while an input method is composing text. **No menu in this app uses Esc**, so while a run is going Esc always means Hold. The slash menu closes by deleting the slash or sending the line.
 - With every run finished, Esc does not hold; it only closes what is open. A hold then would send nothing to the drone and just block the next instruction. When the page cannot tell (a saved mission on screen, a lost link) Esc holds. `/hover` always holds.
 - With an earlier mission on screen the page does not know the drone's state, so every command is offered and the server decides. A hold in that mission's log is not shown: it is over.
-- A run that was stopped says what the drone is doing and what to type next, and is not judged against its plan by the simulator.
+- A run that was stopped says how it left the drone (the message box says what to type next), and is not judged against its plan by the simulator.
 - A typed line that starts with `/` is never sent as an instruction. An unknown command, an unavailable command, or `/kill` typed out without the hold each say why nothing happened.
 
 **The trade-off, stated plainly.** A typed command takes longer than a click, and the controls are no longer on screen all the time. In an emergency the fast paths are **Esc** (Hold) and the **physical stop button**, which does not depend on the UI at all. Typing `/` also needs the message box, which exists during a run and after pre-flight, but not on the pre-flight screen (the drone is not flying there).
