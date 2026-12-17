@@ -38,13 +38,13 @@ from drone_harness.chats import ChatStore
 from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
+from drone_harness.flight.limits import ui_limits
 from drone_harness.mission import PRESETS, Busy, FlightSession
 from drone_harness.planner.llm import EFFORTS
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
 MAX_SAMPLES = 6000                 # telemetry and truth samples kept for late joiners (~10 min at 5 Hz)
-MIN_BATTERY_PCT = 20               # the driver refuses to take off below this
 TRUTH_TOLERANCE = {"xy_m": 0.3, "z_m": 0.2, "yaw_deg": 10.0}
 
 _SAMPLE_TYPES = ("telemetry.sample", "truth.sample")
@@ -174,7 +174,7 @@ class _Chat:
 
 
 # Session-scoped events that belong in a saved chat while it is open.
-_CHAT_SESSION_EVENTS = ("safety.state", "system.notice")
+_CHAT_SESSION_EVENTS = ("safety.state", "system.notice", "limits.changed")
 
 
 class ContractBridge:
@@ -341,13 +341,11 @@ class ContractBridge:
 
     def _start_session(self):
         s = self.session
-        limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
-                  "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
         # The one model that plans every run (set on the server), so the UI can show it.
         model = ({"model": {"id": s.planner.model}, "thinking": s.planner.effort}
                  if s.planner is not None else {})
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
-                                         limits=limits, requiresApproval=s.require_approval,
+                                         limits=ui_limits(s.envelope), requiresApproval=s.require_approval,
                                          llm=s.planner is not None, **model)
         telemetry = self.drone.telemetry()
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
@@ -357,7 +355,7 @@ class ContractBridge:
             ("ui_pi_link", "pass", "Local server"),
             # Without an API key the planner is off, but /dsl plans still fly.
             ("llm_reachable", "pass", "Planner configured" if s.planner else "Off: /dsl plans only"),
-            ("geofence", "pass", f"Max {s.envelope.max_height_m:g} m high, {s.envelope.max_radius_m:g} m out"),
+            ("geofence", "pass", self._geofence()),
             ("stop_button", "pass", "Simulated in SIM mode" if self.mode == "sim" else "Use /land or /kill"),
         ]
         for check, state, detail in checks:
@@ -372,7 +370,7 @@ class ContractBridge:
         checks = {
             "pi_drone_link": ("pass", drone) if connected else ("fail", "No recent state packets"),
             "telemetry_fresh": ("pass", "State packets arriving") if fresh else ("fail", "No recent state packets"),
-            "battery": ("pass" if battery is None or battery >= MIN_BATTERY_PCT else "fail",
+            "battery": ("pass" if battery is None or battery >= self.session.envelope.min_battery_pct else "fail",
                         f"{battery}%" if battery is not None else "Unknown"),
         }
         if self._drone_checks.get("pi_drone_link") != checks["pi_drone_link"]:
@@ -382,10 +380,21 @@ class ContractBridge:
                 self._emit("preflight.check", check=check, state=state, detail=detail)
         self._drone_checks = checks
 
+    def _geofence(self) -> str:
+        envelope = self.session.envelope
+        return f"Max {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out"
+
     # ---- translation ---------------------------------------------------------
     def _on_session_event(self, e: dict):
         """Runs in the session's emitting thread, before the next flight command."""
         kind = e["type"]
+        if kind == "safety.limits":
+            limits = ui_limits(self.session.envelope)
+            # A new mission's log starts with the session event, so that carries the limits of now.
+            self._session_event = {**self._session_event, "limits": limits}
+            self._emit("limits.changed", limits=limits)
+            self._emit("preflight.check", check="geofence", state="pass", detail=self._geofence())
+            return
         if kind == "safety.state":
             self._emit("safety.state", state=e["state"], source=e.get("source", "supervisor"),
                        reason=e.get("summary"))

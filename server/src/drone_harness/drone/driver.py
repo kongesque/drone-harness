@@ -50,6 +50,7 @@ class TelloDriver:
         self.speed_cm_s = speed_cm_s
         self.keepalive_s = keepalive_s
         self.land_battery = land_battery
+        self.min_takeoff_battery = 20         # the session sets it from its flight limits
         self.time_scale = time_scale          # <1 only for an accelerated simulator
         self.expansion = False
         self._lock = threading.Lock()
@@ -232,8 +233,8 @@ class TelloDriver:
         if self._flying:
             raise DroneError("Already flying")
         battery = self.battery()
-        if battery is not None and battery < 20:
-            raise DroneError(f"Battery {battery}% is too low to take off (needs 20%)")
+        if battery is not None and battery < self.min_takeoff_battery:
+            raise DroneError(f"Battery {battery}% is too low to take off (needs {self.min_takeoff_battery}%)")
         with self._state_lock:
             self._x = self._y = 0.0
             self.trail.clear()

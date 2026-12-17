@@ -9,6 +9,7 @@ POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 POST /api/ui/connection/camera/frame  Camera preview for the grounded connection test
 POST /api/ui/connection/camera/stop   Release one grounded camera preview
 GET  /api/ui/drone            The connected drone's latest state packet
+GET  /api/ui/limits           The flight limits in force
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -27,7 +28,9 @@ from drone_harness.chats import ChatStore
 from drone_harness.drone.camera import CameraUnavailable, TelloCamera
 from drone_harness.drone.connection import ConnectionCheckError, check_drone, direct_camera
 from drone_harness.drone.driver import DroneError
-from drone_harness.mission import FlightSession
+from drone_harness.flight.dsl import Envelope
+from drone_harness.flight.limits import parse_limits, ui_limits
+from drone_harness.mission import Busy, FlightSession
 
 STREAM_HEARTBEAT_S = 15.0
 NOT_CONNECTED = "Drone not connected. Turn it on and join its Wi-Fi."
@@ -82,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(parse_qs(url.query))
         if url.path == "/api/ui/drone":
             return self._json(200, self.app.session.drone.reading())
+        if url.path == "/api/ui/limits":
+            return self._json(200, ui_limits(self.app.session.envelope))
         if url.path == "/api/ui/chats":
             store = self.app.store
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
@@ -220,10 +225,13 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "safety.stop" and message.get("action") in ("hold", "land"):
                 benchmark.cancel()
                 return self._json(202, {"accepted": True})
-            if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch"):
+            if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch",
+                        "limits.set"):
                 return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
         if kind == "drone.switch":
             accepted, reason = self.app.switch_drone(message.get("mode"))
+        elif kind == "limits.set":
+            accepted, reason = self.app.set_limits(message)
         else:
             accepted, reason = self.app.bridge.handle(message)
         if accepted:
@@ -233,8 +241,10 @@ class Handler(BaseHTTPRequestHandler):
 
 class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
-                 name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None):
+                 name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None,
+                 save_limits: Callable[[Envelope], None] | None = None):
         self._session = None
+        self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
         self._switching = threading.Lock()
         self._emergency_used = False    # on the real drone: only a restart clears it
@@ -269,6 +279,20 @@ class WebApp:
         self.bridge = ContractBridge(session, saving, titler=titler)
         if old is not None:
             old.close()
+
+    def set_limits(self, message: dict) -> tuple[bool, str | None]:
+        """Change the flight limits from the UI, within their ranges, and keep them."""
+        session = self.session
+        try:
+            session.set_limits(parse_limits(message))
+        except (Busy, ValueError) as exc:
+            return False, str(exc)
+        if self.save_limits is not None:
+            try:
+                self.save_limits(session.envelope)
+            except OSError:
+                return False, "Changed until the server restarts: the limits could not be saved."
+        return True, None
 
     def switch_drone(self, mode) -> tuple[bool, str | None]:
         """Fly the simulator ("sim") or the drone ("real") from now on. Switching starts a new

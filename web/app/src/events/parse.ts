@@ -11,6 +11,7 @@ const KNOWN_TYPES: Record<UiEventType, true> = {
   'preflight.check': true,
   'safety.state': true,
   'system.notice': true,
+  'limits.changed': true,
   'chat.titled': true,
   'chat.resumed': true,
   'run.started': true,

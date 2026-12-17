@@ -1,15 +1,12 @@
-import { useEffect } from 'react'
 import { SafetyStatus } from '@/components/safety/SafetyStatus'
 import { useDroneStatus } from '@/hooks/useDroneStatus'
 import { cn } from '@/lib/utils'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
-import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { useSafetyStore } from '@/store/safety'
 import { TestDroneConnection } from './TestDroneConnection'
 
-const RETRY_MS = 3000
 const NOT_CONNECTED = 'Drone not connected. Turn it on and join its Wi-Fi.'
 
 /**
@@ -19,10 +16,7 @@ const NOT_CONNECTED = 'Drone not connected. Turn it on and join its Wi-Fi.'
 export function StartNotice() {
   const wanted = useLayoutStore((state) => state.flightMode)
   const flying = useMissionStore((state) => state.mission.session?.mode)
-  const live = useLiveStore((state) => state.active)
-  const connecting = useDroneSwitchStore((state) => state.connecting)
   const problem = useDroneSwitchStore((state) => state.problem)
-  const apply = useDroneSwitchStore((state) => state.apply)
   const { tone, label, lost } = useDroneStatus()
   const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
   const safety = useMissionStore((state) => state.mission.safety.state)
@@ -30,14 +24,6 @@ export function StartNotice() {
 
   const real = wanted === 'real'
   const switched = flying === undefined || flying === wanted
-  // While Drone is chosen and the drone is not answering, keep trying: joining its Wi-Fi is enough.
-  const missing = live && !lost && real && flying !== undefined && (!switched || linkDown)
-  useEffect(() => {
-    if (!missing || connecting) return
-    const timer = setTimeout(() => void apply(), RETRY_MS)
-    return () => clearTimeout(timer)
-  }, [missing, connecting, apply])
-
   const stopped = asked || safety !== 'normal'
   let trouble: { text: string; dot: string } | null = null
   if (lost) trouble = { text: label, dot: 'bg-danger' }

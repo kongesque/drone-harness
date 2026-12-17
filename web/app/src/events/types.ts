@@ -218,6 +218,12 @@ export interface SystemNoticeEvent extends Base {
   runId?: RunId
 }
 
+/** The flight limits were changed in Settings; they apply from here on. */
+export interface LimitsChangedEvent extends Base {
+  type: 'limits.changed'
+  limits: SafetyLimits
+}
+
 /**
  * The server named a saved mission (with the planner's LLM, from its first request), shortly
  * after the mission started. A live notice for the mission list: it is not part of saved logs.
@@ -460,6 +466,7 @@ export type UiEvent =
   | PreflightCheckEvent
   | SafetyStateEvent
   | SystemNoticeEvent
+  | LimitsChangedEvent
   | ChatTitledEvent
   | ChatResumedEvent
   | RunStartedEvent
@@ -511,6 +518,8 @@ export type ClientMessage =
   | { type: 'safety.release' }
   /** Fly the simulator or the real drone from now on. An accepted switch starts a new session. */
   | { type: 'drone.switch'; mode: Mode }
+  /** Change one or more flight limits. The backend holds them to its ranges. */
+  | ({ type: 'limits.set' } & Partial<SafetyLimits>)
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */

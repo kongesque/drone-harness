@@ -14,6 +14,7 @@ import { QuestionCard } from '@/components/run/QuestionCard'
 import { RunThread } from '@/components/run/RunThread'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useEscapeHold } from '@/hooks/useEscapeHold'
+import { useKeepConnecting } from '@/hooks/useKeepConnecting'
 import { useLayoutShortcuts } from '@/hooks/useLayoutShortcuts'
 import { useRail } from '@/hooks/useRail'
 import { composerPlaceholder } from '@/lib/composerHint'
@@ -102,6 +103,7 @@ function App() {
 
   // Esc means Hold, from anywhere.
   useEscapeHold()
+  useKeepConnecting()
   useLayoutShortcuts()
   const rail = useRail()
 

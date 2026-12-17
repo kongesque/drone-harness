@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--baseline runs in the simulator only")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
     height, radius = {"tt": (3.0, 5.0), "full": (6.5, 10.0)}[args.suite] if args.baseline else (2.5, 5.0)
+    given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius))
+             if value is not None}
     args.max_height = height if args.max_height is None else args.max_height
     args.max_radius = radius if args.max_radius is None else args.max_radius
     if not 10 <= args.speed <= 100:
@@ -82,11 +84,23 @@ def main(argv: list[str] | None = None) -> int:
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
+    from drone_harness.flight.limits import load_limits, save_limits
     from drone_harness.api.server import WebApp
     from drone_harness.mission import FlightSession
 
     kind = "tt" if args.drone else "sim"
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)
+    limits_file = ROOT / "runtime" / "limits.json"
+    try:
+        saved = {} if args.baseline else load_limits(limits_file)
+    except ValueError as exc:
+        print(f"Ignoring the saved flight limits, using the defaults. {exc}", file=sys.stderr)
+        saved = {}
+    for name, value in saved.items():
+        if name not in given:  # a limit named on the command line wins
+            setattr(envelope, name, value)
+    print(f"Flight limits: {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out, takeoff from "
+          f"{envelope.min_battery_pct}% battery{' (changed in Settings)' if saved else ''}.", flush=True)
     planner = Planner(create_client(), envelope=envelope) if api_key() else None
     if planner is None:
         print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
@@ -134,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
         app = WebApp(session, port=args.port, store=store, name_missions=True,
-                     new_session=None if args.baseline else switch_to)
+                     new_session=None if args.baseline else switch_to,
+                     save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits))
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

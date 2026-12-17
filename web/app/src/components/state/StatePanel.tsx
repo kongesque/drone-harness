@@ -1,3 +1,4 @@
+import { currentLimits } from '@/events'
 import { FLIGHT_STATE_LABEL } from '@/lib/status'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
@@ -16,7 +17,7 @@ const NEAR: Record<MetricTone, string | undefined> = { neutral: undefined, warn:
 
 function Readings({ runId }: { runId: string }) {
   const latest = useRun(runId, (run) => run.telemetry.at(-1))
-  const limits = useMissionStore((state) => state.mission.session?.limits)
+  const limits = useMissionStore((state) => currentLimits(state.mission))
   const droneLink = useMissionStore((state) => state.mission.links.pi_drone)
 
   const altitude = latest ? Math.round(latest.altitudeCm) : null

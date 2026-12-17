@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Marker, TaskState, TelemetryPoint, TruthPoint } from '@/events'
+import { currentLimits, type Marker, type TaskState, type TelemetryPoint, type TruthPoint } from '@/events'
 import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from '@/lib/chart'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
@@ -277,7 +277,7 @@ export function FlightRecorder({ runId }: { runId: string }) {
   const markers = useRun(runId, (run) => run.markers)
   const tasks = useRun(runId, (run) => run.tasks)
   const order = useRun(runId, (run) => run.taskOrder)
-  const limitCm = useMissionStore((state) => state.mission.session?.limits.maxAltitudeCm)
+  const limitCm = useMissionStore((state) => currentLimits(state.mission)?.maxAltitudeCm)
 
   if (startedAt === undefined || !telemetry || !truth || !markers || !tasks || !order) return null
 

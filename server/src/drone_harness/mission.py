@@ -103,6 +103,7 @@ class FlightSession:
         self.drone = drone
         self.planner = planner
         self.envelope = envelope or Envelope()
+        drone.min_takeoff_battery = self.envelope.min_battery_pct
         self.require_approval = require_approval
         self.review_enabled = review and not one_shot
         self.interactive = interactive
@@ -127,13 +128,24 @@ class FlightSession:
             self.folder = runtime_dir / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
             self.folder.mkdir(parents=True, exist_ok=True)
         self.events.emit("session.started", mode=drone.kind, summary=f"Session started ({'simulator' if drone.kind == 'sim' else 'RoboMaster TT'})",
-                         limits=vars(self.envelope), llm=planner is not None, require_approval=require_approval)
+                         limits=dict(vars(self.envelope)), llm=planner is not None, require_approval=require_approval)
         self._worker = threading.Thread(target=self._work, name="flight-session", daemon=True)
         self._sampler = threading.Thread(target=self._sample, name="telemetry", daemon=True)
         self._worker.start()
         self._sampler.start()
 
     # ---- requests from a UI --------------------------------------------------
+    def set_limits(self, changes: dict):
+        """Change flight limits (Envelope fields). The envelope is shared, so the planner and later
+        sessions use them too. Never while something is running or flying."""
+        with self._lock:
+            if self._busy or self.drone.flying:
+                raise Busy("Finish the mission and land before changing the limits.")
+            for name, value in changes.items():
+                setattr(self.envelope, name, value)
+            self.drone.min_takeoff_battery = self.envelope.min_battery_pct
+            self.events.emit("safety.limits", summary="Flight limits changed", limits=dict(vars(self.envelope)))
+
     def submit(self, text: str, *, effort: str | None = None, model: str | None = None):
         """`effort` is the model's thinking level for this run and `model`
         the model that plans it; None keeps the server's setting."""

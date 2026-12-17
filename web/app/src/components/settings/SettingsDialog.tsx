@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { ChevronDown, Drone, Settings, ShieldCheck, X } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -14,11 +15,13 @@ import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { useDroneReading } from '@/hooks/useDroneReading'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
-import { droneGroups } from '@/lib/droneReading'
+import { useLimits } from '@/hooks/useLimits'
+import type { SafetyLimits } from '@/events/types'
+import { droneConnection, droneGroups } from '@/lib/droneReading'
 import { cn } from '@/lib/utils'
 import { useChatsStore } from '@/store/chats'
+import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
-import { useMissionStore } from '@/store/mission'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
 type Page = 'general' | 'drone' | 'safety'
@@ -48,27 +51,57 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function ThemePicker() {
-  const preference = useThemeStore((state) => state.preference)
-  const setPreference = useThemeStore((state) => state.setPreference)
+/** A row's value as a menu of choices. */
+function Picker({
+  label,
+  value,
+  choices,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: string
+  choices: { value: string; label: string }[]
+  disabled?: boolean
+  onChange: (value: string) => void
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" aria-label="Theme" className="pr-2.5 font-normal">
-          {THEME_LABEL[preference]}
+        <Button variant="secondary" aria-label={label} disabled={disabled} className="pr-2.5 font-normal tabular-nums">
+          {choices.find((choice) => choice.value === value)?.label ?? '—'}
           <ChevronDown className="text-muted-foreground" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-36">
-        <DropdownMenuRadioGroup value={preference} onValueChange={(value) => setPreference(value as ThemePreference)}>
-          {(Object.keys(THEME_LABEL) as ThemePreference[]).map((id) => (
-            <DropdownMenuRadioItem key={id} value={id}>
-              {THEME_LABEL[id]}
+      <DropdownMenuContent
+        align="end"
+        className="w-36"
+        onEscapeKeyDown={(event) => {
+          if (requestHoldIfPossible()) event.preventDefault()
+        }}
+      >
+        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+          {choices.map((choice) => (
+            <DropdownMenuRadioItem key={choice.value} value={choice.value}>
+              {choice.label}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+function ThemePicker() {
+  const preference = useThemeStore((state) => state.preference)
+  const setPreference = useThemeStore((state) => state.setPreference)
+  return (
+    <Picker
+      label="Theme"
+      value={preference}
+      choices={(Object.keys(THEME_LABEL) as ThemePreference[]).map((id) => ({ value: id, label: THEME_LABEL[id] }))}
+      onChange={(value) => setPreference(value as ThemePreference)}
+    />
   )
 }
 
@@ -113,41 +146,90 @@ function General() {
   )
 }
 
-/** What the connected drone is reporting now. It asks only while this page is open. */
+/**
+ * Which one is flown, whether it is there, and what it is reporting now. It asks only while this
+ * page is open.
+ */
 function DronePage() {
   const reading = useDroneReading()
-  return droneGroups(reading).map((group) => (
-    <Group key={group.label} label={group.label} note={group.note}>
-      {group.rows.map((row) => (
-        <Row key={row.label} label={row.label}>
-          <span className={cn(row.warn && 'text-warn')}>{row.value}</span>
-        </Row>
-      ))}
-    </Group>
-  ))
-}
-
-function Safety() {
-  const limits = useMissionStore((state) => state.mission.session?.limits)
-  const mode = useMissionStore((state) => state.mission.session?.mode)
+  const wanted = useLayoutStore((state) => state.flightMode)
+  const connecting = useDroneSwitchStore((state) => state.connecting)
+  const problem = useDroneSwitchStore((state) => state.problem)
+  const connection = droneConnection(wanted, reading, connecting, problem)
   return (
     <>
-      <Group label="Limits" note="Set and enforced by the backend. The UI only shows them.">
-        <Row label="Maximum altitude">{limits ? `${limits.maxAltitudeCm} cm` : '—'}</Row>
-        <Row label="Minimum battery">{limits ? `${limits.minBatteryPct}%` : '—'}</Row>
+      <Group label="Connection" note={connection.note}>
+        <Row label="Fly">
+          <FlightModeSwitch />
+        </Row>
+        <Row label="Status">
+          <span role="status" className={cn(connection.warn && 'text-warn')}>
+            {connection.status}
+          </span>
+        </Row>
       </Group>
-      <Group label="Drone">
-        <Row label="Mode">{mode ? (mode === 'sim' ? 'Simulation' : 'Real drone') : '—'}</Row>
-      </Group>
+      {connection.live &&
+        reading &&
+        droneGroups(reading).map((group) => (
+          <Group key={group.label} label={group.label}>
+            {group.rows.map((row) => (
+              <Row key={row.label} label={row.label}>
+                {row.value}
+              </Row>
+            ))}
+          </Group>
+        ))}
     </>
   )
 }
 
+/** Each limit and the values offered for it, all inside the server's ranges. */
+const LIMITS: { key: keyof SafetyLimits; label: string; values: number[]; unit: string }[] = [
+  { key: 'maxAltitudeCm', label: 'Maximum altitude', values: [100, 150, 200, 250, 300, 400, 500, 650], unit: ' cm' },
+  { key: 'maxRadiusCm', label: 'Maximum distance from takeoff', values: [100, 200, 300, 500, 700, 1000], unit: ' cm' },
+  { key: 'minBatteryPct', label: 'Minimum battery for takeoff', values: [10, 20, 30, 40, 50], unit: '%' },
+]
+
+function Safety() {
+  const { limits, problem, change } = useLimits()
+  return (
+    <div className="space-y-2">
+      <Group
+        label="Flight limits"
+        note="Every plan is checked against these before it flies, on the drone and in the simulator. Clear at least that much room."
+      >
+        {LIMITS.map(({ key, label, values, unit }) => {
+          const current = limits?.[key]
+          // A value set on the command line may not be one of the offered ones.
+          const offered = current === undefined || values.includes(current) ? values : [...values, current].sort((a, b) => a - b)
+          return (
+            <Row key={key} label={label}>
+              <Picker
+                label={label}
+                value={String(current)}
+                choices={current === undefined ? [] : offered.map((n) => ({ value: String(n), label: `${n}${unit}` }))}
+                disabled={current === undefined}
+                onChange={(value) => void change({ [key]: Number(value) })}
+              />
+            </Row>
+          )
+        })}
+      </Group>
+      {problem && (
+        <p role="status" className="px-1 text-xs text-warn">
+          {problem}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /**
- * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. Only what
- * this UI can honestly own is here: the theme, one preference, deleting the saved missions, and, read-only,
- * the drone's telemetry and the safety limits, which the backend reports. Esc is still Hold while a drone can be held, so the dialog closes on Esc
- * only when there is nothing to hold; otherwise use the close button or click outside.
+ * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. The theme,
+ * one preference and deleting the saved missions; which drone is flown, with its telemetry; and the
+ * flight limits, which the backend holds and enforces. Esc is still Hold while a run is going, so the
+ * dialog closes on Esc only when there is nothing to hold; otherwise use the close button or click
+ * outside.
  */
 export function SettingsDialog() {
   const open = useLayoutStore((state) => state.settingsOpen)

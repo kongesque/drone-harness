@@ -210,6 +210,7 @@ class Envelope:
     min_height_m: float = 0.3
     max_radius_m: float = 5.0
     max_hover_s: float = 60.0
+    min_battery_pct: int = 20  # takeoff is refused below this
 
 
 @dataclass

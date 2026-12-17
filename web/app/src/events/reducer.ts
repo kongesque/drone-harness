@@ -224,6 +224,8 @@ export interface MissionState {
     model?: { id: string }
     thinking?: ThinkingEffort
   } | null
+  /** Limits changed since the session started; read them with `currentLimits`. */
+  limits: SafetyLimits | null
   links: Partial<Record<LinkId, { state: LinkState; latencyMs?: number }>>
   preflight: Partial<Record<PreflightCheckId, { state: CheckState; detail?: string }>>
   safety: { state: SafetyState; source?: StopSource; reason?: string; since: number }
@@ -234,11 +236,17 @@ export interface MissionState {
   resumedAt: Record<string, number>
 }
 
+/** The flight limits in force: the last change, else what the session started with. */
+export function currentLimits(mission: MissionState): SafetyLimits | undefined {
+  return mission.limits ?? mission.session?.limits
+}
+
 export function createInitialState(): MissionState {
   return {
     lastSeq: 0,
     now: 0,
     session: null,
+    limits: null,
     links: {},
     preflight: {},
     safety: { state: 'normal', since: 0 },
@@ -444,6 +452,9 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
     // The runs re-sent after this marker replace the chat's earlier copies (see visibleRunIds).
     case 'chat.resumed':
       return { ...advanced, resumedAt: { ...advanced.resumedAt, [event.chatId]: advanced.runOrder.length } }
+
+    case 'limits.changed':
+      return { ...advanced, limits: event.limits }
 
     case 'safety.state':
       return {

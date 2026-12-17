@@ -68,6 +68,15 @@ Open the right-side live session panel to see the real camera, including
 while the drone is grounded. The backend receives the camera stream on UDP
 `11111`. See the [direct connection plan](../PLAN.md) for a grounded check.
 
+## Flight limits
+
+Settings, Safety in the web UI changes the maximum altitude, maximum distance
+from takeoff and minimum battery for takeoff (defaults 2.5 m, 5 m and 20%), within
+the ranges in `flight/limits.py`. They apply to the simulator and the drone, are
+checked before every flight, and are kept in `runtime/limits.json`. A
+`--max-height` or `--max-radius` on the command line wins over the saved value.
+The server prints the limits in force when it starts.
+
 ## Options
 
 ```text
@@ -198,6 +207,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
+| `GET /api/ui/limits` | The flight limits in force |
 | `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 
