@@ -58,7 +58,7 @@ export function droneGroups(reading: DroneReading): ReadingGroup[] {
       rows: [
         { label: 'Battery', value: values(([bat]) => `${bat}%`, 'bat') },
         { label: 'Height above takeoff', value: values(([h]) => `${h} cm`, 'h') },
-        { label: 'Distance below (ToF)', value: values(([tof]) => `${tof} cm`, 'tof') },
+        { label: 'Distance to floor', value: values(([tof]) => `${tof} cm`, 'tof') },
         { label: 'Barometer', value: values(([baro]) => `${baro.toFixed(2)} m`, 'baro') },
         { label: 'Temperature', value: values(([low, high]) => `${low}–${high} °C`, 'templ', 'temph') },
         { label: 'Motor time', value: values(([time]) => `${time} s`, 'time') },
