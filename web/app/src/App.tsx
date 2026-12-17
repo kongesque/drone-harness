@@ -37,12 +37,6 @@ import { startThemeSync } from '@/store/theme'
  * goes live; otherwise it stays on New mission, which says the server is not running.
  */
 
-/** A thin amber line across the top in REAL mode, so the two modes can never be confused. */
-function RealModeEdge() {
-  const real = useMissionStore((state) => state.mission.session?.mode === 'real')
-  return real ? <div className="absolute inset-x-0 top-0 z-30 h-0.5 bg-warn" aria-hidden /> : null
-}
-
 /** The open mission: the run thread and a box to steer it. Both share one column. */
 function MissionView({ loading }: { loading: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
@@ -126,7 +120,6 @@ function App() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="relative flex h-full">
-        <RealModeEdge />
         {/* The sidebar toggle never moves: not between pages, not when the sidebar closes. */}
         <IconButton
           label={rail.open ? 'Collapse sidebar' : 'Expand sidebar'}
