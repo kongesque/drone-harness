@@ -10,6 +10,11 @@ describe('safetyAvailability', () => {
     expect(safetyAvailability(true, 'normal')).toEqual({ hold: true, land: true, kill: true, release: false })
   })
 
+  it('offers everything while an earlier mission is on screen: only the server knows the state', () => {
+    expect(safetyAvailability(true, 'holding', false)).toEqual({ hold: true, land: true, kill: true, release: true })
+    expect(safetyAvailability(false, 'normal', false).hold).toBe(false)
+  })
+
   it('offers release (and land and kill, but not another hold) while holding', () => {
     expect(safetyAvailability(true, 'holding')).toEqual({ hold: false, land: true, kill: true, release: true })
   })

@@ -16,9 +16,14 @@ export interface SafetyAvailability {
 
 const NONE: SafetyAvailability = { hold: false, land: false, kill: false, release: false }
 
-/** Which controls make sense right now. Nothing is available without a session. */
-export function safetyAvailability(hasSession: boolean, state: SafetyState): SafetyAvailability {
+/**
+ * Which controls make sense right now. Nothing is available without a session. With an earlier
+ * mission on screen (`live` false) the state is that log's, not the drone's, so every control is
+ * offered and the server decides.
+ */
+export function safetyAvailability(hasSession: boolean, state: SafetyState, live = true): SafetyAvailability {
   if (!hasSession) return NONE
+  if (!live) return { hold: true, land: true, kill: true, release: true }
   switch (state) {
     case 'normal':
       return { hold: true, land: true, kill: true, release: false }
@@ -57,8 +62,9 @@ export function escapeCanStop(following: boolean, phases: readonly (string | und
   return !following || phases.some((phase) => phase !== 'finished')
 }
 
-export const STOP_SOURCE_LABEL: Record<StopSource, string> = {
-  ui: 'from the UI',
+/** Who asked for a stop, said only when it was not you, here. */
+export const STOP_SOURCE_LABEL: Record<StopSource, string | null> = {
+  ui: null,
   hardware: 'stop button',
   agent: 'agent',
   supervisor: 'safety layer',

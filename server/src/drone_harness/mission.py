@@ -27,6 +27,7 @@ PRESETS = {
 }
 PROMPT_TIMEOUT_S = 120
 MAX_QUESTIONS = 2
+NOTHING_FLOWN = "Nothing was flown."
 
 
 class Busy(RuntimeError):
@@ -153,7 +154,7 @@ class FlightSession:
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
         if self.planner is None:
-            raise Busy("Natural-language planning needs DEEPSEEK_API_KEY in .env. Use a preset or /dsl <plan>.")
+            raise Busy("Planning needs DEEPSEEK_API_KEY in server/.env. Without it, type a plan: /dsl tk(1);ld;")
         if model is not None:
             self.planner.with_model(model)  # refuse an unknown one now, not once the run has started
         return self._enqueue(text, "operator", None, effort, model)
@@ -247,7 +248,7 @@ class FlightSession:
                  model: str | None = None):
         with self._lock:
             if self.drone.emergency_requested:
-                raise Busy("Emergency stop is active. Restart the backend to fly again.")
+                raise Busy("Emergency stop was used. Restart the flight server to fly again.")
             if self._holding:
                 raise Busy("The drone is holding. Type /start before giving a new command.")
             if self._busy:
@@ -472,7 +473,7 @@ class FlightSession:
             questions += 1
             answer = self._ask(run, "question", question, options=options)
             if answer is None:
-                summary = ("Stopped by the operator." if self._cancel.is_set()
+                summary = (NOTHING_FLOWN if self._cancel.is_set()
                            else f"No answer in {PROMPT_TIMEOUT_S // 60} minutes; nothing was flown.")
                 self._finish(run, "cancelled", summary)
                 return None
@@ -485,6 +486,17 @@ class FlightSession:
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {feedback}")
         return None
 
+    def _whereabouts(self) -> str:
+        """After a run that did not finish: what the drone is doing, and what can be typed next."""
+        if self.drone.emergency_requested:
+            return "Emergency stop sent."
+        if not self.drone.flying:
+            return "The drone is on the ground."
+        if self._land_requested:
+            return "The drone was told to land."
+        return "The drone is hovering. " + ("Type /start to fly again, or /land to land." if self._holding
+                                            else "Give a new command, or type /land.")
+
     def _mission(self, text: str, source: str, dsl: str | None, effort: str | None = None,
                  model: str | None = None):
         run = Run(next(self._run_ids), text, source)
@@ -496,13 +508,13 @@ class FlightSession:
         self.events.emit("run.started", runId=run.id, instruction=text, source=source,
                          model=run.model, effort=run.effort, summary=f"New request: {text}")
         if self._cancel.is_set():
-            self._finish(run, "cancelled", "Stopped by the operator.")
+            self._finish(run, "cancelled", NOTHING_FLOWN)
             return
         if dsl is None:
             dsl = self._plan(run)
             if dsl is None:
                 if run.result is None and self._cancel.is_set():
-                    self._finish(run, "cancelled", "Stopped by the operator.")
+                    self._finish(run, "cancelled", NOTHING_FLOWN)
                 return
         else:
             self.history.append({"role": "user", "content": text if source == "dsl" else f"{text} ({dsl})"})
@@ -519,7 +531,7 @@ class FlightSession:
         if self.require_approval:
             answer = self._ask(run, "approval", "Nothing flies until you approve.", plan=dsl)
             if not answer or not answer.get("approve"):
-                summary = "Stopped by the operator." if self._cancel.is_set() else "Plan not approved; nothing was flown."
+                summary = NOTHING_FLOWN if self._cancel.is_set() else "The plan was cancelled; nothing was flown."
                 self._finish(run, "cancelled", summary)
                 return
         self.events.emit("plan.approved", runId=run.id, by="operator" if self.require_approval else "auto",
@@ -551,14 +563,9 @@ class FlightSession:
         else:
             failed = report.failed
             if failed.status == "cancelled" or self._cancel.is_set():
-                summary = "Stopped by the operator."
-                result = "cancelled"
+                summary, result = "", "cancelled"  # the outcome, "Stopped", is shown on its own
             else:
-                summary = f"Stopped at {failed.step.rendered} {failed.reason}."
-                result = "failed"
-            if self.drone.flying:
-                summary += " Landing now." if self._land_requested else \
-                    " The drone is hovering. Give a new command or press Land."
-            self._finish(run, result, summary)
+                summary, result = f"Stopped at step {report.results.index(failed) + 1}: {failed.reason}. ", "failed"
+            self._finish(run, result, (summary + self._whereabouts()).strip())
         self.history.append({"role": "assistant",
                              "content": f"Executed: {''.join(done) or 'nothing'}. Outcome: {run.result}. {run.summary}"})

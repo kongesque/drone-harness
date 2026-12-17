@@ -62,6 +62,7 @@ export type TaskStatus =
   | 'blocked'
   | 'replaced'
   | 'skipped'
+  | 'stopped'
 
 export interface CommandRecord {
   id: string
@@ -743,10 +744,10 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         for (const id of run.taskOrder) {
           const status = tasks[id].status
           // Pending tasks never ran. A task still in motion was interrupted (a stop, or an error
-          // that ended the run before its check): it did not finish, so it is skipped too.
+          // that ended the run before its check): it started but did not finish.
           if (status === 'pending') tasks[id] = { ...tasks[id], status: 'skipped' }
           else if (status === 'running' || status === 'verifying') {
-            tasks[id] = { ...tasks[id], status: 'skipped', finishedAt: event.t }
+            tasks[id] = { ...tasks[id], status: 'stopped', finishedAt: event.t }
           }
         }
         return {

@@ -19,6 +19,7 @@ import { useLayoutShortcuts } from '@/hooks/useLayoutShortcuts'
 import { useRail } from '@/hooks/useRail'
 import { composerPlaceholder } from '@/lib/composerHint'
 import { shortcutLabel } from '@/lib/shortcuts'
+import { useTouch } from '@/lib/viewport'
 import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
 import { startFollowingServerSession } from '@/store/droneSwitch'
@@ -39,7 +40,7 @@ import { startThemeSync } from '@/store/theme'
  * goes live; otherwise it stays on New mission, which says the server is not running.
  */
 
-/** The open mission: the run thread and a box to steer it. Both share one column. */
+/** The open mission: the run thread and the message box. Both share one column. */
 function MissionView({ loading }: { loading: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
   const phase = useMissionStore((state) => (runId ? state.mission.runs[runId]?.phase : undefined))
@@ -47,6 +48,8 @@ function MissionView({ loading }: { loading: boolean }) {
   // instruction there continues it.
   const live = useLiveStore((state) => state.active)
   const chatId = useShownChatId()
+  const safety = useMissionStore((state) => state.mission.safety.state)
+  const touch = useTouch()
   if (loading) return <ChatLoading />
   return (
     <>
@@ -56,7 +59,7 @@ function MissionView({ loading }: { loading: boolean }) {
         <Composer
           mode="steer"
           continueChat={live ? undefined : chatId}
-          placeholder={composerPlaceholder(phase)}
+          placeholder={composerPlaceholder(phase, safety, touch)}
           focusWhen={phase === 'finished'}
         />
       </div>

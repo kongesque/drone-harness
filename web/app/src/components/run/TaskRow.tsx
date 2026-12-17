@@ -83,7 +83,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
           className={cn(
             'min-w-0 flex-1 truncate',
             emphasized && 'font-medium',
-            (done || struck) && 'text-muted-foreground',
+            (done || struck || task.status === 'stopped') && 'text-muted-foreground',
             struck && 'line-through',
           )}
         >

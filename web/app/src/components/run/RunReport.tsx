@@ -7,7 +7,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 
 /** Text from missions saved before the server stopped repeating what the verdict line says. */
 const cleanTruth = (detail: string) => detail.replace(/^Simulator ground truth:\s*/i, '')
-const cleanReport = (report: string) => report.replace(/^Done\.\s+/, '')
+const cleanReport = (report: string) => report.replace(/^(Done|Stopped by the operator)\.\s*/, '')
 /** A sentence's first letter lowered, to follow a colon. */
 const afterColon = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
@@ -23,7 +23,9 @@ export function RunReport({ runId }: { runId: string }) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300')
   if (!finished) return null
 
-  const { outcome, truth, truthDetail, report, stats } = finished
+  const { outcome, truthDetail, report, stats } = finished
+  // A run you stopped is not judged against its plan: it was never meant to reach the end.
+  const truth = outcome === 'stopped' ? null : finished.truth
   const tone = outcome === 'success' ? 'ok' : outcome === 'failed' ? 'danger' : 'warn'
   const detail = truthDetail ? afterColon(cleanTruth(truthDetail)) : null
   const goalMet = truth === 'success'
@@ -65,9 +67,9 @@ export function RunReport({ runId }: { runId: string }) {
         </p>
       )}
 
-      {report && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
+      {cleanReport(report) && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
 
-      <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>
+      {facts.length > 0 && <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
     </div>
   )
 }

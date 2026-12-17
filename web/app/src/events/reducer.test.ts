@@ -276,7 +276,7 @@ describe('reduce edge cases', () => {
       },
     ]
     const run = reduceAll(plan).runs.r1
-    expect(run.tasks.t1).toMatchObject({ status: 'skipped', finishedAt: 9 })
+    expect(run.tasks.t1).toMatchObject({ status: 'stopped', finishedAt: 9 })
     expect(run.tasks.t2.status).toBe('skipped')
   })
 

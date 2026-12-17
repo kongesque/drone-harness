@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialState, reduce, reduceAll, type UiEvent } from '@/events'
 import { loadFixture } from '@/sources/fixtures'
-import { droneStatus, missionTitle, visibleRunIds } from './status.ts'
+import { activeRun, droneStatus, isAirborne, missionTitle, visibleRunIds } from './status.ts'
 
 const events = loadFixture('partial-rotation.llm-replan')
 const upTo = (predicate: (event: UiEvent) => boolean) => reduceAll(events.slice(0, events.findIndex(predicate) + 1))
+
+describe('what a New mission page needs to know of the mission before it', () => {
+  it('knows a run that is still going, and a drone in the air', () => {
+    const flying = upTo((e) => e.type === 'diagnosis.created')
+    expect(activeRun(flying)?.id).toBe('run_1')
+    expect(isAirborne(flying)).toBe(true)
+  })
+
+  it('sees neither before a run nor after one that landed', () => {
+    for (const mission of [createInitialState(), reduceAll(events)]) {
+      expect(activeRun(mission)).toBeUndefined()
+      expect(isAirborne(mission)).toBe(false)
+    }
+  })
+})
 
 describe('droneStatus', () => {
   it('is unknown before any session', () => {

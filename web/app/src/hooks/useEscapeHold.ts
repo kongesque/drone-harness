@@ -7,8 +7,8 @@ import { useSafetyStore } from '@/store/safety'
 /** Asks for a hold if there is something to hold. Returns whether it did. */
 export function requestHoldIfPossible(): boolean {
   const { session, safety, runOrder, runs } = useMissionStore.getState().mission
-  if (!safetyAvailability(session !== null, safety.state).hold) return false
   const { active, status } = useLiveStore.getState()
+  if (!safetyAvailability(session !== null, safety.state, active).hold) return false
   const following = active && status !== 'reconnecting' && status !== 'closed'
   if (!escapeCanStop(following, runOrder.map((id) => runs[id]?.phase))) return false
   useSafetyStore.getState().request('hold')

@@ -42,7 +42,7 @@ export function StartNotice() {
           {trouble.text}
         </p>
       )}
-      {stopped && <SafetyStatus showSource={false} />}
+      {stopped && <SafetyStatus />}
       {safety === 'holding' && <p>Type /start to fly again.</p>}
       {real && !trouble && !stopped && (
         <div className="flex items-center gap-1">

@@ -1,4 +1,4 @@
-import type { FlightState, MissionState } from '@/events'
+import type { FlightState, MissionState, RunState } from '@/events'
 import { SCENARIO_LABEL } from './labels.ts'
 
 /** Display text and tone for the drone and the mission, derived from the mission state. */
@@ -25,6 +25,19 @@ function latestFlightState(mission: MissionState): FlightState | undefined {
     if (point) return point.flightState
   }
   return undefined
+}
+
+/** The drone is in the air, as far as its telemetry says (it keeps coming after a run ends). */
+export function isAirborne(mission: MissionState): boolean {
+  const state = latestFlightState(mission)
+  return state !== undefined && state !== 'landed'
+}
+
+/** The run that is not over yet, if any: planning, waiting for you, or flying. */
+export function activeRun(mission: MissionState): RunState | undefined {
+  const latest = mission.runOrder.at(-1)
+  const run = latest ? mission.runs[latest] : undefined
+  return run && run.phase !== 'finished' ? run : undefined
 }
 
 /** One-glance drone health: link first, then the safety state, then what the drone is doing. */

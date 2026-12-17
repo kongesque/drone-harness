@@ -177,7 +177,7 @@ class TelloDriver:
             self._flush()
             self._halt.clear()
             if self.emergency_requested and command != "land":
-                raise DroneError("Emergency stop is active. Restart the backend to fly again.")
+                raise DroneError("Emergency stop was used. Restart the flight server to fly again.")
             try:
                 self.tello.send_control_command(command, timeout=timeout)
             except Exception as exc:

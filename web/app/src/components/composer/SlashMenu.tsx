@@ -35,6 +35,7 @@ export function SlashMenu({
   activeIndex,
   holdProgress,
   holdBind,
+  escHovers,
   onPick,
   onHover,
 }: {
@@ -44,6 +45,8 @@ export function SlashMenu({
   /** 0 to 1, for the active row when it needs a hold. */
   holdProgress: number
   holdBind: HoldBind
+  /** Esc would do the same as /hover right now, so its row says so. */
+  escHovers: boolean
   onPick: (command: SlashCommand) => void
   onHover: (index: number) => void
 }) {
@@ -86,7 +89,15 @@ export function SlashMenu({
             </span>
             <span className="relative min-w-0 flex-1 truncate text-text-secondary">{match.command.description}</span>
             <span className="relative shrink-0 text-xs text-muted-foreground">
-              {!match.available ? 'not available now' : hold ? 'hold Enter, 1 s' : active ? 'Enter' : ''}
+              {!match.available
+                ? 'not available now'
+                : hold
+                  ? 'hold Enter, 1 s'
+                  : escHovers && match.command.action === 'hold'
+                    ? 'Esc'
+                    : active
+                      ? 'Enter'
+                      : ''}
             </span>
           </div>
         )

@@ -19,6 +19,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   blocked: 'blocked by safety',
   replaced: 'replaced',
   skipped: 'skipped',
+  stopped: 'stopped',
 }
 
 /** Plain-language description of an action, for the task details. */

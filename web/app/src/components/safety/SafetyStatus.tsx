@@ -16,7 +16,7 @@ const PENDING_LABEL: Record<StopAction, string> = {
  * emergency stop, or a request that timed out.
  * The controls themselves are slash commands in the message box and Esc.
  */
-export function SafetyStatus({ showSource = true }: { showSource?: boolean }) {
+export function SafetyStatus() {
   const state = useMissionStore((store) => store.mission.safety.state)
   const source = useMissionStore((store) => store.mission.safety.source)
   const pending = useSafetyStore((store) => store.pending)
@@ -44,7 +44,7 @@ export function SafetyStatus({ showSource = true }: { showSource?: boolean }) {
         <span className="flex items-center gap-1.5" role="status">
           <span className={cn('size-1.5 rounded-full', state === 'killed' ? 'bg-danger' : 'bg-warn')} aria-hidden />
           <span className="font-medium">{SAFETY_STATE_LABEL[state]}</span>
-          {showSource && source && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
+          {source && STOP_SOURCE_LABEL[source] && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
         </span>
       )}
     </div>

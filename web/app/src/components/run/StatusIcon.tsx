@@ -46,6 +46,7 @@ export function StatusIcon({ status, className }: { status: TaskStatus; classNam
       return <ShieldAlert className={cn(base, 'text-safety')} aria-hidden />
     case 'replaced':
     case 'skipped':
+    case 'stopped':
       return <Minus className={cn(base, 'text-muted-foreground')} aria-hidden />
   }
 }

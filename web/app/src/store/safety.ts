@@ -44,7 +44,10 @@ export const useSafetyStore = create<SafetyStore>()((set, get) => ({
   },
   release: () => {
     get().clear()
-    sendCommand({ type: 'safety.release' })
+    const id = requestId
+    void Promise.resolve(sendCommand({ type: 'safety.release' })).then((result) => {
+      if (id === requestId && result && !result.accepted) set({ error: result.reason ?? 'Request declined.' })
+    })
   },
   clear: () => {
     requestId++

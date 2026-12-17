@@ -78,6 +78,12 @@ describe('safety store', () => {
     expect(useSafetyStore.getState().noResponse).toBe(true)
   })
 
+  it('says why a release was declined', async () => {
+    setCommandChannel({ send: () => ({ accepted: false, reason: 'The drone is not holding' }) })
+    useSafetyStore.getState().release()
+    await vi.waitFor(() => expect(useSafetyStore.getState().error).toBe('The drone is not holding'))
+  })
+
   it('release sends the request and clears any wait', () => {
     useSafetyStore.getState().request('hold')
     useSafetyStore.getState().release()

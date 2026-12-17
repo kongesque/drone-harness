@@ -96,7 +96,7 @@ def test_emergency_bypasses_the_command_lock_and_blocks_new_flight(app):
     events = call(app, "/api/ui/events")[1]["events"]
     assert any(e["type"] == "safety.state" and e["state"] == "killed" for e in events)
     status, body = call(app, "/api/ui/command", {"type": "run.start", "scenarioId": "hop"})
-    assert status == 409 and "Emergency stop is active" in body["reason"]
+    assert status == 409 and "Emergency stop was used" in body["reason"]
 
 
 def test_failed_emergency_is_reported_and_can_be_retried(app, monkeypatch):

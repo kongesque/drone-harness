@@ -16,7 +16,9 @@ import {
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
+import { activeRun } from '@/lib/status'
 import { modelChoice, useLayoutStore } from '@/store/layout'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
@@ -72,7 +74,10 @@ export function Composer({
   const request = useSafetyStore((store) => store.request)
   const release = useSafetyStore((store) => store.release)
 
-  const availability = safetyAvailability(hasSession, safetyState)
+  const live = useLiveStore((state) => state.active)
+  const escHovers = useMissionStore((state) => activeRun(state.mission) !== undefined)
+
+  const availability = safetyAvailability(hasSession, safetyState, live)
   const query = commandQuery(text)
   const matches = query === null ? [] : matchCommands(query, availability)
   const menuOpen = matches.length > 0
@@ -174,7 +179,7 @@ export function Composer({
       if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
         event.preventDefault()
         const match = matches[activeIndex]
-        if (!match) setReason('No command is available right now.')
+        if (!match) setReason(`/${matches[0].command.name} is not available right now.`)
         else if (match.command.confirm) hold.bind.onKeyDown(event)
         else execute(match.command)
         return
@@ -270,6 +275,7 @@ export function Composer({
           activeIndex={activeIndex}
           holdProgress={hold.progress}
           holdBind={hold.bind}
+          escHovers={escHovers}
           onPick={execute}
           onHover={(index) => setActiveName(matches[index].command.name)}
         />
