@@ -196,27 +196,31 @@ class Handler(BaseHTTPRequestHandler):
         if not self.app.connection_test_lock.acquire(blocking=False):
             return self._json(409, {"ok": False, "message": "The aircraft SDK is busy. Test again in a moment."})
         try:
-            if self.app.stopped.is_set():
-                return self._json(503, {"ok": False, "message": "The flight server is shutting down."})
-            session = self.app.session
+            status, body = self._check_connection()
+        finally:
+            # Released before the reply goes out, so a test started on reading it is not told "busy".
+            self.app.connection_test_lock.release()
+        return self._json(status, body)
+
+    def _check_connection(self) -> tuple[int, dict]:
+        if self.app.stopped.is_set():
+            return 503, {"ok": False, "message": "The flight server is shutting down."}
+        session = self.app.session
+        try:
             if session.drone.kind == "sim":
                 reading = check_drone()
                 self.app.checked_route = (reading.interface, reading.address)
                 battery = reading.battery
             else:
                 if session.busy:
-                    return self._json(409, {"ok": False, "message": "Finish the current mission before testing."})
+                    return 409, {"ok": False, "message": "Finish the current mission before testing."}
                 battery = session.drone.check_connection()
-            self.app.checked_session = session
-            return self._json(200, {
-                "ok": True, "message": f"Aircraft replied and telemetry is arriving. Battery {battery}%.",
-            })
         except (ConnectionCheckError, DroneError, OSError) as exc:
             self.app.checked_session = None
             self.app.checked_route = None
-            return self._json(409, {"ok": False, "message": str(exc)})
-        finally:
-            self.app.connection_test_lock.release()
+            return 409, {"ok": False, "message": str(exc)}
+        self.app.checked_session = session
+        return 200, {"ok": True, "message": f"Aircraft replied and telemetry is arriving. Battery {battery}%."}
 
     def _command(self, message: dict):
         kind = message.get("type")
