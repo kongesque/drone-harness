@@ -89,7 +89,7 @@ src/
   components/
     ui/           shadcn components (generated; add with the CLI)
     layout/       top bar, left rail (New mission, recent missions, Settings), right panel shell
-    composer/     the message box: starts or steers a run, and the / drone commands menu
+    composer/     the message box: starts a run or follows one up, and the / drone commands menu
     mission/      the New mission page (instruction box and scenarios)
     run/          the Run view: thread, run card, task rows, callouts, status line, report
     state/        live session panel: the drone in 3D (Three.js, loaded on demand, in every mode),
