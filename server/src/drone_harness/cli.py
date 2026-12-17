@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from drone_harness.planner.providers import ProviderSettings, ProviderStore
+    from drone_harness.planner import Planner, api_key, create_client
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.flight import Envelope
     from drone_harness.api.server import WebApp
@@ -85,13 +85,9 @@ def main(argv: list[str] | None = None) -> int:
 
     kind = "tt" if args.drone else "sim"
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)
-    providers = ProviderSettings(ProviderStore())
-    planner = providers.planner(envelope)
+    planner = Planner(create_client(), envelope=envelope) if api_key() else None
     if planner is None:
-        if args.baseline:
-            print("Configure a model provider in Settings → Models before running --baseline.", file=sys.stderr)
-            return 1
-        print("Configure a model provider in Settings → Models for natural-language planning.", flush=True)
+        print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
 
     print("Connecting to the RoboMaster TT…" if kind == "tt" else "Starting the built-in TT simulator…", flush=True)
     drone = None
@@ -115,8 +111,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
-        app = WebApp(session, port=args.port, store=store, name_missions=True,
-                     providers=None if args.baseline else providers)
+        app = WebApp(session, port=args.port, store=store, name_missions=True)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)
@@ -125,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"HTTP API: {app.url}  (Ctrl+C lands and quits)", flush=True)
     print("Start the React UI separately; see web/README.md.", flush=True)
     if args.baseline:
+        if planner is None:
+            app.shutdown()
+            print("--baseline needs DEEPSEEK_API_KEY in .env.", file=sys.stderr)
+            return 1
         from drone_harness.eval import BaselineRunner, load_scenarios
 
         scenarios = load_scenarios(tuple(c.strip() for c in args.categories.split(",") if c.strip()), args.suite)

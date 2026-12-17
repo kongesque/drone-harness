@@ -56,18 +56,18 @@ export function PreflightChecklist() {
 
       <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
         {rows.map((row) => (
-          <li key={row.id} className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+          <li key={row.id} className="flex min-h-12 items-center gap-3 px-4 py-2">
             <RowIcon state={row.state} />
-            <span className="min-w-24 flex-1">
+            <span className="flex-1">
               {row.label}
               <span className="sr-only"> ({STATE_WORD[row.state]})</span>
             </span>
             {row.human && row.state !== 'pass' ? (
-              <Button className="ml-auto" onClick={() => void confirmArea()} disabled={!summary.canConfirm}>
+              <Button onClick={() => void confirmArea()} disabled={!summary.canConfirm}>
                 Confirm area is clear
               </Button>
             ) : (
-              <span className={cn('ml-auto max-w-full text-right text-xs tabular-nums [overflow-wrap:anywhere]', row.state === 'fail' ? 'text-danger' : 'text-text-secondary')}>
+              <span className={cn('text-xs tabular-nums', row.state === 'fail' ? 'text-danger' : 'text-text-secondary')}>
                 {row.detail}
               </span>
             )}

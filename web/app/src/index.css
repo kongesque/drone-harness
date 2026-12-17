@@ -242,9 +242,6 @@
   #root {
     @apply h-full overflow-hidden;
   }
-  #root {
-    height: 100dvh;
-  }
   html {
     @apply font-sans;
     font-size: 16px;

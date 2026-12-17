@@ -189,7 +189,7 @@ Notes:
 - The right pane is a **state panel** (altitude, yaw, battery, link) with a **flight recorder** chart: altitude and yaw against time, with command markers. Delay shows as a late rise, loss as a flat line, partial execution as a plateau.
 - "Truth" appears in sim only. On the real drone it reads "ground truth: n/a".
 - The camera tab is optional and **off by default**. Video adds traffic to the same 2.4 GHz link and could confound delay results, and the audience can see the physical drone.
-- The New mission box includes the drone commands, instruction, active model, and send. The model button opens **Settings → Models** to test and save a connection. The flight server announces the active model in `session.started` and `model.configured`. The run box displays the model that started the run. The strategy is LLM replan until a strategy control comes back. The fault chip is not built.
+- The New mission box is the same box as in a run: "+" (opens the drone commands), the instruction, a model picker, and send. The picker is a UI control only for now: it lists `deepseek-v4.1-flash` and a stand-in, `gemma4:e4b`, marked "Not connected", and the choice stays in the UI. The model that plans is still set on the flight server (`DRONE_HARNESS_MODEL`, default `deepseek-flash`, the id the API accepts) and announced in `session.started`; the run box shows it as a plain label, under the picker's name for it, `deepseek-v4.1-flash`. The strategy is LLM replan until a strategy control comes back. The fault chip is not built.
 
 ### 5.4 Compare view (sim only; Open: D11, leaning yes)
 
@@ -366,11 +366,11 @@ Which commands can run depends on the state the backend reports. Unavailable one
 - The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the planning model's name, and send. One line under the box says what the chosen side means. A live server declines a run for the mode it is not running, with the reason under the box.
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
 - **Quick flights** underneath, only when the flight server is live: three ready prompts for a demo, simple, medium and complex, each a job people really give a small indoor drone: look around (climb and turn a full circle), sweep and return (a pass over a strip, then home) and inspect the corners (a 2 m square with a 2 s stop at each corner), each sent exactly as if typed, so the LLM plans it and the agent verifies it. Each row shows the prompt word for word.
-- The live session panel and the safety controls are hidden or disabled until a run exists. On wide screens the live panel can open when a run starts. On compact screens open it from the top bar. It closes on "New mission".
+- The live session panel and the safety controls are hidden or disabled until a run exists. The live panel opens by itself when a run starts, and closes again on "New mission".
 
 **The instruction box** sends a `run.start` request, and during a run the same box sends `user.message` to steer it. Enter sends and Shift+Enter adds a line. If the request is declined, the text stays and the reason shows underneath. With the replay stand-in, an instruction that matches a recording starts it (case, punctuation, and "90°" versus "90 degrees" are ignored; the LLM-replan recording wins a tie). Anything else says that no live drone is connected, and a steering message says the run is a recording.
 
-**Not built yet:** the strategy and fault selectors on the box (the start request uses LLM replan), file attachments, and voice input.
+**Not built yet:** the strategy, fault, and model selectors on the box (the start request uses LLM replan), file attachments, and voice input.
 
 ### 5.13 Pre-flight
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
+import { DEFAULT_MODEL } from '@/lib/models'
 import { parseRoute } from '@/lib/routes'
-import { isCompactViewport } from '@/lib/viewport'
-import type { MissionState, Mode, ThinkingEffort } from '@/events'
+import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
 
 /**
@@ -11,10 +11,6 @@ import { useMissionStore } from './mission'
  */
 
 const STORAGE_KEY = 'uav-ui.layout.v1'
-
-export type SettingsPage = 'general' | 'models' | 'safety'
-
-export type ResponseMode = 'instant' | ThinkingEffort
 
 interface Remembered {
   leftOpen: boolean
@@ -56,25 +52,16 @@ export interface LayoutStore {
    * every visit starts in the simulator and the real drone is always a choice made this time.
    */
   flightMode: Mode
-  /**
-   * How much the model reasons on the next natural-language request. Each visit starts on Instant.
-   */
-  responseMode: ResponseMode
-  /**
-   * Per-run model override chosen from the composer, or null to follow the configured default.
-   */
-  selectedModel: string | null
+  /** The model the next run plans with (the start box's picker). Not remembered. */
+  model: string
   settingsOpen: boolean
-  settingsPage: SettingsPage
   searchOpen: boolean
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
   railDrawerOpen: boolean
   setAutoOpenLivePanel: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
-  setResponseMode: (mode: ResponseMode) => void
-  setSelectedModel: (model: string | null) => void
+  setModel: (model: string) => void
   setSettingsOpen: (open: boolean) => void
-  setSettingsPage: (page: SettingsPage) => void
   setSearchOpen: (open: boolean) => void
   setRailDrawerOpen: (open: boolean) => void
   toggleLeft: () => void
@@ -85,13 +72,13 @@ export interface LayoutStore {
 const remembered = loadRemembered()
 
 /**
- * Refreshing a saved mission (`/c/<id>`) reserves the live panel on wide screens when auto-open
- * is enabled. Starting with the panel's space held means the loading circle and then the
+ * Refreshing a saved mission (`/c/<id>`) opens its run, which opens the live panel (unless the
+ * setting is off). Starting with the panel's space held means the loading circle and then the
  * conversation sit where they will stay, instead of the column jumping sideways when it opens.
  */
 function opensOnAChat(): boolean {
   try {
-    return remembered.autoOpenLivePanel && !isCompactViewport() && parseRoute(window.location.pathname).kind === 'chat'
+    return remembered.autoOpenLivePanel && parseRoute(window.location.pathname).kind === 'chat'
   } catch {
     return false
   }
@@ -102,10 +89,8 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   autoOpenLivePanel: remembered.autoOpenLivePanel,
   flightMode: 'sim',
-  responseMode: 'instant',
-  selectedModel: null,
+  model: DEFAULT_MODEL,
   settingsOpen: false,
-  settingsPage: 'general',
   searchOpen: false,
   railDrawerOpen: false,
   setAutoOpenLivePanel: (autoOpenLivePanel) => {
@@ -113,10 +98,8 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
-  setResponseMode: (responseMode) => set({ responseMode }),
-  setSelectedModel: (selectedModel) => set({ selectedModel }),
+  setModel: (model) => set({ model }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
-  setSettingsPage: (settingsPage) => set({ settingsPage }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),
   setRailDrawerOpen: (railDrawerOpen) => set({ railDrawerOpen }),
   toggleLeft: () => {
@@ -129,7 +112,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
 }))
 
 /**
- * Opens the docked live session panel once a run is initialized (unless the setting is off): the plan
+ * Opens the live session panel once a run is initialized (unless the setting is off): the plan
  * is written and, if it needed approval, approved, so the drone is about to move. While the agent
  * is still planning the panel stays shut and the thread shows the thinking dots. Closing the
  * panel by hand sticks until the next run is initialized. Returns an unsubscribe function.
@@ -137,18 +120,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
 export function startAutoOpenLiveSession(): () => void {
   const initialized = (mission: MissionState) =>
     Object.values(mission.runs).filter((run) => run.phase !== 'planning' && run.phase !== 'awaiting_reply' && run.phase !== 'awaiting_approval').length
-  const openDockedPanel = () => {
-    const layout = useLayoutStore.getState()
-    if (layout.autoOpenLivePanel && !isCompactViewport()) layout.setRightOpen(true)
-  }
 
   let previous = initialized(useMissionStore.getState().mission)
   // The app can open on a mission whose run is already under way.
-  if (previous > 0) openDockedPanel()
+  if (previous > 0 && useLayoutStore.getState().autoOpenLivePanel) useLayoutStore.getState().setRightOpen(true)
 
   return useMissionStore.subscribe((state) => {
     const count = initialized(state.mission)
-    if (count > previous) openDockedPanel()
+    if (count > previous && useLayoutStore.getState().autoOpenLivePanel) useLayoutStore.getState().setRightOpen(true)
     previous = count
   })
 }

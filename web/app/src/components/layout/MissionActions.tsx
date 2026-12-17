@@ -178,7 +178,7 @@ export function DeleteMissionDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent className={cn(DIALOG_SURFACE, 'scrollbar-quiet max-h-[calc(100dvh-24px)] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto bg-popover p-5 [overflow-wrap:anywhere] sm:p-6')}>
+      <DialogContent className={cn(DIALOG_SURFACE, 'w-[min(26rem,calc(100vw-2rem))] bg-popover p-6')}>
         <DialogTitle className="text-lg font-medium">Delete this mission?</DialogTitle>
         <p className="mt-2 text-sm text-text-secondary">
           “{chat.title}” and its {chat.runs === 1 ? 'run' : `${chat.runs} runs`}, with the flight data, are removed from

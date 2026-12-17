@@ -3,7 +3,6 @@ import { sendCommand } from '@/commands/channel'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
-import { snapshotNextRunConfig } from '@/lib/responseMode'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
 import { isPreflightReady } from '@/events'
 import { FLIGHT_MODE_HINT } from '@/lib/flightMode'
@@ -63,7 +62,7 @@ const QUICK_FLIGHTS = [
 ] as const
 
 const ROW =
-  'group flex min-h-14 w-full items-center gap-2 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none sm:gap-4'
+  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none'
 
 function Chevron() {
   return (
@@ -80,16 +79,13 @@ function QuickFlights() {
   // (a moment later), so the page never grows and jumps when they appear.
   const live = useLiveStore((state) => state.active)
   const flightMode = useLayoutStore((state) => state.flightMode)
-  // The same request the message box sends for a typed instruction, with its flight, model, and effort choices.
+  // The same request the message box sends for a typed instruction, with its flight mode.
   const fly = async (prompt: string) => {
-    const { model, thinking } = snapshotNextRunConfig()
     const result = await sendCommand({
       type: 'run.start',
       instruction: prompt,
       strategy: 'llm_replan',
       mode: flightMode,
-      model,
-      thinking,
     })
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
@@ -105,7 +101,7 @@ function QuickFlights() {
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{flight.title}</span>
                 {/* The prompt itself, word for word: what the LLM will be asked. */}
-                <span className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1">{flight.prompt}</span>
+                <span className="block truncate text-xs text-muted-foreground">{flight.prompt}</span>
               </span>
               <Chevron />
             </button>
@@ -129,7 +125,7 @@ function Start() {
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
-      <h1 className="text-center text-lg font-medium sm:text-2xl">What should the drone do?</h1>
+      <h1 className="text-center text-2xl font-medium">What the drone should do?</h1>
 
       <div className="space-y-2">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
@@ -159,8 +155,8 @@ export function NewMissionPage() {
   const ready = useMissionStore((state) => !PREFLIGHT_REQUIRED || isPreflightReady(state.mission))
 
   return (
-    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 sm:[scrollbar-gutter:stable_both-edges]">
-      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-5 pt-12 pb-8 sm:gap-8 sm:pt-10 sm:pb-24">
+    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] sm:px-6">
+      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 pt-10 pb-24">
         {ready ? <Start /> : <PreflightChecklist />}
       </div>
     </div>

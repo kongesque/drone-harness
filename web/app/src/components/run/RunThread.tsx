@@ -38,8 +38,8 @@ export function RunThread() {
       <div className="relative min-h-0 w-full flex-1">
         {/* The scrollbar gutter is reserved on both sides, so the column sits at the same place, centered
               under the replay bar and over the message box, whether or not the thread is tall enough to scroll. */}
-        <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto overscroll-contain sm:[scrollbar-gutter:stable_both-edges]">
-          <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 pt-4 pb-8 [overflow-wrap:anywhere] sm:gap-8 sm:px-6', runIds.length === 0 && 'h-full')}>
+        <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6', runIds.length === 0 && 'h-full')}>
             {runIds.length === 0 ? (
               <ChatLoading />
             ) : (

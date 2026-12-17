@@ -37,7 +37,7 @@ export function LoopStrip({ runId }: { runId: string }) {
   const phase = useRun(runId, (run) => run.phase)
   const active = phase ? loopStep(phase) : null
   return (
-    <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs" aria-label="Agent loop">
+    <ol className="flex items-center gap-1.5 text-xs" aria-label="Agent loop">
       {STEPS.map((step, index) => (
         <li key={step.key} className="flex items-center gap-1.5" title={step.hint}>
           {index > 0 && (
@@ -73,7 +73,7 @@ function ApproveButton({ runId }: { runId: string }) {
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
   return (
-    <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+    <div className="ml-auto flex items-center gap-3">
       {reason && (
         <span role="status" className="text-xs text-text-secondary">
           {reason}
@@ -176,7 +176,7 @@ export function RunStatus({ runId }: { runId: string }) {
   return (
     // Under the list it lines up with the step icons; before there is a list it sits at the left edge.
     <div className={cn('transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'mt-3 px-4' : 'px-0')}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex items-center gap-3">
         <ActivityDots />
         {/* Nothing to open until a step has finished, so there is no chevron to promise one. */}
         <button

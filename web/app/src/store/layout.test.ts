@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { loadFixture } from '@/sources/fixtures'
 import { useLayoutStore, startAutoOpenLiveSession } from './layout.ts'
 import { useMissionStore } from './mission.ts'
@@ -42,20 +42,6 @@ describe('layout store', () => {
     const stop = startAutoOpenLiveSession()
     expect(useLayoutStore.getState().rightOpen).toBe(true)
     stop()
-  })
-
-  it('keeps the thread and composer visible when the live panel would overlay them', () => {
-    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
-    const stop = startAutoOpenLiveSession()
-    try {
-      useMissionStore.getState().replace(events.slice(0, initialized + 1))
-      expect(useLayoutStore.getState().rightOpen).toBe(false)
-      useLayoutStore.getState().toggleRight()
-      expect(useLayoutStore.getState().rightOpen).toBe(true)
-    } finally {
-      stop()
-      vi.unstubAllGlobals()
-    }
   })
 
   it('respects a manual close until the next run is initialized', () => {

@@ -1,4 +1,3 @@
-import threading
 import time
 
 import pytest
@@ -104,42 +103,11 @@ def test_land_cancels_and_lands(sim_drone):
     session.close()
 
 
-def test_natural_language_needs_a_provider(sim_drone):
+def test_natural_language_needs_api_key(sim_drone):
     session = FlightSession(sim_drone)
-    with pytest.raises(Exception, match="Settings → Models"):
+    with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
         session.submit("fly")
     session.close()
-
-
-def test_replacing_provider_keeps_the_running_plan_and_review_on_the_original_model(sim_drone):
-    started = threading.Event()
-    finish = threading.Event()
-    original = FakeLLM("tk(1);ld;", ok_review())
-    replacement = FakeLLM("tk(1);ld;", ok_review())
-
-    def blocked_plan(**request):
-        started.set()
-        assert finish.wait(5)
-        return original.create(**request)
-
-    original.chat.completions.create = blocked_plan
-    session = FlightSession(sim_drone, planner=Planner(original, model="original"))
-    try:
-        session.submit("take off and land")
-        assert started.wait(2)
-        session.set_planner(Planner(replacement, model="replacement"))
-        finish.set()
-        wait_idle(session)
-        assert session.run.result == "completed"
-        assert [request["model"] for request in original.requests] == ["original", "original"]
-        assert not replacement.requests
-
-        session.submit("repeat the flight")
-        wait_idle(session)
-        assert [request["model"] for request in replacement.requests] == ["replacement", "replacement"]
-    finally:
-        finish.set()
-        session.close()
 
 
 def _wait_prompt(session, kind, timeout=5):
@@ -152,134 +120,11 @@ def _wait_prompt(session, kind, timeout=5):
     raise AssertionError(f"No {kind} prompt")
 
 
-def test_thinking_is_disabled_by_default(monkeypatch):
-    monkeypatch.delenv("DRONE_HARNESS_THINKING", raising=False)
+def test_thinking_is_disabled_by_default():
     llm = FakeLLM("tk(1);")
-    Planner(llm, model="m").plan("take off", {"flying": False}, [])
+    Planner(llm, model="m", thinking=False).plan("take off", {"flying": False}, [])
     assert llm.requests[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert llm.requests[0]["max_tokens"] == 400
-
-
-def test_thinking_mission_only_flies_the_final_answer(sim_drone, monkeypatch):
-    reasoning = "tk(1);mf(2);ld;"
-    llm = FakeLLM("tk(1);ld;", ok_review())
-
-    def create(**request):
-        response = llm.create(**request)
-        response.choices[0].message.reasoning_content = reasoning
-        assert all(reasoning not in message["content"] for message in request["messages"])
-        return response
-
-    monkeypatch.setattr(llm.chat.completions, "create", create)
-    session = FlightSession(sim_drone, planner=Planner(llm, thinking=True))
-    try:
-        session.submit("take off and land")
-        wait_idle(session)
-        assert session.run.result == "completed" and not sim_drone.flying
-        assert [step["command"] for step in session.run.steps] == ["tk(1);", "ld;"]
-        assert reasoning not in str(session.events_after(0))
-        assert all(request["extra_body"]["thinking"] == {"type": "enabled"} for request in llm.requests)
-    finally:
-        session.close()
-
-
-def _thinking_requests(llm):
-    return [request["extra_body"]["thinking"]["type"] for request in llm.requests]
-
-
-def test_each_run_can_choose_its_response_mode(sim_drone):
-    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review(), "tk(1);", ok_review())
-    planner = Planner(llm, model="deepseek-flash")
-    session = FlightSession(sim_drone, planner=planner)
-    try:
-        session.submit("take off", thinking=True)
-        wait_idle(session)
-        assert _thinking_requests(llm) == ["enabled", "enabled"]
-        assert session.planner is planner and planner.thinking is False  # the saved default is unchanged
-
-        session.submit("land", thinking=False)
-        wait_idle(session)
-        session.submit("take off again")  # a caller that sends no mode keeps the configured default
-        wait_idle(session)
-        assert _thinking_requests(llm)[2:] == ["disabled"] * 4
-        assert session.run.result == "completed"
-    finally:
-        session.close()
-
-
-def test_a_question_keeps_the_mode_its_run_was_queued_with(sim_drone):
-    llm = FakeLLM('l("How high?");', "tk(1);", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-v4-pro"))
-    try:
-        session.submit("take off", thinking="max")
-        prompt = _wait_prompt(session, "question")
-        session.reply(prompt["id"], text="1 m")
-        wait_idle(session)
-        assert session.run.result == "completed"
-        assert _thinking_requests(llm) == ["enabled"] * 3
-        assert [request["reasoning_effort"] for request in llm.requests] == ["max"] * 3
-    finally:
-        session.close()
-
-
-def test_thinking_is_refused_for_a_model_without_it(sim_drone):
-    session = FlightSession(sim_drone, planner=Planner(FakeLLM(), model="llama", provider="compatible"))
-    try:
-        with pytest.raises(ValueError, match="Thinking is unavailable"):
-            session.submit("take off", thinking=True)
-        assert not session.busy
-        session.submit("/dsl tk(1);ld;", thinking=True)  # explicit plans never ask the model
-        wait_idle(session)
-        assert session.run.result == "completed"
-    finally:
-        session.close()
-
-
-def test_per_run_model_override_validates_and_does_not_mutate_default(sim_drone):
-    llm = FakeLLM("tk(1);ld;", ok_review())
-    planner = Planner(llm, model="deepseek-flash", provider="deepseek")
-    session = FlightSession(sim_drone, planner=planner)
-    try:
-        with pytest.raises(ValueError, match="not available"):
-            session.submit("take off", model="gpt-5.4-mini", thinking="high")
-        assert not session.busy and not llm.requests
-
-        session.submit("take off and land", model="deepseek-v4-pro", thinking="high")
-        wait_idle(session)
-        assert session.run.result == "completed"
-        assert session.planner is planner and planner.model == "deepseek-flash" and planner.thinking is False
-        assert [r["model"] for r in llm.requests] == ["deepseek-v4-pro", "deepseek-v4-pro"]
-        assert [r["reasoning_effort"] for r in llm.requests] == ["high", "high"]
-    finally:
-        session.close()
-
-
-@pytest.mark.parametrize(("content", "finish_reason", "expected"), [
-    ("<think>tk(1);mf(2);ld;</think>\ntk(1);ld;", "stop", "completed"),
-    ("<think>tk(1);mf(2);ld;", "stop", "failed"),
-    ("<think>tk(1);mf(2);ld;</think>", "stop", "failed"),
-    ("tk(1);ld;", "length", "failed"),
-    (None, "stop", "failed"),
-])
-def test_only_complete_final_assistant_content_can_fly(sim_drone, monkeypatch, content, finish_reason, expected):
-    llm = FakeLLM(content)
-
-    def create(**request):
-        response = llm.create(**request)
-        response.choices[0].finish_reason = finish_reason
-        response.choices[0].message.reasoning_content = "tk(1);mf(2);ld;"
-        return response
-
-    monkeypatch.setattr(llm.chat.completions, "create", create)
-    session = FlightSession(sim_drone, planner=Planner(llm, model="m", provider="compatible"), review=False)
-    try:
-        session.submit("take off and land")
-        wait_idle(session)
-        assert session.run.result == expected
-        commands = [step["command"] for step in session.run.steps]
-        assert commands == (["tk(1);", "ld;"] if expected == "completed" else [])
-    finally:
-        session.close()
 
 
 def test_empty_reply_is_an_error_not_an_empty_plan(sim_drone):

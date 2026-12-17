@@ -103,7 +103,7 @@ function App() {
     }
   }, [])
 
-  // Open the live session panel when a run starts and the panel can dock beside the thread.
+  // Open the live session panel whenever a run starts.
   useEffect(() => startAutoOpenLiveSession(), [])
 
   // Esc means Hold, from anywhere.

@@ -33,42 +33,17 @@ Start the [React UI](../README.md#start-the-web-ui) separately and open
 /dsl tk(1);sq(1);ld;
 ```
 
-For natural-language commands, open **Settings → Models** in the web app.
-Choose DeepSeek, OpenAI, or an OpenAI-compatible provider. Enter an API key and
-edit the model ID or base URL if needed. The DeepSeek Model menu offers V4.1
-Flash and V4 Pro. For a compatible endpoint, enter its model ID and base URL.
-A compatible endpoint on loopback can run without a key.
-Remote URLs require HTTPS.
+For natural-language commands, add a DeepSeek key:
 
-**Test connection** sends a short request to the selected model. **Save**
-applies the settings to new missions immediately. A mission in progress keeps
-the model and mode it started with.
+```bash
+cp .env.example .env
+```
 
-The message box sets the model and response mode for each request without
-rewriting saved settings. When the active provider offers multiple models (such
-as DeepSeek V4.1 Flash and V4 Pro), you can switch between them directly from
-the composer alongside the configured model. **Instant** is the default effort.
-Move the slider to **Low**, **High**, or **Max** to give DeepSeek or a supported
-OpenAI GPT-5.4 model time to reason before drafting and reviewing a plan. Both
-choices apply from the next request, with no restart or new save. A run keeps
-the model and mode it was sent with, including while it waits for an answer to
-its question.
-The flight server processes only the final reply and checks the plan against
-the flight envelope before execution. An incomplete planning reply ends the run
-before it sends flight commands. OpenAI-compatible endpoints control their own reasoning mode.
+Then set `DEEPSEEK_API_KEY` in `.env` and restart.
 
-Credentials are stored by the backend in the system keychain when available.
-For a virtual environment created before Models settings was added, run
-`uv pip install --python .venv/bin/python -e .` from `server/` to install keychain support.
-Hosts without a usable keychain save an unencrypted, owner-only file at
-`$XDG_CONFIG_HOME/drone-harness/provider.json` (or
-`~/.config/drone-harness/provider.json`). Leave the key field blank to reuse
-the key for the same provider and base URL.
-
-An existing DeepSeek `.env` remains a fallback until a connection is saved.
-Save it from the Models page to move the active configuration into the app.
-An existing `DRONE_HARNESS_THINKING=1` setting, or a saved Thinking mode,
-remains the default for API callers that do not send a mode.
+Planning uses DeepSeek's non-thinking mode by default (fast, one short answer).
+Set `DRONE_HARNESS_THINKING=1` in `.env` to let the model reason first; replies
+get a larger token budget but take several seconds longer.
 
 ## Flying the real drone
 
@@ -151,8 +126,7 @@ planner asks when a request uses north, south, east, or west.
 
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
 scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. Configure a model provider
-before running the baseline.
+375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
 
 ```bash
 .venv/bin/python -m drone_harness --baseline
@@ -215,9 +189,6 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/stream` | Contract events as Server-Sent Events, id `<session>:<seq>`. Resumes from `Last-Event-ID`; an id from an earlier server session starts over at `session.started` |
 | `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
-| `GET /api/ui/provider` | Active model settings, provider defaults, and whether a key is present |
-| `POST /api/ui/provider/test` | Test the submitted connection with a short model request |
-| `POST /api/ui/provider` | Save and activate the submitted connection for new missions |
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test, including when the backend is running the simulator |
@@ -227,7 +198,6 @@ Use Ctrl+C in Terminal to land and stop the server.
 What the bridge adds:
 
 - `session.started`, link states, and pre-flight checks when the server starts.
-- `model.configured` when a provider is saved during the session.
 - Task ids, actions, and expectations (target, tolerance, baseline) from the compiled plan
   and the drone state when each step starts. The strategy is `rule_based` with a retry cap
   of 1: the executor's one residual correction is reported as `correction.chosen`.
@@ -266,7 +236,7 @@ Record a simulator flight as a replay fixture for the UI with
 server/
   README.md
   pyproject.toml               Package, dependencies, `drone-harness` command
-  .env.example                 Legacy DeepSeek environment settings
+  .env.example                 DeepSeek settings template (copy to .env)
   scripts/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone

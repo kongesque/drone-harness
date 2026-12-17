@@ -39,9 +39,6 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.mission import PRESETS, Busy, FlightSession
-from drone_harness.planner.llm import (
-    THINKING_EFFORTS, ThinkingEffort, available_model_choices, supports_thinking,
-)
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -53,50 +50,6 @@ _SAMPLE_TYPES = ("telemetry.sample", "truth.sample")
 _DIRECTIONS = {"mf": "forward", "mb": "back", "ml": "left", "mr": "right"}
 _FLIPS = {"f": "forward", "b": "back", "l": "left", "r": "right"}
 _OUTCOMES = {"completed": "success", "failed": "failed", "rejected": "failed", "cancelled": "stopped"}
-
-
-def _model_descriptor(model_id: str, provider: str | None, can_think: bool) -> dict:
-    raw_choices = available_model_choices(provider, model_id) if provider else ()
-    choices = [
-        {
-            "id": choice_id,
-            "label": label,
-            **({"supportsThinking": True} if provider and supports_thinking(provider, choice_id) else {}),
-        }
-        for choice_id, label in raw_choices
-    ]
-    return {
-        "id": model_id,
-        **({"supportsThinking": True} if can_think else {}),
-        **({"choices": choices} if len(choices) > 1 else {}),
-    }
-
-
-def _next_model(planner) -> dict:
-    """The contract's model for the next run: its id, thinking support, and available choices."""
-    return _model_descriptor(
-        planner.model,
-        getattr(planner, "provider", None),
-        bool(getattr(planner, "supports_thinking", False)),
-    )
-
-
-def _thinking_mode(message: dict) -> bool | ThinkingEffort | None:
-    thinking = message.get("thinking")
-    if thinking is None or isinstance(thinking, bool) or thinking in THINKING_EFFORTS:
-        return thinking
-    raise ValueError("Choose Instant, Low, High, or Max.")
-
-
-def _requested_model(message: dict) -> str | None:
-    model = message.get("model")
-    if model is None:
-        return None
-    if isinstance(model, dict):
-        model_id = model.get("id")
-        if isinstance(model_id, str) and model_id.strip():
-            return model_id.strip()
-    raise ValueError("Choose a valid model.")
 
 
 def _wrap(deg: float) -> float:
@@ -225,12 +178,11 @@ _CHAT_SESSION_EVENTS = ("safety.state", "system.notice")
 
 class ContractBridge:
     def __init__(self, session: FlightSession, store: ChatStore | None = None, *,
-                 titler: Callable[[str], str] | None = None, name_missions: bool = False):
+                 titler: Callable[[str], str] | None = None):
         self.session = session
         self.store = store
         # Names a new saved mission from its first request (the planner's LLM), in the background.
         self.titler = titler
-        self.name_missions = name_missions
         self._chat: _Chat | None = None
         self._session_event: dict | None = None
         self.drone = session.drone
@@ -329,7 +281,7 @@ class ContractBridge:
         except Exception:  # a full disk must not stop a flight; the chat just misses events
             pass
 
-    def _open_chat(self, title: str, *, titler: Callable[[str], str] | None = None) -> _Chat | None:
+    def _open_chat(self, title: str, *, name_it: bool = False) -> _Chat | None:
         if self.store is None:
             return None
         try:
@@ -340,15 +292,15 @@ class ContractBridge:
         except Exception:
             return None
         self._chat = chat
-        if titler is not None:
-            threading.Thread(target=self._name_chat, args=(chat.id, title, titler), name="chat-title", daemon=True).start()
+        if name_it and self.titler is not None:
+            threading.Thread(target=self._name_chat, args=(chat.id, title), name="chat-title", daemon=True).start()
         return chat
 
-    def _name_chat(self, chat_id: str, request: str, titler: Callable[[str], str]):
+    def _name_chat(self, chat_id: str, request: str):
         """Ask for a short name and use it, unless the mission was renamed or deleted meanwhile.
         Until then the mission is listed under its request. Any failure keeps that name."""
         try:
-            title = titler(request)
+            title = self.titler(request)
             if self._stop.is_set() or not self.store.retitle(chat_id, title, replacing=request):
                 return
             title = self.store.get(chat_id)["title"]
@@ -384,8 +336,8 @@ class ContractBridge:
         s = self.session
         limits = {"maxAltitudeCm": round(s.envelope.max_height_m * 100), "minBatteryPct": MIN_BATTERY_PCT,
                   "maxRadiusCm": round(s.envelope.max_radius_m * 100)}
-        # The model that will plan the next run, and whether a run may ask it to think.
-        model = {"model": _next_model(s.planner)} if s.planner is not None else {}
+        # The one model that plans every run (set on the server), so the UI can show it.
+        model = {"model": {"id": s.planner.model}} if s.planner is not None else {}
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=limits, requiresApproval=s.require_approval,
                                          llm=s.planner is not None, **model)
@@ -436,27 +388,14 @@ class ContractBridge:
             data = {"runId": run.id} if run is not None else {}
             self._emit("system.notice", level=level, text=e.get("summary") or e.get("text", ""), **data)
             return
-        if kind == "model.configured":
-            model = _model_descriptor(e["model"], e.get("provider"), bool(e.get("supports_thinking")))
-            self._session_event = {**self._session_event, "llm": True, "model": model}
-            self._emit("model.configured", model=model)
-            self._emit("link.status", link="pi_llm", state="ok")
-            self._emit("preflight.check", check="llm_reachable", state="pass", detail="Planner configured")
-            return
         if kind == "run.started":
             run = _Run(self._new_run_id(), e.get("source", "operator"), self._now())
             self._runs[e["runId"]] = run
             self._latest = run
-            planner = self.session.run.planner if self.session.run else None
-            model = {}
-            if planner is not None and run.source == "operator":
-                mode = {"thinking": True, "effort": planner.thinking_effort} if planner.thinking else {}
-                model = {"model": {"id": planner.model, **mode}}
-            titler = self.titler
-            if titler is None and self.name_missions and planner is not None:
-                titler = planner.title
+            planner = self.session.planner
+            model = {"model": {"id": planner.model}} if planner is not None and run.source == "operator" else {}
             self._save_history()  # what the previous run added
-            chat = self._chat or self._open_chat(e["instruction"], titler=titler if run.source != "preset" else None)
+            chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
             if chat is not None:
                 chat.runs.add(run.id)
             self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",
@@ -702,7 +641,7 @@ class ContractBridge:
                 text = message.get("instruction")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter an instruction of 1–1000 characters."
-                s.submit(text, thinking=_thinking_mode(message), model=_requested_model(message))
+                s.submit(text)
             elif kind == "plan.approve":
                 prompt = s.prompt
                 if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
@@ -717,17 +656,15 @@ class ContractBridge:
                 text = message.get("text")
                 if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1000:
                     return False, "Enter a message of 1–1000 characters."
-                thinking = _thinking_mode(message)
-                model = _requested_model(message)
                 prompt = s.prompt
                 if prompt and prompt["kind"] == "question":
-                    s.reply(prompt["id"], text=text)  # the answer belongs to its run, in that run's model and mode
+                    s.reply(prompt["id"], text=text)
                 elif prompt and prompt["kind"] == "approval":
                     return False, "Approve the plan, or type /land to cancel it."
                 elif s.busy:
                     return False, "The drone is flying a plan. Type /hover to stop it first."
                 else:
-                    s.submit(text, thinking=thinking, model=model)  # a follow-up in the same conversation
+                    s.submit(text)  # a follow-up in the same conversation
             elif kind == "safety.stop":
                 action = message.get("action")
                 if action == "hold":

@@ -91,7 +91,7 @@ export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
 
   return (
-    <div className="scrollbar-quiet h-full space-y-6 overflow-y-auto overscroll-contain px-3 pt-3 pb-6 sm:px-4">
+    <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
       {liveCamera ? <LiveDroneCamera /> : <DroneCamera />}
       {runId ? (
         <>

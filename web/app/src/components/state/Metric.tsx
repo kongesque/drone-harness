@@ -30,12 +30,12 @@ export function Metric({
   tone?: MetricTone
 }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-2 border-t-[0.5px] border-border py-1 first:border-t-0 sm:gap-4">
-      <dt className="min-w-0 text-muted-foreground">
+    <div className="flex h-9 items-center justify-between gap-4 border-t-[0.5px] border-border first:border-t-0">
+      <dt className="text-muted-foreground">
         {label}
         {note && <span className={TONE[tone]}> · {note}</span>}
       </dt>
-      <dd className={cn('text-right tabular-nums', tone !== 'neutral' && TONE[tone])}>
+      <dd className={cn('tabular-nums', tone !== 'neutral' && TONE[tone])}>
         {value}
         {limit && <span className={tone === 'neutral' ? 'text-muted-foreground' : undefined}> / {limit}</span>}
       </dd>

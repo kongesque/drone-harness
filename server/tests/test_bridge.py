@@ -11,7 +11,6 @@ import pytest
 from conftest import FakeLLM, ok_review
 from drone_harness.api.bridge import ContractBridge, describe_step, expectation
 from drone_harness.api.server import WebApp
-from drone_harness.chats import ChatStore
 from drone_harness.drone import SimTello, TelloDriver
 from drone_harness.flight.dsl import compile_plan
 from drone_harness.mission import FlightSession
@@ -273,7 +272,7 @@ def test_unknown_and_invalid_requests_are_declined(bridge):
     assert bridge.handle({"type": "plan.approve", "runId": "r9", "planId": "p9"})[0] is False
     assert bridge.handle({"type": "safety.release"})[0] is False
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan"})
-    assert not accepted and "Settings → Models" in reason
+    assert not accepted and "DEEPSEEK_API_KEY" in reason
 
 
 @pytest.mark.parametrize("dsl, kind, label", [
@@ -365,188 +364,7 @@ def test_session_names_the_model_that_plans(sim_drone):
     bridge = ContractBridge(session)
     try:
         started = bridge.events_after(0)[0]
-        assert started["llm"] is True
-        assert started["model"] == {
-            "id": "deepseek-flash",
-            "supportsThinking": True,
-            "choices": [
-                {"id": "deepseek-flash", "label": "DeepSeek V4.1 Flash", "supportsThinking": True},
-                {"id": "deepseek-v4-pro", "label": "DeepSeek V4 Pro", "supportsThinking": True},
-            ],
-        }
-        session.set_planner(Planner(FakeLLM(), model="llama", provider="compatible"))
-        configured = wait_for(bridge, lambda es: any(e["type"] == "model.configured" for e in es))
-        assert next(e for e in configured if e["type"] == "model.configured")["model"] == {"id": "llama"}
-    finally:
-        session.close()
-        bridge.close()
-
-
-def test_per_run_model_override_applies_to_start_and_follow_up(sim_drone):
-    llm = FakeLLM("tk(1);", ok_review(), "hv(1);", ok_review(), "ld;", ok_review())
-    planner = Planner(llm, model="deepseek-flash", provider="deepseek")
-    session = FlightSession(sim_drone, planner=planner)
-    bridge = ContractBridge(session)
-    try:
-        assert bridge.handle({
-            "type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-            "model": {"id": "deepseek-v4-pro"}, "thinking": "high",
-        }) == (True, None)
-        wait_for(bridge, finished)
-        time.sleep(0.1)
-        assert session.planner is planner and planner.model == "deepseek-flash"
-
-        assert bridge.handle({
-            "type": "user.message", "text": "hover",
-            "model": {"id": "deepseek-flash"}, "thinking": False,
-        }) == (True, None)
-        wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
-        time.sleep(0.1)
-
-        # Omitting model keeps the configured default (backwards compatible with older callers).
-        assert bridge.handle({"type": "user.message", "text": "land"}) == (True, None)
-        events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 3)
-        models = [e["model"] for e in events if e["type"] == "run.started"]
-        assert models == [
-            {"id": "deepseek-v4-pro", "thinking": True, "effort": "high"},
-            {"id": "deepseek-flash"},
-            {"id": "deepseek-flash"},
-        ]
-        assert [r["model"] for r in llm.requests] == [
-            "deepseek-v4-pro", "deepseek-v4-pro",
-            "deepseek-flash", "deepseek-flash",
-            "deepseek-flash", "deepseek-flash",
-        ]
-
-        # Unsupported or cross-provider model overrides are declined without queueing a run.
-        accepted, reason = bridge.handle({
-            "type": "user.message", "text": "take off", "model": {"id": "gpt-5.4-mini"},
-        })
-        assert not accepted and "not available" in reason
-        assert bridge.handle({"type": "user.message", "text": "take off", "model": "bad"}) == (False, "Choose a valid model.")
-        assert len(llm.requests) == 6
-    finally:
-        session.close()
-        bridge.close()
-
-
-def test_clarification_reply_keeps_original_run_model_and_effort(sim_drone):
-    llm = FakeLLM('l("How high?");', "tk(1);", ok_review())
-    other = FakeLLM("ld;", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash"))
-    bridge = ContractBridge(session)
-    try:
-        assert bridge.handle({
-            "type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-            "model": {"id": "deepseek-v4-pro"}, "thinking": "max",
-        }) == (True, None)
-        wait_for(bridge, lambda es: any(e["type"] == "question.asked" for e in es))
-        # Even if the provider changes or the composer sends a different model, the open run keeps its planner.
-        session.set_planner(Planner(other, model="gpt-5.4-mini", provider="openai"))
-        assert bridge.handle({
-            "type": "user.message", "runId": "r1", "text": "1 m",
-            "model": {"id": "deepseek-flash"}, "thinking": False,
-        }) == (True, None)
-        wait_for(bridge, finished)
-        assert [r["model"] for r in llm.requests] == ["deepseek-v4-pro"] * 3
-        assert [r.get("reasoning_effort") for r in llm.requests] == ["max"] * 3
-        assert not other.requests
-    finally:
-        session.close()
-        bridge.close()
-
-
-def test_custom_configured_model_remains_available_alongside_catalog(sim_drone):
-    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-custom", provider="deepseek"))
-    bridge = ContractBridge(session)
-    try:
-        started = bridge.events_after(0)[0]
-        assert [c["id"] for c in started["model"]["choices"]] == [
-            "deepseek-flash", "deepseek-v4-pro", "deepseek-custom",
-        ]
-        assert bridge.handle({
-            "type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-            "model": {"id": "deepseek-v4-pro"}, "thinking": False,
-        }) == (True, None)
-        wait_for(bridge, finished)
-        time.sleep(0.1)
-        assert bridge.handle({
-            "type": "user.message", "text": "land",
-            "model": {"id": "deepseek-custom"}, "thinking": "low",
-        }) == (True, None)
-        wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
-        assert [r["model"] for r in llm.requests] == [
-            "deepseek-v4-pro", "deepseek-v4-pro", "deepseek-custom", "deepseek-custom",
-        ]
-    finally:
-        session.close()
-        bridge.close()
-
-
-def test_resumed_chat_follow_up_uses_selected_model_and_effort(sim_drone, tmp_path):
-    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review())
-    store = ChatStore(tmp_path / "chats.sqlite3")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", provider="deepseek"))
-    bridge = ContractBridge(session, store)
-    try:
-        assert bridge.handle({
-            "type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-            "model": {"id": "deepseek-flash"}, "thinking": False,
-        }) == (True, None)
-        wait_for(bridge, finished)
-        first_chat = bridge.chat_id
-        assert first_chat is not None
-        time.sleep(0.1)
-        assert bridge.handle({"type": "chat.new"}) == (True, None)
-        assert bridge.handle({"type": "chat.resume", "chatId": first_chat}) == (True, None)
-        assert bridge.handle({
-            "type": "user.message", "text": "land now",
-            "model": {"id": "deepseek-v4-pro"}, "thinking": "high",
-        }) == (True, None)
-        events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 3)
-        last_started = [e for e in events if e["type"] == "run.started"][-1]
-        assert last_started["model"] == {"id": "deepseek-v4-pro", "thinking": True, "effort": "high"}
-        assert [r["model"] for r in llm.requests] == [
-            "deepseek-flash", "deepseek-flash", "deepseek-v4-pro", "deepseek-v4-pro",
-        ]
-        assert [r.get("reasoning_effort") for r in llm.requests] == [None, None, "high", "high"]
-    finally:
-        session.close()
-        bridge.close()
-        store.close()
-
-
-def test_the_composer_mode_applies_to_the_next_run(sim_drone):
-    llm = FakeLLM("tk(1);", ok_review(), "ld;", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash"))
-    bridge = ContractBridge(session)
-    try:
-        assert bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-                              "thinking": "high"}) == (True, None)
-        wait_for(bridge, finished)
-        time.sleep(0.1)
-        assert bridge.handle({"type": "user.message", "text": "land", "thinking": False}) == (True, None)
-        events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
-        models = [e["model"] for e in events if e["type"] == "run.started"]
-        assert models == [{"id": "deepseek-flash", "thinking": True, "effort": "high"}, {"id": "deepseek-flash"}]
-        assert [r["extra_body"]["thinking"]["type"] for r in llm.requests] == ["enabled"] * 2 + ["disabled"] * 2
-        declined = bridge.handle({"type": "user.message", "text": "land", "thinking": "yes"})
-        assert [request.get("reasoning_effort") for request in llm.requests] == ["high", "high", None, None]
-        assert declined == (False, "Choose Instant, Low, High, or Max.")
-    finally:
-        session.close()
-        bridge.close()
-
-
-def test_thinking_is_declined_for_a_model_without_it(sim_drone):
-    session = FlightSession(sim_drone, planner=Planner(FakeLLM(), model="llama", provider="compatible"))
-    bridge = ContractBridge(session)
-    try:
-        accepted, reason = bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan",
-                                          "thinking": True})
-        assert not accepted and "Thinking is unavailable" in reason
-        assert "supportsThinking" not in bridge.events_after(0)[0]["model"]
+        assert started["llm"] is True and started["model"] == {"id": "deepseek-flash"}
     finally:
         session.close()
         bridge.close()

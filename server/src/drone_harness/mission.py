@@ -15,15 +15,10 @@ from pathlib import Path
 import queue
 import threading
 import time
-from typing import TYPE_CHECKING
 
 from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
 from drone_harness.flight.executor import execute
-
-if TYPE_CHECKING:
-    from drone_harness.planner import Planner
-    from drone_harness.planner.llm import ThinkingEffort
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),
@@ -50,7 +45,6 @@ class Run:
     result: str | None = None         # completed | failed | cancelled | rejected
     review: dict | None = None
     started: float = field(default_factory=time.time)
-    planner: Planner | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "text": self.text, "source": self.source, "phase": self.phase,
@@ -134,19 +128,13 @@ class FlightSession:
         self._sampler.start()
 
     # ---- requests from a UI --------------------------------------------------
-    def submit(self, text: str, *, thinking: bool | ThinkingEffort | None = None, model: str | None = None):
-        """Queue a request with its own model and response mode. None keeps the configured default."""
+    def submit(self, text: str):
         text = text.strip()
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
-        return self._enqueue(text, "operator", None, thinking=thinking, model=model)
-
-    def set_planner(self, planner: Planner):
-        with self._lock:
-            self.planner = planner
-            self.events.emit("model.configured", model=planner.model,
-                             provider=getattr(planner, "provider", None),
-                             supports_thinking=getattr(planner, "supports_thinking", False))
+        if self.planner is None:
+            raise Busy("Natural-language planning needs DEEPSEEK_API_KEY in .env. Use a preset or /dsl <plan>.")
+        return self._enqueue(text, "operator", None)
 
     def run_preset(self, name: str):
         if name not in PRESETS:
@@ -233,8 +221,7 @@ class FlightSession:
         return self.events.after(seq)
 
     # ---- internals -----------------------------------------------------------
-    def _enqueue(self, text: str, source: str, dsl: str | None, *,
-                 thinking: bool | ThinkingEffort | None = None, model: str | None = None):
+    def _enqueue(self, text: str, source: str, dsl: str | None):
         with self._lock:
             if self.drone.emergency_requested:
                 raise Busy("Emergency stop is active. Restart the backend to fly again.")
@@ -242,13 +229,8 @@ class FlightSession:
                 raise Busy("The drone is holding. Resume before giving a new command.")
             if self._busy:
                 raise Busy("The drone is busy with another request")
-            if source == "operator" and self.planner is None:
-                raise Busy("Configure a model provider in Settings → Models, or use a preset or /dsl <plan>.")
-            planner = self.planner
-            if planner is not None and source == "operator" and (model is not None or thinking is not None):
-                planner = planner.for_run(model=model, thinking=thinking)
             self._cancel.clear()
-            self._enqueue_internal(("run", text, source, dsl, planner))
+            self._enqueue_internal(("run", text, source, dsl))
 
     def _enqueue_internal(self, job):
         try:
@@ -374,8 +356,6 @@ class FlightSession:
 
     def _plan(self, run: Run) -> str | None:
         """Draft, check, and review a plan. Returns DSL, or None after finishing the run."""
-        planner = run.planner
-        assert planner is not None  # Natural-language runs capture a planner when they are queued.
         task, feedback, questions = run.text, None, 0
         for _ in range(self.plan_attempts):
             if self._cancel.is_set():
@@ -383,7 +363,7 @@ class FlightSession:
             self._update(run, phase="planning", summary="Planning…")
             call_id = self._llm_started(run, "plan")
             try:
-                draft = planner.plan(task, self._state_for_planner(), self.history, feedback)
+                draft = self.planner.plan(task, self._state_for_planner(), self.history, feedback)
             except Exception as exc:
                 self._llm_failed(run, call_id, "plan", exc)
                 self._finish(run, "failed", f"Planner request failed: {exc}")
@@ -405,7 +385,7 @@ class FlightSession:
                     self._update(run, phase="reviewing", plan=dsl, summary="Reviewing the plan…")
                     call_id = self._llm_started(run, "review")
                     try:
-                        review = planner.review(task, dsl, self._state_for_planner(), self.history)
+                        review = self.planner.review(task, dsl, self._state_for_planner(), self.history)
                     except Exception as exc:
                         review = None
                         self._llm_failed(run, call_id, "review", exc)
@@ -450,8 +430,8 @@ class FlightSession:
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {feedback}")
         return None
 
-    def _mission(self, text: str, source: str, dsl: str | None, planner: Planner | None):
-        run = Run(next(self._run_ids), text, source, planner=planner)
+    def _mission(self, text: str, source: str, dsl: str | None):
+        run = Run(next(self._run_ids), text, source)
         with self._lock:
             self.run = run
         self.events.emit("run.started", runId=run.id, instruction=text, source=source, summary=f"New request: {text}")

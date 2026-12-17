@@ -180,29 +180,8 @@ export interface SessionStartedEvent extends Base {
   requiresApproval?: boolean
   /** Natural-language planning is available. Without it only explicit plans (`/dsl ...`) fly. */
   llm?: boolean
-  /** The model for the next run. Absent without an LLM. */
-  model?: NextModel
-}
-
-export interface ModelChoice {
-  id: string
-  label: string
-  supportsThinking?: boolean
-}
-
-/**
- * The model that plans the next run. `supportsThinking`: a run may ask it for Thinking mode.
- * `choices`: models available on the active provider connection, including the configured model.
- */
-export interface NextModel {
-  id: string
-  supportsThinking?: boolean
-  choices?: ModelChoice[]
-}
-
-export interface ModelConfiguredEvent extends Base {
-  type: 'model.configured'
-  model: NextModel
+  /** The model that plans every run, set on the server. Absent without an LLM. */
+  model?: { id: string }
 }
 
 export interface LinkStatusEvent extends Base {
@@ -264,8 +243,7 @@ export interface RunStartedEvent extends Base {
   scenarioId?: string
   /** Set when a fault is being injected on purpose. The UI must label it. */
   fault?: { id: string; label: string }
-  /** `thinking`: the run plans and reviews in Thinking mode. */
-  model?: { id: string; effort?: string; thinking?: boolean }
+  model?: { id: string; effort?: string }
   retryCap: number
   seed?: number
   /** The saved mission (chat) this run belongs to, when the backend saves missions. */
@@ -473,7 +451,6 @@ export interface RunFinishedEvent extends Base {
 
 export type UiEvent =
   | SessionStartedEvent
-  | ModelConfiguredEvent
   | LinkStatusEvent
   | PreflightCheckEvent
   | SafetyStateEvent
@@ -508,9 +485,6 @@ export type UiEventType = UiEvent['type']
 // Requests (UI -> server). The UI asks; the backend decides.
 // ---------------------------------------------------------------------------
 
-export type ThinkingEffort = 'low' | 'high' | 'max'
-export type RequestThinking = boolean | ThinkingEffort
-
 export type ClientMessage =
   | {
       type: 'run.start'
@@ -521,15 +495,9 @@ export type ClientMessage =
       model?: { id: string; effort?: string }
       /** Where to fly: the simulator or the real drone. The backend decides whether it can. */
       mode?: Mode
-      /** Response mode for this run's planning and review. Absent keeps the server's default. */
-      thinking?: RequestThinking
     }
   | { type: 'plan.approve'; runId: RunId; planId: string }
-  /**
-   * While a question is open, the answer (its run keeps its model and mode). Otherwise a follow-up
-   * that starts the next run, with the optional model and response mode.
-   */
-  | { type: 'user.message'; runId?: RunId; text: string; model?: { id: string; effort?: string }; thinking?: RequestThinking }
+  | { type: 'user.message'; runId?: RunId; text: string }
   /** Give up on the open question: the run ends and nothing flies. */
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }

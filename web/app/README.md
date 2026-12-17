@@ -26,21 +26,6 @@ Open <http://127.0.0.1:5173>. Stop the server with **Ctrl+C**. Use Node 24 (pinn
 
 To go live, start the flight server first (`cd ../../server && ./scripts/start-sim.command`). Vite proxies `/api` to `http://127.0.0.1:8766`; set `FLIGHT_SERVER_URL` to use another address. The proxy presents same-origin requests with the server's own `Origin`, which the server requires; requests from other pages keep theirs and are refused.
 
-## Model provider
-
-Open **Settings → Models**, or the model control in the message box. Choose a
-provider, enter its credentials, and click **Test connection** to check that the
-model replies. **Save** updates the composer and applies the model to new
-missions. The flight server stores credentials and the key field clears after
-saving.
-
-Use the model control in the message box to pick between available models on the
-active provider (for example DeepSeek **V4.1 Flash** and **V4 Pro**) and, on
-supported models, set thinking effort (**Instant**, **Low**, **High**, or
-**Max**). Both choices are sent with each natural-language request, Quick flight,
-and follow-up that starts a run, without overwriting saved settings. See the
-[server setup guide](../../server/README.md#quick-start).
-
 ## Real drone camera and emergency stop
 
 On **New mission**, click **Test connection** below the composer to check
@@ -134,4 +119,3 @@ Every event source writes to the same `EventSink`, so components cannot tell a s
 - Use the `@/` alias for imports from `src/`.
 - Add shadcn components with `pnpm dlx shadcn@latest add <component>`.
 - Test viewports: 1440×900 (reference baseline) and 1280×720 (projector).
-- Check narrow layouts at 320×568 and 390×430, plus 768×600 and 844×390 for tablets and landscape phones. Below 900 px the sidebar opens over the page. Below 1200 px, open the live panel from the top bar to keep the conversation clear by default.

@@ -29,12 +29,8 @@ pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 Open [localhost:5173](http://127.0.0.1:5173). Try `/dsl tk(1);sq(1);ld;`.
-For natural-language commands, open **Settings → Models**, choose a provider,
-and enter its API key. Click **Test connection**, then **Save**.
-The next mission uses the saved model immediately. Use the message box model
-picker to switch between available models on the active provider (such as
-DeepSeek **V4.1 Flash** and **V4 Pro**) and set thinking effort (**Instant**,
-**Low**, **High**, or **Max**) for each request.
+For natural-language commands, create `server/.env` from `server/.env.example`,
+set `DEEPSEEK_API_KEY`, and restart the backend.
 
 Without the backend, the UI replays recorded flights. Stop both servers with
 **Ctrl+C** in each terminal.

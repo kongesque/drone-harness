@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { ChevronDown, Plug, Settings, ShieldCheck, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown, Settings, ShieldCheck, X } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -13,14 +13,14 @@ import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
-import { useLayoutStore, type SettingsPage } from '@/store/layout'
+import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
-import { ModelProvider } from './ModelProvider'
 
-const PAGES: { id: SettingsPage; label: string; icon: typeof Settings }[] = [
+type Page = 'general' | 'safety'
+
+const PAGES: { id: Page; label: string; icon: typeof Settings }[] = [
   { id: 'general', label: 'General', icon: Settings },
-  { id: 'models', label: 'Models', icon: Plug },
   { id: 'safety', label: 'Safety', icon: ShieldCheck },
 ]
 
@@ -78,8 +78,8 @@ function General() {
         </Row>
       </Group>
       <Group label="Interface">
-        <Row label="Auto-open the live panel on wide screens">
-          <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Auto-open the live panel on wide screens" />
+        <Row label="Open the live panel when a run starts">
+          <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Open the live panel when a run starts" />
         </Row>
       </Group>
     </>
@@ -103,15 +103,15 @@ function Safety() {
 }
 
 /**
- * Settings, as a dialog over a dimmed page with navigation on the left. Esc is still Hold
- * while a drone can be held, so the dialog closes on Esc
+ * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. Only what
+ * this UI can honestly own is here: the theme, one preference, and the safety limits, read-only, because the
+ * backend sets them. Esc is still Hold while a drone can be held, so the dialog closes on Esc
  * only when there is nothing to hold; otherwise use the close button or click outside.
  */
 export function SettingsDialog() {
   const open = useLayoutStore((state) => state.settingsOpen)
   const setOpen = useLayoutStore((state) => state.setSettingsOpen)
-  const page = useLayoutStore((state) => state.settingsPage)
-  const setPage = useLayoutStore((state) => state.setSettingsPage)
+  const [page, setPage] = useState<Page>('general')
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -122,10 +122,10 @@ export function SettingsDialog() {
         }}
         className={cn(
           DIALOG_SURFACE,
-          'flex h-[min(640px,calc(100dvh-24px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:h-[min(640px,calc(100dvh-48px))] sm:flex-row',
+          'flex h-[min(640px,calc(100vh-48px))] w-[min(860px,calc(100vw-24px))] flex-col overflow-hidden bg-background sm:flex-row',
         )}
       >
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 overflow-x-auto border-b-[0.5px] border-border p-2.5 sm:w-52 sm:flex-col sm:gap-0.5 sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0 sm:p-3">
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-0.5 overflow-x-auto border-b-[0.5px] border-border p-3 sm:w-52 sm:flex-col sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0">
           {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -133,7 +133,7 @@ export function SettingsDialog() {
               aria-current={page === id ? 'page' : undefined}
               onClick={() => setPage(id)}
               className={cn(
-                'flex h-9 flex-1 items-center justify-center gap-2 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-full sm:flex-none sm:justify-start sm:gap-3',
+                'flex h-9 w-full items-center gap-3 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 page === id && 'bg-accent',
               )}
             >
@@ -143,11 +143,9 @@ export function SettingsDialog() {
           ))}
         </nav>
 
-        <div className="scrollbar-quiet relative min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8 sm:py-8">
-          <DialogTitle className="mb-6 pr-10 text-lg font-medium sm:mb-8">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
-          <div className="space-y-8">
-            {page === 'general' ? <General /> : page === 'models' ? <ModelProvider /> : <Safety />}
-          </div>
+        <div className="relative min-w-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
+          <DialogTitle className="mb-8 text-lg font-medium">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
+          <div className="space-y-8">{page === 'general' ? <General /> : <Safety />}</div>
           <DialogClose
             aria-label="Close settings"
             // A 36 px icon button like the rest: centered on the title's line, its glyph flush with the

@@ -11,7 +11,6 @@ import type {
   LinkId,
   LinkState,
   Mode,
-  NextModel,
   Plan,
   PlanTask,
   PreflightCheckId,
@@ -183,7 +182,7 @@ export interface RunState {
   strategy: Strategy
   scenarioId?: string
   fault?: { id: string; label: string }
-  model?: { id: string; effort?: string; thinking?: boolean }
+  model?: { id: string; effort?: string }
   retryCap: number
   startedAt: number
   phase: Phase
@@ -221,7 +220,7 @@ export interface MissionState {
     limits: SafetyLimits
     requiresApproval?: boolean
     llm?: boolean
-    model?: NextModel
+    model?: { id: string }
   } | null
   links: Partial<Record<LinkId, { state: LinkState; latencyMs?: number }>>
   preflight: Partial<Record<PreflightCheckId, { state: CheckState; detail?: string }>>
@@ -423,11 +422,6 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
   const advanced: MissionState = { ...state, lastSeq: event.seq, now: event.t }
 
   switch (event.type) {
-    case 'model.configured':
-      return advanced.session
-        ? { ...advanced, session: { ...advanced.session, llm: true, model: event.model } }
-        : advanced
-
     case 'link.status':
       return {
         ...advanced,

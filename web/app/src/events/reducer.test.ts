@@ -54,14 +54,6 @@ describe('partial-rotation.llm-replan', () => {
   const state = reduceAll(events)
   const run = selectRuns(state)[0]
 
-  it('updates the next model without replacing the current run', () => {
-    const updated = reduce(state, {
-      type: 'model.configured', seq: state.lastSeq + 1, t: state.now, model: { id: 'new-model' },
-    })
-    expect(updated.session).toMatchObject({ llm: true, model: { id: 'new-model' } })
-    expect(updated.runs).toBe(state.runs)
-  })
-
   it('recovers: one deviated task, one correction, a second plan version', () => {
     expect(statuses(state)).toEqual({
       t1: 'verified',

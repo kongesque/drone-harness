@@ -1,11 +1,8 @@
 import { useMemo } from 'react'
-import type { NextModel } from '@/events'
 import { visibleRunIds } from '@/lib/status'
-import { isCompactViewport } from '@/lib/viewport'
 import { fetchChat } from '@/sources/chats'
 import { create } from 'zustand'
 import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
-import { configuredModel, loadProvider } from '@/sources/provider'
 import { startNewChat, useChatsStore } from './chats'
 import { useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
@@ -27,8 +24,6 @@ export interface LiveStore {
   /** The UI follows the live stream (not a saved log). */
   active: boolean
   status: LiveStatus
-  /** Current server model while the mission store is showing a saved run. */
-  archivedNextModel?: NextModel
   /** Runs before this index belong to an earlier mission and are not shown. */
   since: number
   detect: () => Promise<boolean>
@@ -86,14 +81,10 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
       sink: missionSink,
       onStatus: (status) => set({ status }),
       onBatch: (batch) => {
-        const wasLoaded = loaded
         hideBacklog()
         // The server named a saved mission: show the name in the sidebar and top bar. The list
         // is fetched again rather than patched, since the server's copy wins over an old event.
         if (batch.some((event) => event.type === 'chat.titled')) void useChatsStore.getState().refresh()
-        if (wasLoaded && batch.some((event) => event.type === 'model.configured')) {
-          useLayoutStore.getState().setSelectedModel(null)
-        }
       },
     })
     set({ active: true, since: options?.fresh ? HIDE_ALL : 0 })
@@ -168,11 +159,10 @@ export async function openChat(id: string): Promise<string | null> {
   const live = useLiveStore.getState()
   const chats = useChatsStore
   chats.setState({ opening: id, openError: null })
-  // Reserve space for the docked panel so the conversation loads in place. On compact screens,
-  // open the mission itself without an overlay in front of the conversation.
+  // Its run will open the live panel; hold the panel's space while it loads (see RightPanel), so
+  // the conversation appears in place instead of shifting sideways when the panel opens.
   const layout = useLayoutStore.getState()
-  if (isCompactViewport()) layout.setRightOpen(false)
-  else if (layout.autoOpenLivePanel) layout.setRightOpen(true)
+  if (layout.autoOpenLivePanel) layout.setRightOpen(true)
   // Always clear the loading state, whatever goes wrong.
   const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
   const done = () => {
@@ -189,14 +179,10 @@ export async function openChat(id: string): Promise<string | null> {
     return null
   }
   try {
-    const [chat, provider] = await Promise.all([
-      fetchChat(id),
-      loadProvider(AbortSignal.timeout?.(1500)).catch(() => undefined),
-    ])
+    const chat = await fetchChat(id)
     // Another mission was chosen while this one loaded: leave the screen to it.
     if (chats.getState().opening !== id) return null
     useLiveStore.getState().disconnect()
-    useLiveStore.setState({ archivedNextModel: configuredModel(provider) })
     usePlayerStore.getState().loadEvents(`chat:${id}`, chat.events)
     return null
   } catch (error) {

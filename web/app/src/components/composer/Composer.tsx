@@ -13,7 +13,6 @@ import {
   stepAvailable,
   type SlashCommand,
 } from '@/lib/commands'
-import { snapshotNextRunConfig } from '@/lib/responseMode'
 import { KILL_HOLD_MS, safetyAvailability } from '@/lib/safety'
 import { cn } from '@/lib/utils'
 import { COMPOSER_FRAME as FRAME, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
@@ -23,14 +22,12 @@ import { continueMission } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { SlashMenu } from './SlashMenu'
-import { ComposerModelControl } from './StartControls'
+import { ModelLabel, ModelPicker } from './StartControls'
 
 const MAX_HEIGHT_PX = 160
 const ONE_LINE_PX = 32
 /** The start box is taller, with room for two lines before anything is typed. */
 const TALL_EMPTY_PX = 56
-/** A narrow in-run box stacks like a long message: the text on top, the controls underneath. */
-const NARROW_ROW_2 = '@max-md/composer:row-start-2'
 const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join(', ')
 
 /**
@@ -144,22 +141,14 @@ export function Composer({
 
     if (sending) return
     setSending(true)
-    const nextRun = snapshotNextRunConfig()
     let declined: string | null
     if (continueChat) {
-      declined = await continueMission(continueChat, value, nextRun)
+      declined = await continueMission(continueChat, value)
     } else {
       const result = await sendCommand(
         mode === 'start'
-          ? {
-              type: 'run.start',
-              instruction: value,
-              strategy: 'llm_replan',
-              mode: flightMode,
-              model: nextRun.model,
-              thinking: nextRun.thinking,
-            }
-          : { type: 'user.message', text: value, model: nextRun.model, thinking: nextRun.thinking },
+          ? { type: 'run.start', instruction: value, strategy: 'llm_replan', mode: flightMode }
+          : { type: 'user.message', text: value },
       )
       declined = result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
     }
@@ -207,10 +196,10 @@ export function Composer({
       aria-label="Drone commands"
       title="Drone commands"
       className={cn(
-        'grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
+        'grid size-8 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
         HOVER_TRANSITION,
         FOCUS_RING,
-        !tall && (stacked ? 'col-start-1 row-start-2' : `col-start-1 row-start-1 ${NARROW_ROW_2}`),
+        stacked ? 'col-start-1 row-start-2' : 'col-start-1 row-start-1',
       )}
     >
       <Plus className="size-4" aria-hidden />
@@ -243,12 +232,16 @@ export function Composer({
         'scrollbar-quiet max-h-40 resize-none bg-transparent py-0 text-sm outline-none placeholder:text-muted-foreground',
         // The text starts 16 px in from the frame's edge in both boxes (8 px frame + 8 px here).
         tall ? 'min-h-14 px-2 pt-2 leading-6' : 'min-h-8 px-2 leading-8',
-        !tall && (stacked ? 'col-span-4 row-start-1' : 'col-start-2 row-start-1 @max-md/composer:col-span-full'),
+        !tall && (stacked ? 'col-span-4 row-start-1' : 'col-start-2 row-start-1'),
       )}
     />
   )
 
-  const model = <ComposerModelControl mode={mode} />
+  const model = (
+    <div className={cn(stacked ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1')}>
+      {mode === 'start' ? <ModelPicker /> : <ModelLabel />}
+    </div>
+  )
 
   const send = (
     <button
@@ -257,10 +250,10 @@ export function Composer({
       disabled={!canSend || sending}
       aria-label="Send"
       className={cn(
-        'grid size-8 shrink-0 place-items-center rounded-full',
+        'grid size-8 place-items-center rounded-full',
         HOVER_TRANSITION,
         FOCUS_RING,
-        !tall && (stacked ? 'col-start-4 row-start-2' : `col-start-4 row-start-1 ${NARROW_ROW_2}`),
+        stacked ? 'col-start-4 row-start-2' : 'col-start-4 row-start-1',
         canSend ? 'bg-primary text-primary-foreground hover:bg-primary/85' : 'bg-muted text-muted-foreground',
       )}
     >
@@ -269,7 +262,7 @@ export function Composer({
   )
 
   return (
-    <div className="@container/composer relative">
+    <div className="relative">
       {menuOpen && (
         <SlashMenu
           id={menuId}
@@ -284,38 +277,25 @@ export function Composer({
       {tall ? (
         <div className={cn(FRAME, 'flex flex-col gap-2 p-2')}>
           {textarea}
-          {/* On a narrow box the model control and Send wrap to their own line, at full size. */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2">
-              {plus}
-              <FlightModeSwitch />
-            </div>
-            <div className="ml-auto flex max-w-full min-w-0 items-center justify-end gap-2">
-              {model}
-              {send}
-            </div>
+          <div className="flex items-center gap-2">
+            {plus}
+            <FlightModeSwitch />
+            <div className="min-w-0 flex-1" />
+            {model}
+            {send}
           </div>
         </div>
       ) : (
         <div
           className={cn(
             FRAME,
-            'grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto] items-center gap-x-2 p-2',
-            stacked ? 'gap-y-1' : '@max-md/composer:gap-y-1',
+            'grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 p-2',
+            stacked && 'gap-y-1',
           )}
         >
           {plus}
           {textarea}
-          <div
-            className={cn(
-              'flex min-w-0 justify-end',
-              stacked
-                ? 'col-span-2 col-start-2 row-start-2'
-                : `col-start-3 row-start-1 @max-md/composer:col-span-2 @max-md/composer:col-start-2 ${NARROW_ROW_2}`,
-            )}
-          >
-            {model}
-          </div>
+          {model}
           {send}
         </div>
       )}
