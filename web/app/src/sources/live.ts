@@ -9,8 +9,8 @@ import type { EventSink } from './types.ts'
  *
  * EventSource reconnects by itself and sends the last event id, so the server resumes where the
  * stream broke. If the server restarted, it starts over with `session.started`, which resets
- * the UI's state. Events are delivered in batches, one per microtask, so the backlog a fresh
- * connection receives is applied in one store update instead of thousands.
+ * the UI's state. Events are collected for a few milliseconds and delivered in batches, so the
+ * backlog a fresh connection receives is applied in a few store updates instead of thousands.
  */
 
 /** Paths are relative: the Vite dev server proxies /api to the flight server (vite.config.ts). */
@@ -33,10 +33,13 @@ export type StreamFactory = (url: string) => StreamLike
 
 const CLOSED = 2
 
+/** How long events collect before they are delivered: about one screen frame. */
+export const BATCH_MS = 16
+
 export class LiveConnection {
   private stream: StreamLike | null = null
   private pending: UiEvent[] = []
-  private flushQueued = false
+  private batchTimer: ReturnType<typeof setTimeout> | undefined
   private status: LiveStatus = 'closed'
   private readonly sink: EventSink
   private readonly onStatus: (status: LiveStatus) => void
@@ -101,6 +104,8 @@ export class LiveConnection {
 
   stop(): void {
     clearTimeout(this.retry)
+    clearTimeout(this.batchTimer)
+    this.batchTimer = undefined
     this.stream?.close()
     this.stream = null
     this.pending = []
@@ -117,13 +122,13 @@ export class LiveConnection {
       return
     }
     this.pending.push(event)
-    if (this.flushQueued) return
-    this.flushQueued = true
-    queueMicrotask(() => this.flush())
+    // A timer, not a microtask: the browser runs microtasks after every message, which would
+    // deliver the backlog one event at a time and redraw the screen thousands of times.
+    this.batchTimer ??= setTimeout(() => this.flush(), BATCH_MS)
   }
 
   private flush(): void {
-    this.flushQueued = false
+    this.batchTimer = undefined
     if (!this.stream || this.pending.length === 0) return
     const batch = this.pending
     this.pending = []

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { UiEvent } from '../events/types.ts'
-import { LiveConnection, probeLiveServer, testDroneConnection, type StreamLike } from './live.ts'
+import { BATCH_MS, LiveConnection, probeLiveServer, testDroneConnection, type StreamLike } from './live.ts'
 
 class FakeStream implements StreamLike {
   onopen: StreamLike['onopen'] = null
@@ -16,6 +16,9 @@ class FakeStream implements StreamLike {
     this.onmessage?.({ data: JSON.stringify(event) } as MessageEvent<string>)
   }
 }
+
+/** Long enough for a batch to be delivered. */
+const batched = () => new Promise((resolve) => setTimeout(resolve, BATCH_MS * 2))
 
 function setup() {
   const pushed: UiEvent[][] = []
@@ -38,12 +41,13 @@ const session = { seq: 1, t: 0, type: 'session.started', schemaVersion: 1, mode:
 const notice = { seq: 2, t: 5, type: 'system.notice', level: 'info', text: 'hello' }
 
 describe('LiveConnection', () => {
-  it('delivers events in one batch per microtask', async () => {
+  it('delivers events that arrive one message at a time in one batch', async () => {
     const { pushed, stream } = setup()
     stream().send(session)
+    await Promise.resolve() // a browser runs microtasks between two messages
     stream().send(notice)
     expect(pushed).toEqual([])
-    await Promise.resolve()
+    await batched()
     expect(pushed).toHaveLength(1)
     expect(pushed[0].map((event) => event.seq)).toEqual([1, 2])
   })
@@ -53,7 +57,7 @@ describe('LiveConnection', () => {
     const { pushed, stream } = setup()
     stream().send({ seq: 1, t: 0, type: 'from.the.future' })
     stream().send(notice)
-    await Promise.resolve()
+    await batched()
     expect(pushed.flat().map((event) => event.type)).toEqual(['system.notice'])
     warn.mockRestore()
   })
@@ -101,7 +105,7 @@ describe('LiveConnection', () => {
     connection.start()
     stream!.send(session)
     stream!.send(notice)
-    await Promise.resolve()
+    await batched()
     expect(order).toEqual(['push', 'batch 2'])
   })
 
@@ -109,7 +113,7 @@ describe('LiveConnection', () => {
     const { connection, pushed, stream } = setup()
     stream().send(session)
     connection.stop()
-    await Promise.resolve()
+    await batched()
     expect(pushed).toEqual([])
   })
 })
