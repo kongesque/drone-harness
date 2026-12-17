@@ -509,6 +509,8 @@ export type ClientMessage =
   | { type: 'question.skip'; runId: RunId }
   | { type: 'safety.stop'; action: 'hold' | 'land' | 'kill' }
   | { type: 'safety.release' }
+  /** Fly the simulator or the real drone from now on. An accepted switch starts a new session. */
+  | { type: 'drone.switch'; mode: Mode }
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */

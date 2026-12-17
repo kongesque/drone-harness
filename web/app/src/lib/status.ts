@@ -33,7 +33,7 @@ export function droneStatus(mission: MissionState): DroneStatus {
 
   const link = mission.links.pi_drone
   if (!link) return { tone: 'unknown', label: 'Waiting for the drone link' }
-  if (link.state === 'down') return { tone: 'danger', label: 'Drone link lost' }
+  if (link.state === 'down') return { tone: 'danger', label: 'Drone not connected' }
 
   switch (mission.safety.state) {
     case 'killed':

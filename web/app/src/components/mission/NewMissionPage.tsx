@@ -11,7 +11,6 @@ import { useMissionStore } from '@/store/mission'
 import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
 import { StartNotice } from './StartNotice'
-import { TestDroneConnection } from './TestDroneConnection'
 
 /** Once the gate has passed it shrinks to one line, with the checks a click away. */
 function PassedSummary() {
@@ -120,7 +119,6 @@ function QuickFlights() {
 function Start() {
   const available = useLiveStore((state) => state.available === true)
   const offline = useLiveStore((state) => state.available === false)
-  const flightMode = useLayoutStore((state) => state.flightMode)
 
   return (
     <>
@@ -135,9 +133,8 @@ function Start() {
           {offline ? (
             <p aria-live="polite">The flight server is not running. Start it, then reload this page.</p>
           ) : (
-            <StartNotice>{flightMode === 'real' && 'Real drone. Clear the area.'}</StartNotice>
+            <StartNotice />
           )}
-          {flightMode === 'real' && <TestDroneConnection />}
         </div>
       </div>
 

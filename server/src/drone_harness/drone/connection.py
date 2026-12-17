@@ -8,6 +8,7 @@ from ipaddress import ip_address, ip_network
 import json
 from pathlib import Path
 from select import select
+import shutil
 import socket
 import subprocess
 import time
@@ -60,6 +61,18 @@ def _direct_route(interface: str | None) -> tuple[str, str]:
             or not _wireless_interface(device)):
         raise ConnectionCheckError("Join the aircraft's Wi-Fi (TELLO- or RMTT-) and test again.")
     return device, str(source)
+
+
+def on_drone_wifi() -> bool:
+    """Whether this computer looks joined to the aircraft's own Wi-Fi. Instant and sends nothing, so
+    a missing drone is known at once. True where that cannot be told (no `ip` command)."""
+    if shutil.which("ip") is None:
+        return True
+    try:
+        _direct_route(None)
+    except ConnectionCheckError:
+        return False
+    return True
 
 
 def _exchange(client: socket.socket, request: bytes) -> bytes:

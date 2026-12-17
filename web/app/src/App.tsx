@@ -20,6 +20,7 @@ import { composerPlaceholder } from '@/lib/composerHint'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
+import { startFollowingServerSession } from '@/store/droneSwitch'
 import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
 import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
@@ -110,6 +111,8 @@ function App() {
   const available = useLiveStore((state) => state.available === true)
   useEffect(() => (available ? setCommandChannel(createLiveChannel()) : undefined), [available])
   useEffect(() => startSafetyWatcher(), [])
+  // The Drone | Simulator switch shows what the server flies.
+  useEffect(() => startFollowingServerSession(), [])
   // The address bar follows the open mission, and Back and Forward move between missions.
   useEffect(() => startRouting(), [])
   // Saved missions in the sidebar follow the live runs.

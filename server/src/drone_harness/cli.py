@@ -19,7 +19,8 @@ ROOT = _project_dir()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="drone-harness", description=__doc__)
     parser.add_argument("--drone", action="store_true",
-                        help="Fly the real RoboMaster TT (join its Wi-Fi first). Default: built-in simulator")
+                        help="Start on the real RoboMaster TT (join its Wi-Fi first). Default: start on the "
+                             "built-in simulator; the web UI can switch either way")
     parser.add_argument("--host", default="192.168.10.1", help="Drone IP address (default %(default)s)")
     parser.add_argument("--port", type=int, default=8766, help="HTTP API port (default %(default)s)")
     approval = parser.add_mutually_exclusive_group()
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv(ROOT / ".env")
     from drone_harness.planner import Planner, api_key, create_client
     from drone_harness.drone import DroneError, TelloDriver
+    from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
     from drone_harness.api.server import WebApp
     from drone_harness.mission import FlightSession
@@ -89,14 +91,36 @@ def main(argv: list[str] | None = None) -> int:
     if planner is None:
         print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
 
+    def open_drone(drone_kind: str) -> TelloDriver:
+        opened = TelloDriver.open(drone_kind, host=args.host, speed_cm_s=args.speed)
+        try:
+            opened.connect()
+        except (DroneError, OSError):
+            opened.close()
+            raise
+        return opened
+
+    def new_session(drone: TelloDriver) -> FlightSession:
+        # The real drone asks before each plan unless this server was started on it with --no-approve.
+        approve = (True if args.approve else
+                   False if args.approve is False and drone.kind == kind else drone.kind == "tt")
+        return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
+                             review=not args.no_review, runtime_dir=ROOT / "runtime")
+
+    def switch_to(drone_kind: str) -> FlightSession:
+        """A session for the web UI's Drone | Simulator switch."""
+        if drone_kind == "tt" and args.host == DRONE_IP and not on_drone_wifi():
+            raise DroneError("Not on the aircraft's Wi-Fi.")
+        try:
+            return new_session(open_drone(drone_kind))
+        except (DroneError, OSError) as exc:
+            print(f"Could not switch: {exc}", flush=True)
+            raise
+
     print("Connecting to the RoboMaster TT…" if kind == "tt" else "Starting the built-in TT simulator…", flush=True)
-    drone = None
     try:
-        drone = TelloDriver.open(kind, host=args.host, speed_cm_s=args.speed)
-        drone.connect()
+        drone = open_drone(kind)
     except (DroneError, OSError) as exc:
-        if drone is not None:
-            drone.close()
         print(exc, file=sys.stderr)
         if kind == "tt":
             print("Join the aircraft's Wi-Fi (TELLO-xxxxxx or RMTT-xxxxxx) and verify the direct route. "
@@ -104,14 +128,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Connected. Battery {drone.battery()}%.", flush=True)
 
-    session = FlightSession(drone, planner=planner, envelope=envelope,
-                            require_approval=args.approve if args.approve is not None else kind == "tt",
-                            review=not args.no_review, runtime_dir=ROOT / "runtime")
+    session = new_session(drone)
     from drone_harness.chats import ChatStore
 
     try:
         store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
-        app = WebApp(session, port=args.port, store=store, name_missions=True)
+        app = WebApp(session, port=args.port, store=store, name_missions=True,
+                     new_session=None if args.baseline else switch_to)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

@@ -21,14 +21,14 @@ export function droneGroups(reading: DroneReading | null | undefined): ReadingGr
   const whole = (numbers: number[], scale = 1) => numbers.map((number) => Math.round(number * scale))
 
   const link =
-    reading === undefined ? NONE : reading === null ? 'No flight server' : reading.fresh ? 'Receiving' : 'No data'
+    reading === undefined ? NONE : reading === null ? 'No flight server' : reading.fresh ? 'Receiving' : 'Not connected'
 
   return [
     {
       label: 'Connection',
       note:
         reading?.source === 'sim'
-          ? 'Simulated values. To read a real TT, start the flight server with --drone.'
+          ? 'Simulated values. To read a real TT, choose Drone on New mission.'
           : undefined,
       rows: [
         { label: 'Drone', value: reading ? (reading.source === 'sim' ? 'Simulator' : 'RoboMaster TT') : NONE },

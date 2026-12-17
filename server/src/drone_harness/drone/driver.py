@@ -80,7 +80,14 @@ class TelloDriver:
             return cls(SimTello(time_scale=time_scale), kind="sim", time_scale=time_scale, **options)
         if kind == "tt":
             from djitellopy import Tello  # imported lazily: it pulls in PyAV and NumPy
-            return cls(Tello(host=host, retry_count=1), kind="tt", **options)
+
+            class OwnedTello(Tello):
+                # djitellopy's finalizer drops the reply queue for this IP address. After switching
+                # back to the drone that queue is the newer object's, so only close() may end one.
+                def __del__(self):
+                    pass
+
+            return cls(OwnedTello(host=host, retry_count=1), kind="tt", **options)
         raise ValueError(f"Unknown drone kind: {kind}")
 
     def connect(self):
@@ -105,6 +112,19 @@ class TelloDriver:
         self.led(0, 0, 255)
         self._keepalive = threading.Thread(target=self._keepalive_loop, name="tello-keepalive", daemon=True)
         self._keepalive.start()
+
+    def reconnect(self):
+        """Put a drone that went quiet (power-cycled, Wi-Fi dropped) back into SDK mode, so its
+        state packets return. Moves nothing."""
+        reply = self._send("command", timeout=3, wait=False).strip()
+        if reply.lower() != "ok":
+            raise DroneError(f"Could not reach the drone: {reply}")
+        deadline = time.monotonic() + 3
+        while not self.reading()["fresh"]:
+            if time.monotonic() >= deadline:
+                raise DroneError("The drone replied, but sends no state packets.")
+            time.sleep(0.05)
+        self._command(f"speed {self.speed_cm_s}")
 
     def close(self):
         self._stop.set()

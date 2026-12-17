@@ -32,7 +32,7 @@ const COMMAND_NAMES = SLASH_COMMANDS.map((command) => `/${command.name}`).join('
 
 /**
  * The message box. On the new-mission page it starts a run (`run.start`); during a run it steers
- * it (`user.message`). Typing "/" opens the drone commands (hover, resume, land, kill): the safety
+ * it (`user.message`). Typing "/" opens the drone commands (hover, start, land, kill): the safety
  * controls live here, as requests, never as buttons. It only sends requests: if the channel
  * declines, the text stays and the reason is shown underneath. Enter sends and Shift+Enter adds a
  * line. Esc is deliberately not used for the menu: Esc always means Hold.

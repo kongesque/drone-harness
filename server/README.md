@@ -51,7 +51,12 @@ get a larger token budget but take several seconds longer.
    If the expansion module is attached, set its switch to direct connection.
 2. On macOS, allow your terminal under **Privacy & Security → Local Network**.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
-4. Run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
+4. Start the server and choose **Drone** in the web UI. To start on the drone
+   instead, run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
+
+The UI's **Drone | Simulator** switch changes what the running server flies
+(`drone.switch`). It refuses while a run is going or the drone is airborne, and
+switching connects without moving the aircraft.
 
 By default, a real-drone plan waits for **Approve and fly**. Type `/land` to
 interrupt the current move and land. Type `/kill` and hold Enter
@@ -82,7 +87,7 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    back to the planner with the reason.
 3. **Review.** A second LLM pass can fix a clear mistake or ask a question.
    Revisions are checked again (`--no-review` skips this).
-4. **Approve.** Required with `--drone`, optional in the simulator.
+4. **Approve.** Required on the real drone, optional in the simulator.
 5. **Fly and verify.** Each step's result is read back from the TT's state packets:
 
    | Step | Checked with | Result |
@@ -192,7 +197,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/drone` | The connected drone's latest state packet (battery, height, attitude, speed and so on), for the Drone settings page |
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
-| `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test, including when the backend is running the simulator |
+| `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 

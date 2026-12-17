@@ -32,7 +32,7 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
   ```
 
 - Tests use the simulator and a stub LLM: no network and no drone. Keep it that way.
-- Never fly the real drone (`--drone`) unless the user asks. Safety limits live in
+- Never fly the real drone (`--drone`, or `drone.switch` to `real`) unless the user asks. Safety limits live in
   `flight/dsl.py` (`Envelope`) and are enforced before flight; do not weaken them silently.
 - Secrets live in `server/.env` (ignored). Never print or commit the API key.
 - `server/src/drone_harness/api/static/lib/` (Three.js) and `static/models/` (Tello model)

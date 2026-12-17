@@ -21,7 +21,7 @@ describe('droneGroups', () => {
 
   it('shows dashes, not old numbers, when nothing is arriving', () => {
     const groups = droneGroups({ source: 'tt', fresh: false, state: {} })
-    expect(value(groups, 'Telemetry')).toMatchObject({ value: 'No data', warn: true })
+    expect(value(groups, 'Telemetry')).toMatchObject({ value: 'Not connected', warn: true })
     expect(value(groups, 'Battery')?.value).toBe('—')
   })
 

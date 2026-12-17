@@ -237,7 +237,7 @@ class FlightSession:
             if self.drone.emergency_requested:
                 raise Busy("Emergency stop is active. Restart the backend to fly again.")
             if self._holding:
-                raise Busy("The drone is holding. Resume before giving a new command.")
+                raise Busy("The drone is holding. Type /start before giving a new command.")
             if self._busy:
                 raise Busy("The drone is busy with another request")
             self._cancel.clear()

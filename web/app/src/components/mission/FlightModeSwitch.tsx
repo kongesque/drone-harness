@@ -3,6 +3,7 @@ import { RadioGroup } from 'radix-ui'
 import type { ComponentType } from 'react'
 import type { Mode } from '@/events'
 import { cn } from '@/lib/utils'
+import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
 
 const OPTIONS: readonly { value: Mode; label: string; Icon: ComponentType<{ className?: string }> }[] = [
@@ -12,19 +13,19 @@ const OPTIONS: readonly { value: Mode; label: string; Icon: ComponentType<{ clas
 
 /**
  * "Drone | Simulator": where the next run flies. It lives in the start box, next to the plus
- * button, and starts on the simulator (the right side) every visit. Two equal halves and one pill
+ * button, shows what the flight server is flying, and switches it. Two equal halves and one pill
  * of soft glass (a translucent fill with a soft top edge) that slides smoothly to the chosen side,
  * with no bounce. Both sides look the same when chosen: the in-run SIM or REAL chip is what marks
  * a real flight.
  */
 export function FlightModeSwitch({ className }: { className?: string }) {
   const flightMode = useLayoutStore((state) => state.flightMode)
-  const setFlightMode = useLayoutStore((state) => state.setFlightMode)
+  const choose = useDroneSwitchStore((state) => state.choose)
 
   return (
     <RadioGroup.Root
       value={flightMode}
-      onValueChange={(value) => setFlightMode(value as Mode)}
+      onValueChange={(value) => void choose(value as Mode)}
       aria-label="Where the drone flies"
       orientation="horizontal"
       className={cn(

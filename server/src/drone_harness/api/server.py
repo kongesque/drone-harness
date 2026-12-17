@@ -14,6 +14,7 @@ GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -29,6 +30,8 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.mission import FlightSession
 
 STREAM_HEARTBEAT_S = 15.0
+NOT_CONNECTED = "Drone not connected. Turn it on and join its Wi-Fi."
+NOT_IDLE = "Finish the mission and land before switching."
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -217,9 +220,12 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "safety.stop" and message.get("action") in ("hold", "land"):
                 benchmark.cancel()
                 return self._json(202, {"accepted": True})
-            if kind in ("run.start", "plan.approve", "user.message", "safety.release"):
+            if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch"):
                 return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
-        accepted, reason = self.app.bridge.handle(message)
+        if kind == "drone.switch":
+            accepted, reason = self.app.switch_drone(message.get("mode"))
+        else:
+            accepted, reason = self.app.bridge.handle(message)
         if accepted:
             return self._json(202, {"accepted": True})
         return self._json(409, {"accepted": False, "reason": reason})
@@ -227,8 +233,11 @@ class Handler(BaseHTTPRequestHandler):
 
 class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
-                 name_missions: bool = False):
+                 name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None):
         self._session = None
+        self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
+        self._switching = threading.Lock()
+        self._emergency_used = False    # on the real drone: only a restart clears it
         self.store = store              # saved missions; None keeps nothing
         self.name_missions = name_missions  # the planner's LLM names each new saved mission
         self.bridge: ContractBridge | None = None
@@ -260,6 +269,51 @@ class WebApp:
         self.bridge = ContractBridge(session, saving, titler=titler)
         if old is not None:
             old.close()
+
+    def switch_drone(self, mode) -> tuple[bool, str | None]:
+        """Fly the simulator ("sim") or the drone ("real") from now on. Switching starts a new
+        session, as a restart would; a drone that went quiet is only asked to talk again."""
+        if mode not in ("sim", "real"):
+            return False, "Choose Drone or Simulator."
+        if not self._switching.acquire(blocking=False):
+            return False, "Still connecting."
+        try:
+            return self._switch("sim" if mode == "sim" else "tt")
+        except DroneError:
+            return False, NOT_CONNECTED
+        finally:
+            self._switching.release()
+
+    def _switch(self, kind: str) -> tuple[bool, str | None]:
+        session = self.session
+        drone = session.drone
+        if drone.kind == kind:
+            if kind == "tt" and not drone.reading()["fresh"]:
+                drone.reconnect()
+            return True, None
+        if self.new_session is None:
+            return False, "This server cannot switch. Restart it to change."
+        if session.busy or drone.flying:
+            return False, NOT_IDLE
+        if drone.kind == "tt" and drone.emergency_requested:
+            self._emergency_used = True
+        if kind == "tt" and self._emergency_used:
+            return False, "Emergency stop was used. Restart the server to fly the drone again."
+        # The connection test uses the same UDP ports, so the two take turns.
+        if not self.connection_test_lock.acquire(blocking=False):
+            return False, "The aircraft is busy. Try again in a moment."
+        try:
+            new = self.new_session(kind)
+        except OSError:
+            return False, NOT_CONNECTED
+        finally:
+            self.connection_test_lock.release()
+        if session.busy or self.stopped.is_set():  # something started while we were connecting
+            new.close()
+            return False, NOT_IDLE
+        self.session = new
+        session.close()
+        return True, None
 
     def serve_forever(self):
         try:

@@ -99,7 +99,7 @@ The diagram assumes the T3U carries the drone link and the Pi's other interfaces
 2. Drone firmware: the Tello auto-lands after 15 s without a command.
 3. Hardware stop button on the Pi (below).
 4. Deterministic safety validation: command whitelist, altitude and battery limits, rate limit, state check (for example no rotation while landed).
-5. UI controls (the slash commands /hover, /resume, /land, /kill, and Esc), reaching the Pi over the network.
+5. UI controls (the slash commands /hover, /start, /land, /kill, and Esc), reaching the Pi over the network.
 
 ### 4.3 Roles
 
@@ -108,7 +108,7 @@ The diagram assumes the T3U carries the drone link and the Pi's other interfaces
 
 ### 4.4 Stop paths and policies
 
-- **UI controls:** the slash commands `/hover`, `/resume`, `/land`, and `/kill` in the message box (kill needs Enter held for one second), and **Esc, which is Hold from anywhere while a run is going**, even with the message box focused. See 5.11 for why they are not buttons.
+- **UI controls:** the slash commands `/hover`, `/start`, `/land`, and `/kill` in the message box (kill needs Enter held for one second), and **Esc, which is Hold from anywhere while a run is going**, even with the message box focused. See 5.11 for why they are not buttons.
 - **Physical button on the Pi:** wired to a GPIO pin or a USB button. A small standalone process sends `land` (or `emergency`) straight to the drone, independent of the Mac, network, web server, and agent. Whether the Tello accepts commands from a second process **must be verified on hardware**.
 - **Pre-flight button test:** the checklist requires pressing the physical button, and it turns green only when the Pi detects it.
 - **Optional:** a stop-only `/stop` page on the Pi for a phone. This only works if the phone can reach the Pi.
@@ -329,14 +329,14 @@ One 4 px grid. New UI should use these values so the layout stays balanced and q
 | Command | Does | Needs |
 |---|---|---|
 | `/hover` | Hold position and pause the mission | |
-| `/resume` | Continue after a hover | |
+| `/start` | Fly again after a hover | |
 | `/land` | Land now | |
 | `/kill` | Cut the motors | **Enter held for 1 second**, or a pointer press held for 1 second. A fill shows the progress, and letting go early cancels |
 | **Esc** | Same as `/hover`, from anywhere, even with the message box focused, while a run is going | |
 
 Which commands can run depends on the state the backend reports. Unavailable ones stay in the list, greyed out and marked "not available now", and the arrow keys skip them.
 
-| State | `/hover` | `/resume` | `/land` | `/kill` |
+| State | `/hover` | `/start` | `/land` | `/kill` |
 |---|---|---|---|---|
 | Normal | yes | | yes | yes |
 | Holding | | yes | yes | yes |
@@ -354,7 +354,7 @@ Which commands can run depends on the state the backend reports. Unavailable one
 
 **The trade-off, stated plainly.** A typed command takes longer than a click, and the controls are no longer on screen all the time. In an emergency the fast paths are **Esc** (Hold) and the **physical stop button**, which does not depend on the UI at all. Typing `/` also needs the message box, which exists during a run and after pre-flight, but not on the pre-flight screen (the drone is not flying there).
 
-**No stand-in.** Requests go to the flight server (`web/app/src/commands/live.ts`). Without one, every request is declined with the reason (the server is not running), and the New mission page says so under the message box. On the flight server, hold cancels the run and hovers; resume clears the hold but does not continue the cancelled plan.
+**No stand-in.** Requests go to the flight server (`web/app/src/commands/live.ts`). Without one, every request is declined with the reason (the server is not running), and the New mission page says so under the message box. On the flight server, hold cancels the run and hovers; `/start` clears the hold but does not continue the cancelled plan.
 
 **Not built:** an error boundary. An uncaught render error currently blanks the page, so the physical stop button remains the real safeguard.
 
@@ -363,8 +363,8 @@ Which commands can run depends on the state the backend reports. Unavailable one
 "New mission" in the rail opens a start page and clears the open mission. It is one column with nothing extra:
 
 - **Addresses and loading:** the address bar follows the open mission: `/` is this page and `/c/<id>` is a saved mission, so a mission can be reloaded, bookmarked, and moved through with Back and Forward. A new live mission takes its address once its first run opens it. While a mission loads, the chat area shows one centered loading circle (still with reduced motion) and the right panel is hidden. On desktop, an open panel keeps its space so the loader stays centered in the chat column. The title and sidebar selection already show the new mission.
-- **No top bar:** the page looks the same whether the server flies the simulator or the drone. A lost or weak drone link, a lost flight server, and a stop that was asked for are said in one line under the box, only while they last; a hold adds "Type /resume to fly again."
-- The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it starts on Simulator every visit, and is not remembered), the planning model's name, and send. On Simulator nothing sits under the box. Drone adds one line there, "Real drone. Clear the area." and Test connection, without moving anything. A live server declines a run for the mode it is not running, with the reason under the box.
+- **No top bar:** the page looks the same whether the server flies the simulator or the drone. A lost or weak drone link, a lost flight server, and a stop that was asked for are said in one line under the box, only while they last; a hold adds "Type /start to fly again."
+- The start box is two rows: the text on top, and underneath the plus button, a pill-shaped Drone | Simulator switch (it shows what the flight server is flying, and switches it), the planning model's name, and send. On Simulator nothing sits under the box. Choosing Drone connects the server to it, with no restart: one line under the box says "Connecting to the drone…", then "Real drone. Clear the area." and Test connection, or "Drone not connected. Turn it on and join its Wi-Fi.", and it keeps trying, so joining the Wi-Fi is enough. Nothing moves when it connects, and plans on the drone still wait for approval. The server refuses to switch while a run is going or the drone is airborne.
 - A plain heading, "What the drone should do?" (28 px, the one place the type scale goes above 20), over the instruction box, centered in the conversation column.
 - **Quick flights** underneath, only when the flight server is live: three ready prompts for a demo, simple, medium and complex, each a job people really give a small indoor drone: look around (climb and turn a full circle), sweep and return (a pass over a strip, then home) and inspect the corners (a 2 m square with a 2 s stop at each corner), each sent exactly as if typed, so the LLM plans it and the agent verifies it. Each row shows the prompt word for word.
 - The live session panel and the safety controls are hidden or disabled until a run exists. The live panel opens by itself when a run starts, and closes again on "New mission".

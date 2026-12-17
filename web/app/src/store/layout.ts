@@ -48,8 +48,8 @@ export interface LayoutStore {
   /** Setting: open the live session panel by itself when a run starts. */
   autoOpenLivePanel: boolean
   /**
-   * Where the next run flies: the simulator or the real drone. Deliberately not remembered, so
-   * every visit starts in the simulator and the real drone is always a choice made this time.
+   * Where the next run flies: the simulator or the real drone, as chosen with the switch. Not
+   * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
    */
   flightMode: Mode
   /** The model the next request plans with; null follows the server. Not remembered. */

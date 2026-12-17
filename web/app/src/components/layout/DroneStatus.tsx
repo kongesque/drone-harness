@@ -37,6 +37,7 @@ export function DroneStatus() {
     closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS)
   }
   const mode = useMissionStore((state) => state.mission.session?.mode)
+  const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
   const name = mode ? NAME[mode] : 'No drone'
   const detail = lost
     ? 'Stop requests cannot reach the drone until the flight server is back.'
@@ -47,49 +48,53 @@ export function DroneStatus() {
         : 'Start the flight server to fly the simulator or the drone.'
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Drone status: ${label}`}
-          onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
-          onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
-          className={cn(
-            buttonVariants({ variant: 'ghost', size: 'icon' }),
-            // While its card is open the card itself shows where focus is, so the outline would only add weight.
-            'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
-          )}
-        >
-          <Drone className="size-5" aria-hidden />
-          <span
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Drone status: ${label}`}
+            onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
+            onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
             className={cn(
-              // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
-              // shows through, and no dark halo appears once the button has its hover or open fill.
-              'absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-background transition-[background-color,box-shadow] duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid',
-              DOT[tone],
+              buttonVariants({ variant: 'ghost', size: 'icon' }),
+              // While its card is open the card itself shows where focus is, so the outline would only add weight.
+              'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
             )}
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
+          >
+            <Drone className="size-5" aria-hidden />
+            <span
+              className={cn(
+                // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
+                // shows through, and no dark halo appears once the button has its hover or open fill.
+                'absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-background transition-[background-color,box-shadow] duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid',
+                DOT[tone],
+              )}
+              aria-hidden
+            />
+          </button>
+        </PopoverTrigger>
 
-      <PopoverContent
-        align="start"
-        className="w-72 gap-0"
-        onPointerEnter={show}
-        onPointerLeave={hide}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-      >
-        {/* Three tiers: the drone, its status (a dot and a word, the thing you came to read), and
-            one quieter sentence on what that means, set apart by space rather than a rule. */}
-        <p className="font-medium">{name}</p>
-        <p className="mt-1 flex items-start gap-2">
-          {/* Centered on the first line (22 px), so a status that wraps keeps its dot at the top. */}
-          <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
-          {label}
-        </p>
-        <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
-      </PopoverContent>
-    </Popover>
+        <PopoverContent
+          align="start"
+          className="w-72 gap-0"
+          onPointerEnter={show}
+          onPointerLeave={hide}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+        >
+          {/* Three tiers: the drone, its status (a dot and a word, the thing you came to read), and
+              one quieter sentence on what that means, set apart by space rather than a rule. */}
+          <p className="font-medium">{name}</p>
+          <p className="mt-1 flex items-start gap-2">
+            {/* Centered on the first line (22 px), so a status that wraps keeps its dot at the top. */}
+            <span className={cn('mt-[7px] size-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
+            {label}
+          </p>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
+        </PopoverContent>
+      </Popover>
+      {/* The one state worth words: without the drone nothing flies. */}
+      {linkDown && <span className="text-xs whitespace-nowrap text-muted-foreground">Not connected</span>}
+    </>
   )
 }

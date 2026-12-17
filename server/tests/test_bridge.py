@@ -115,7 +115,7 @@ def test_dsl_run_maps_to_contract_events(bridge):
 
 def test_a_run_for_the_other_mode_is_declined(bridge):
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "mode": "real"})
-    assert not accepted and "simulator" in reason and not bridge.session.busy
+    assert not accepted and "not connected" in reason and not bridge.session.busy
     assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);ld;", "mode": "sim"}) == (True, None)
     wait_for(bridge, finished)
 

@@ -650,9 +650,9 @@ class ContractBridge:
             if kind == "run.start":
                 wanted = message.get("mode")
                 if wanted in ("sim", "real") and wanted != self.mode:
-                    return False, ("This server is running the simulator. Switch to Simulator, or start the server "
-                                   "with --drone to fly the real drone." if self.mode == "sim" else
-                                   "This server is flying the real drone. Switch to Drone to continue.")
+                    return False, ("The drone is not connected. Choose Simulator to fly without it."
+                                   if self.mode == "sim" else
+                                   "Still on the real drone. Choose Simulator again once it has landed.")
                 scenario = message.get("scenarioId")
                 if isinstance(scenario, str) and scenario in PRESETS:
                     s.run_preset(scenario)
