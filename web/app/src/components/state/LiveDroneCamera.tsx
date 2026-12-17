@@ -69,10 +69,17 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
       <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-dialog bg-card">
         {src ? (
           <img src={src} alt="Live view from the RoboMaster TT" className="size-full object-contain" />
-        ) : (
+        ) : error ? (
           <p role="status" className="px-4 text-center text-sm text-muted-foreground">
-            {error ? `${error} Retrying…` : 'Waiting for the drone camera…'}
+            {error} Retrying…
           </p>
+        ) : (
+          // Until the first frame, the frame's own shape pulses. Like other loading marks it only
+          // shows if the wait is long enough to notice.
+          <div role="status" className="appear-late size-full">
+            <div className="size-full bg-muted motion-safe:animate-pulse" aria-hidden />
+            <span className="sr-only">Waiting for the drone camera…</span>
+          </div>
         )}
       </div>
       {showCaption && <p className="mt-2 text-center text-xs text-muted-foreground">RoboMaster TT camera</p>}
