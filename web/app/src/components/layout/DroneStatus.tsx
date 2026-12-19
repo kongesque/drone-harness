@@ -74,11 +74,12 @@ export function DroneStatus() {
                 aria-hidden
               />
             </span>
-            {/* A tag on the icon's corner, in the page's own colours reversed: neutral, since flying the
-                simulator is normal, and the button keeps its size. */}
+            {/* A tag on the icon's corner, mid grey with the page's colour for letters: neutral, since flying the
+                simulator is normal, and the button keeps its size. Its ring in the page's colour cuts it
+                cleanly out of the icon, as the status dot's does. */}
             {mode === 'sim' && (
               <span
-                className="absolute -right-0.5 bottom-0 rounded-[4px] bg-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background"
+                className="absolute -right-1 -bottom-px rounded-[4px] bg-muted-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background ring-2 ring-background transition-shadow duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid"
                 aria-hidden
               >
                 SIM
