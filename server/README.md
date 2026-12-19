@@ -87,9 +87,12 @@ it is on the ground, and are kept in `runtime/limits.json`.
 | Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
 | Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
 | Land at battery | 10% | 10–50% | In flight: the drone lands instead of starting another step, or while hovering. Must stay below the takeoff minimum |
+| Approve each plan | on | on or off | On the drone: each plan waits for Approve and fly. Off, plans that pass the checks fly at once. The simulator never asks |
 
 A `--max-height`, `--max-radius` or `--speed` on the command line wins over the
-saved value. The server prints the limits in force when it starts.
+saved value, and so do `--approve` (always ask, simulator included) and
+`--no-approve` (never ask on the drone the server started with). The server
+prints the limits in force when it starts.
 
 In flight, every step reads fresh telemetry only. If no state packet has arrived
 for 2 s, the step fails and the drone hovers, rather than climb or turn from an
@@ -116,7 +119,8 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    back to the planner with the reason.
 3. **Review.** A second LLM pass can fix a clear mistake or ask a question.
    Revisions are checked again (`--no-review` skips this).
-4. **Approve.** Required on the real drone, optional in the simulator.
+4. **Approve.** Required on the real drone unless Settings, Safety turns Approve
+   each plan off; the simulator does not ask.
 5. **Fly and verify.** Each step's result is read back from the TT's state packets:
 
    | Step | Checked with | Result |

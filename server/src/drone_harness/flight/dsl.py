@@ -214,6 +214,7 @@ class Envelope:
     allow_flips: bool = False     # plans with a flip are refused unless this is on
     speed_cm_s: int = 50          # the SDK `speed` for moves
     land_battery_pct: int = 10    # in flight, the drone lands at this battery or below
+    approve_plans: bool = True    # on the drone, each plan waits for the operator; off flies checked plans at once
 
 
 @dataclass

@@ -26,9 +26,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8766, help="HTTP API port (default %(default)s)")
     approval = parser.add_mutually_exclusive_group()
     approval.add_argument("--approve", dest="approve", action="store_true", default=None,
-                          help="Ask before flying each plan (default with --drone)")
+                          help="Ask before flying each plan, also in the simulator and whatever Settings say")
     approval.add_argument("--no-approve", dest="approve", action="store_false",
-                          help="Fly checked plans without asking (default in the simulator)")
+                          help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
@@ -105,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:
             setattr(envelope, name, value)
     print(f"Flight limits: {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out, takeoff from "
           f"{envelope.min_battery_pct}% battery, landing at {envelope.land_battery_pct}%, "
-          f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}"
+          f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}, "
+          f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
     planner = Planner(create_client(), envelope=envelope) if api_key() else None
     if planner is None:
@@ -122,9 +123,10 @@ def main(argv: list[str] | None = None) -> int:
         return opened
 
     def new_session(drone: TelloDriver) -> FlightSession:
-        # The real drone asks before each plan unless this server was started on it with --no-approve.
+        # --approve asks everywhere, and --no-approve skips asking on the drone this server started
+        # with. Otherwise Settings decides: the drone asks unless Approve plans is off there.
         approve = (True if args.approve else
-                   False if args.approve is False and drone.kind == kind else drone.kind == "tt")
+                   False if args.approve is False and drone.kind == kind else None)
         return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
                              review=not args.no_review, runtime_dir=ROOT / "runtime")
 

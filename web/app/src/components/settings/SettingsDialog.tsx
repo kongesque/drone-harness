@@ -202,7 +202,7 @@ function DronePage() {
   )
 }
 
-type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips'>
+type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips' | 'approvePlans'>
 
 /** Each limit and the values offered for it, all inside the server's ranges. */
 const PLAN_LIMITS: { key: NumericLimit; label: string; values: number[]; unit: string }[] = [
@@ -244,8 +244,26 @@ function LimitRow({
 function Safety() {
   const { limits, problem, change } = useLimits()
   const flips = limits?.allowFlips
+  const approve = limits?.approvePlans
   return (
     <div className="space-y-2">
+      <Group
+        label="Approval"
+        note={
+          approve === false
+            ? 'On the drone, plans fly as soon as they pass the limits below. Esc and /land still stop it.'
+            : 'On the drone, nothing flies until you approve its plan. The simulator never asks.'
+        }
+      >
+        <Row label="Approve each plan">
+          <Switch
+            checked={approve !== false}
+            disabled={approve === undefined}
+            onCheckedChange={(checked) => void change({ approvePlans: checked })}
+            aria-label="Approve each plan"
+          />
+        </Row>
+      </Group>
       <Group
         label="Flight limits"
         note="Plans past these limits are refused before they fly, on the drone and in the simulator."

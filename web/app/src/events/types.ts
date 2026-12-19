@@ -38,6 +38,8 @@ export interface SafetyLimits {
   speedCmS?: number
   /** In flight the drone lands at this battery or below. Always under `minBatteryPct`. */
   landBatteryPct?: number
+  /** On the drone, each plan waits for `plan.approve`. Off, checked plans fly at once. */
+  approvePlans?: boolean
 }
 
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'

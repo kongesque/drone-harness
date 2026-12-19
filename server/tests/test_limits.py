@@ -2,7 +2,7 @@
 import pytest
 
 from drone_harness.api.server import WebApp
-from drone_harness.drone import DroneError
+from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.flight.dsl import Envelope
 from drone_harness.flight.limits import load_limits, parse_limits, save_limits, ui_limits
 from drone_harness.mission import FlightSession
@@ -27,21 +27,28 @@ def test_a_change_applies_is_announced_and_is_kept(app):
     events = app.bridge.events_after(0)
     changed = next(e for e in events if e["type"] == "limits.changed")
     assert changed["limits"] == {"maxAltitudeCm": 150, "maxRadiusCm": 500, "minBatteryPct": 40, "speedCmS": 50,
-                                 "landBatteryPct": 10, "allowFlips": False}
+                                 "landBatteryPct": 10, "allowFlips": False, "approvePlans": True}
     assert events[0]["limits"]["maxAltitudeCm"] == 250  # what was true then stays in the log
     assert load_limits(app.limits_file) == {"max_height_m": 1.5, "max_radius_m": 5.0, "min_battery_pct": 40,
-                                            "speed_cm_s": 50, "land_battery_pct": 10, "allow_flips": False}
+                                            "speed_cm_s": 50, "land_battery_pct": 10, "allow_flips": False,
+                                            "approve_plans": True}
+
+
+def run_to_the_end(app, text) -> list[dict]:
+    """Every UI event up to the run's end."""
+    app.session.submit(text)
+    seq, seen = 0, []
+    while not any(e["type"] == "run.finished" for e in seen):
+        events = app.bridge.wait(seq, timeout=5)
+        assert events, "the run did not finish"
+        seq = events[-1]["seq"]
+        seen += events
+    return seen
 
 
 def test_the_new_limit_is_enforced_before_flight(app):
     app.set_limits({"maxAltitudeCm": 100})
-    app.session.submit("/dsl tk(2);ld;")
-    seq, finished = 0, None
-    while finished is None:
-        events = app.bridge.wait(seq, timeout=5)
-        assert events, "the run did not finish"
-        seq = events[-1]["seq"]
-        finished = next((e for e in events if e["type"] == "run.finished"), None)
+    finished = next(e for e in run_to_the_end(app, "/dsl tk(2);ld;") if e["type"] == "run.finished")
     assert finished["outcome"] != "success" and "takeoff" not in app.session.drone.tello.log
 
 
@@ -80,9 +87,10 @@ def test_a_damaged_file_is_reported(tmp_path):
 
 def test_units_round_trip():
     envelope = Envelope(max_height_m=1.5, max_radius_m=7, min_battery_pct=30, allow_flips=True, speed_cm_s=30,
-                        land_battery_pct=15)
+                        land_battery_pct=15, approve_plans=False)
     assert parse_limits(ui_limits(envelope)) == {"max_height_m": 1.5, "max_radius_m": 7.0, "min_battery_pct": 30,
-                                                 "speed_cm_s": 30, "land_battery_pct": 15, "allow_flips": True}
+                                                 "speed_cm_s": 30, "land_battery_pct": 15, "allow_flips": True,
+                                                 "approve_plans": False}
 
 
 def test_speed_landing_battery_and_flips_apply_to_the_drone(app):
@@ -107,7 +115,8 @@ def test_the_landing_battery_stays_below_the_takeoff_minimum(app, message):
 
 
 @pytest.mark.parametrize("message", [{"speedCmS": 5}, {"speedCmS": 101}, {"landBatteryPct": 60},
-                                     {"allowFlips": "yes"}, {"allowFlips": 1}])
+                                     {"allowFlips": "yes"}, {"allowFlips": 1}, {"approvePlans": "no"},
+                                     {"approvePlans": 0}])
 def test_new_settings_outside_their_ranges_are_refused(app, message):
     accepted, reason = app.set_limits(message)
     assert not accepted and reason
@@ -142,3 +151,63 @@ def test_the_planner_is_told_whether_flips_are_allowed():
 
     assert "Flips are turned off" in _prompt("planner", Envelope())
     assert "Flips need more than 50% battery" in _prompt("planner", Envelope(allow_flips=True))
+
+
+def drone(**options) -> FlightSession:
+    """A session on "the drone": the simulator under the drone's kind, so nothing touches hardware."""
+    driver = TelloDriver(SimTello(time_scale=0.005, seed=2), kind="sim", keepalive_s=0.05)
+    driver.connect()
+    driver.kind = "tt"
+    return FlightSession(driver, **options)
+
+
+def test_the_drone_asks_before_each_plan_by_default():
+    session = drone(require_approval=None)
+    assert session.require_approval
+    session.close()
+
+
+def test_plans_on_the_drone_fly_at_once_with_approval_off(tmp_path):
+    path = tmp_path / "limits.json"
+    app = WebApp(drone(require_approval=None), port=0, save_limits=lambda envelope: save_limits(path, envelope))
+    try:
+        assert app.set_limits({"approvePlans": False}) == (True, None)
+        events = run_to_the_end(app, "/dsl tk(1);ld;")
+        assert next(e for e in events if e["type"] == "plan.created")["plan"]["requiresApproval"] is False
+        approved = next(e for e in app.session.events_after(0) if e["type"] == "plan.approved")
+        assert approved["by"] == "auto"
+        assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
+        assert "takeoff" in app.session.drone.tello.log
+        assert load_limits(path)["approve_plans"] is False
+        assert app.set_limits({"approvePlans": True}) == (True, None)
+        assert app.session.require_approval
+    finally:
+        app.session.close()
+        app.bridge.close()
+        app.server.server_close()
+
+
+def test_plans_off_limits_are_still_refused_with_approval_off():
+    session = drone(require_approval=None, envelope=Envelope(approve_plans=False, max_height_m=1.0))
+    app = WebApp(session, port=0)
+    try:
+        finished = next(e for e in run_to_the_end(app, "/dsl tk(2);ld;") if e["type"] == "run.finished")
+        assert finished["outcome"] != "success" and "takeoff" not in session.drone.tello.log
+    finally:
+        session.close()
+        app.bridge.close()
+        app.server.server_close()
+
+
+@pytest.mark.parametrize("given, asks", [(True, True), (False, False)])
+def test_the_command_line_wins_over_the_approval_setting(given, asks):
+    for approve in (True, False):
+        session = drone(require_approval=given, envelope=Envelope(approve_plans=approve))
+        assert session.require_approval is asks
+        session.close()
+
+
+def test_the_simulator_never_asks(sim_drone):
+    session = FlightSession(sim_drone, require_approval=None)
+    assert not session.require_approval
+    session.close()

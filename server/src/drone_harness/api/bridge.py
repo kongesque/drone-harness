@@ -391,7 +391,8 @@ class ContractBridge:
         if kind == "safety.limits":
             limits = ui_limits(self.session.envelope)
             # A new mission's log starts with the session event, so that carries the limits of now.
-            self._session_event = {**self._session_event, "limits": limits}
+            self._session_event = {**self._session_event, "limits": limits,
+                                   "requiresApproval": self.session.require_approval}
             self._emit("limits.changed", limits=limits)
             self._emit("preflight.check", check="geofence", state="pass", detail=self._geofence())
             return

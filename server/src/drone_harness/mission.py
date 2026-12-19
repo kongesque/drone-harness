@@ -98,15 +98,16 @@ class EventLog:
 
 class FlightSession:
     def __init__(self, drone: TelloDriver, *, planner=None, envelope: Envelope | None = None,
-                 require_approval: bool = False, review: bool = True, runtime_dir: Path | None = None,
+                 require_approval: bool | None = False, review: bool = True, runtime_dir: Path | None = None,
                  interactive: bool = True, one_shot: bool = False):
         """`interactive=False` fails a run instead of waiting for an operator's answer.
-        `one_shot=True` flies the first plan as drafted: no review and no replanning."""
+        `one_shot=True` flies the first plan as drafted: no review and no replanning.
+        `require_approval=None` follows Settings (see `require_approval`)."""
         self.drone = drone
         self.planner = planner
         self.envelope = envelope or Envelope()
         self._limit_drone()
-        self.require_approval = require_approval
+        self._approval = require_approval
         self.review_enabled = review and not one_shot
         self.interactive = interactive
         self.plan_attempts = 1 if one_shot else 4
@@ -130,11 +131,21 @@ class FlightSession:
             self.folder = runtime_dir / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
             self.folder.mkdir(parents=True, exist_ok=True)
         self.events.emit("session.started", mode=drone.kind, summary=f"Session started ({'simulator' if drone.kind == 'sim' else 'RoboMaster TT'})",
-                         limits=dict(vars(self.envelope)), llm=planner is not None, require_approval=require_approval)
+                         limits=dict(vars(self.envelope)), llm=planner is not None,
+                         require_approval=self.require_approval)
         self._worker = threading.Thread(target=self._work, name="flight-session", daemon=True)
         self._sampler = threading.Thread(target=self._sample, name="telemetry", daemon=True)
         self._worker.start()
         self._sampler.start()
+
+    @property
+    def require_approval(self) -> bool:
+        """Whether each plan waits for the operator's approval. Fixed when the session was made
+        with True or False; with None, the drone asks unless Settings turned Approve plans off,
+        and the simulator never asks."""
+        if self._approval is None:
+            return self.drone.kind == "tt" and self.envelope.approve_plans
+        return self._approval
 
     # ---- requests from a UI --------------------------------------------------
     def set_limits(self, changes: dict):

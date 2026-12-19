@@ -22,7 +22,7 @@ FIELDS = {
     "landBatteryPct": ("land_battery_pct", 1, 10, 50),
 }
 # UI field: Envelope field, for limits that are on or off.
-SWITCHES = {"allowFlips": "allow_flips"}
+SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans"}
 
 
 def check_limits(envelope: Envelope):
