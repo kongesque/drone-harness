@@ -6,6 +6,7 @@ import { DroneCamera } from './DroneCamera'
 import { FlightRecorder } from './FlightRecorder'
 import { LiveDroneCamera } from './LiveDroneCamera'
 import { Metric, type MetricTone } from './Metric'
+import { RouteMap } from './RouteMap'
 
 /** How close a reading is to a ceiling: warn from 90 %, danger at the limit. */
 function ceilingTone(value: number, limit: number | undefined): MetricTone {
@@ -96,6 +97,7 @@ export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
       {liveCamera ? <LiveDroneCamera /> : <DroneCamera />}
       {runId ? (
         <>
+          <RouteMap runId={runId} />
           <Readings runId={runId} />
           <FlightRecorder runId={runId} />
         </>
