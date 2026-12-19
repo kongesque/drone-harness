@@ -7,7 +7,7 @@ translates its internal event log into the React UI's event contract in
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import itertools
 import json
@@ -19,6 +19,7 @@ import time
 from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
 from drone_harness.flight.executor import execute
+from drone_harness.flight.limits import check_limits
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),
@@ -104,7 +105,7 @@ class FlightSession:
         self.drone = drone
         self.planner = planner
         self.envelope = envelope or Envelope()
-        drone.min_takeoff_battery = self.envelope.min_battery_pct
+        self._limit_drone()
         self.require_approval = require_approval
         self.review_enabled = review and not one_shot
         self.interactive = interactive
@@ -142,10 +143,20 @@ class FlightSession:
         with self._lock:
             if self._busy or self.drone.flying:
                 raise Busy("Finish the mission and land before changing the limits.")
+            check_limits(replace(self.envelope, **changes))
+            speed = changes.get("speed_cm_s")
+            if speed is not None and speed != self.drone.speed_cm_s:
+                self.drone.set_speed(speed)  # first, so a drone that refuses leaves every limit as it was
             for name, value in changes.items():
                 setattr(self.envelope, name, value)
-            self.drone.min_takeoff_battery = self.envelope.min_battery_pct
+            self._limit_drone()
             self.events.emit("safety.limits", summary="Flight limits changed", limits=dict(vars(self.envelope)))
+
+    def _limit_drone(self):
+        """Hand the drone the limits it enforces itself, in flight."""
+        self.drone.min_takeoff_battery = self.envelope.min_battery_pct
+        self.drone.land_battery = self.envelope.land_battery_pct
+        self.drone.max_height_m = self.envelope.max_height_m
 
     def submit(self, text: str, *, effort: str | None = None, model: str | None = None):
         """`effort` is the model's thinking level for this run and `model`

@@ -70,12 +70,27 @@ while the drone is grounded. The backend receives the camera stream on UDP
 
 ## Flight limits
 
-Settings, Safety in the web UI changes the maximum altitude, maximum distance
-from takeoff and minimum battery for takeoff (defaults 2.5 m, 5 m and 20%), within
-the ranges in `flight/limits.py`. They apply to the simulator and the drone, are
-checked before every flight, and are kept in `runtime/limits.json`. A
-`--max-height` or `--max-radius` on the command line wins over the saved value.
-The server prints the limits in force when it starts.
+Settings, Safety in the web UI changes these, within the ranges in
+`flight/limits.py`. They apply to the simulator and the drone, change only while
+it is on the ground, and are kept in `runtime/limits.json`.
+
+| Setting | Default | Range | Enforced |
+|---|---|---|---|
+| Maximum altitude | 2.5 m | 1–6.5 m | Before flight, and in flight: a climb that would end more than 0.2 m above it is refused |
+| Maximum distance from takeoff | 5 m | 1–10 m | Before flight |
+| Minimum battery for takeoff | 20% | 10–90% | At takeoff |
+| Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
+| Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
+| Land at battery | 10% | 10–50% | In flight: the drone lands instead of starting another step, or while hovering. Must stay below the takeoff minimum |
+
+A `--max-height`, `--max-radius` or `--speed` on the command line wins over the
+saved value. The server prints the limits in force when it starts.
+
+In flight, every step reads fresh telemetry only. If no state packet has arrived
+for 2 s, the step fails and the drone hovers, rather than climb or turn from an
+old reading. If the takeoff reply is lost, the server treats the drone as flying
+unless fresh telemetry shows it on the ground, so `/land` and the keepalive still
+work.
 
 ## Options
 
@@ -111,7 +126,7 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
 15-second auto-land (as the toolkit does), and
-it lands itself at 10% battery.
+it lands itself at the landing battery (10% unless changed in Settings, Safety).
 
 ## Flight DSL
 
@@ -128,7 +143,7 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 | `o` | Face the takeoff heading |
 | `go(f,r,u)` | Straight line: forward, right, up |
 | `hv(s)` | Hover |
-| `flip(f\|b\|l\|r)` | Flip (needs >50% battery) |
+| `flip(f\|b\|l\|r)` | Flip (needs >50% battery, and flips allowed in Settings, Safety) |
 | `l("text")` | Message to the operator |
 | `sq(s)` `sqccw(s)` | Square |
 | `crc(r)` `crcccw(r)` `circlen(r,n)` | Circle as a polygon |

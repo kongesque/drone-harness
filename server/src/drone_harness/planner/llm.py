@@ -45,7 +45,9 @@ def _prompt(name: str, envelope: Envelope) -> str:
     text = files("drone_harness.planner").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
     values = {"skills": skills_for_prompt(), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
-              "max_hover": int(envelope.max_hover_s)}
+              "max_hover": int(envelope.max_hover_s),
+              "flips": ("Flips need more than 50% battery." if envelope.allow_flips else
+                        "Flips are turned off in Settings: never plan `flip`. If one is requested, ask instead.")}
     for key, value in values.items():
         text = text.replace("{" + key + "}", str(value))
     return text

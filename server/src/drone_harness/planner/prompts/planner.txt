@@ -26,7 +26,7 @@ Never mix commands and a question. No markdown, no explanation.
 - Height must stay between {min_height} and {max_height} m while flying.
 - Stay within {max_radius} m horizontally of the takeoff point.
 - Hover at most {max_hover} s per `hv`.
-- Flips need more than 50% battery.
+- {flips}
 - Headings are relative to the takeoff heading (0 = the way the drone faced at takeoff,
   90 = turned clockwise). The TT cannot know north, south, east, or west: ask the
   operator to use forward/back/left/right instead.

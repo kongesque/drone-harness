@@ -202,37 +202,73 @@ function DronePage() {
   )
 }
 
+type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips'>
+
 /** Each limit and the values offered for it, all inside the server's ranges. */
-const LIMITS: { key: keyof SafetyLimits; label: string; values: number[]; unit: string }[] = [
+const PLAN_LIMITS: { key: NumericLimit; label: string; values: number[]; unit: string }[] = [
   { key: 'maxAltitudeCm', label: 'Maximum altitude', values: [100, 150, 200, 250, 300, 400, 500, 650], unit: ' cm' },
   { key: 'maxRadiusCm', label: 'Maximum distance from takeoff', values: [100, 200, 300, 500, 700, 1000], unit: ' cm' },
   { key: 'minBatteryPct', label: 'Minimum battery for takeoff', values: [10, 20, 30, 40, 50], unit: '%' },
 ]
+const FLIGHT_SETTINGS: typeof PLAN_LIMITS = [
+  { key: 'speedCmS', label: 'Speed', values: [10, 20, 30, 50, 70, 100], unit: ' cm/s' },
+  { key: 'landBatteryPct', label: 'Land at battery', values: [10, 15, 20, 25, 30], unit: '%' },
+]
+
+/** A numeric limit as a menu of the offered values. Disabled until the server says what it is. */
+function LimitRow({
+  limit: { key, label, values, unit },
+  limits,
+  change,
+}: {
+  limit: (typeof PLAN_LIMITS)[number]
+  limits: SafetyLimits | null | undefined
+  change: (next: Partial<SafetyLimits>) => Promise<void>
+}) {
+  const current = limits?.[key]
+  // A value set on the command line may not be one of the offered ones.
+  const offered = current === undefined || values.includes(current) ? values : [...values, current].sort((a, b) => a - b)
+  return (
+    <Row label={label}>
+      <Picker
+        label={label}
+        value={String(current)}
+        choices={current === undefined ? [] : offered.map((n) => ({ value: String(n), label: `${n}${unit}` }))}
+        disabled={current === undefined}
+        onChange={(value) => void change({ [key]: Number(value) })}
+      />
+    </Row>
+  )
+}
 
 function Safety() {
   const { limits, problem, change } = useLimits()
+  const flips = limits?.allowFlips
   return (
     <div className="space-y-2">
       <Group
         label="Flight limits"
         note="Plans past these limits are refused before they fly, on the drone and in the simulator."
       >
-        {LIMITS.map(({ key, label, values, unit }) => {
-          const current = limits?.[key]
-          // A value set on the command line may not be one of the offered ones.
-          const offered = current === undefined || values.includes(current) ? values : [...values, current].sort((a, b) => a - b)
-          return (
-            <Row key={key} label={label}>
-              <Picker
-                label={label}
-                value={String(current)}
-                choices={current === undefined ? [] : offered.map((n) => ({ value: String(n), label: `${n}${unit}` }))}
-                disabled={current === undefined}
-                onChange={(value) => void change({ [key]: Number(value) })}
-              />
-            </Row>
-          )
-        })}
+        {PLAN_LIMITS.map((limit) => (
+          <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
+        ))}
+        <Row label="Allow flips">
+          <Switch
+            checked={flips === true}
+            disabled={flips === undefined}
+            onCheckedChange={(checked) => void change({ allowFlips: checked })}
+            aria-label="Allow flips"
+          />
+        </Row>
+      </Group>
+      <Group
+        label="In flight"
+        note="The drone lands when its battery reaches the landing level, which stays below the takeoff minimum. It never climbs past the maximum altitude."
+      >
+        {FLIGHT_SETTINGS.map((limit) => (
+          <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
+        ))}
       </Group>
       {problem && (
         <p role="status" className="px-1 text-xs text-warn">

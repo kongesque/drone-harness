@@ -32,6 +32,12 @@ export interface SafetyLimits {
   minBatteryPct: number
   /** Furthest the drone may fly from its takeoff point. */
   maxRadiusCm?: number
+  /** Plans with a flip are refused unless this is on. */
+  allowFlips?: boolean
+  /** The speed the drone moves at (the SDK `speed`), 10–100 cm/s. */
+  speedCmS?: number
+  /** In flight the drone lands at this battery or below. Always under `minBatteryPct`. */
+  landBatteryPct?: number
 }
 
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'

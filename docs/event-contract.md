@@ -63,7 +63,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
-| `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90). Declined outside those ranges, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
+| `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90), `allowFlips` (true or false), `speedCmS` (10–100), `landBatteryPct` (10–50, below `minBatteryPct`). Declined outside those ranges, when the drone refuses the speed, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
 | `drone.switch` | Fly the simulator or the real drone from now on (`mode`: `sim` or `real`). An accepted switch starts a new session, so a new `session.started`; asking for the real drone when it is already flown and has gone quiet reconnects it. Declined, with the reason, when the drone cannot be reached, a run is going or the drone is airborne, or an emergency stop was used on it (restart the server) |
 | `drone.reset` | Start the simulator over: a new session, full battery, on the ground. Declined, with the reason, while the real drone is flown, a run is going or the drone is airborne |
 | `preflight.confirm` | Human confirmation of "area clear" |
@@ -114,7 +114,7 @@ Inactive viewers also expire.
 
 - `safety.release` semantics (what resumes after a hold) are assumed.
 - `move` actions (forward and back) are in the vocabulary but their verification is always `unverified`.
-- `limits` carries altitude, battery, and (optionally) the flight radius. Add fields as the safety layer grows.
+- `limits` carries altitude and takeoff battery, and optionally the flight radius, whether flips are allowed (`allowFlips`), the move speed (`speedCmS`), and the landing battery (`landBatteryPct`). Logs saved before a field existed lack it. Add fields as the safety layer grows.
 - `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
 - The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.
 - Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

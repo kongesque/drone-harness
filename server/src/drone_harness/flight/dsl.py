@@ -205,12 +205,15 @@ def compile_plan(code: str) -> list[Step]:
 
 @dataclass
 class Envelope:
-    """Flight limits checked before a plan is flown."""
+    """Flight limits checked before a plan is flown, and the settings the drone flies with."""
     max_height_m: float = 2.5
     min_height_m: float = 0.3
     max_radius_m: float = 5.0
     max_hover_s: float = 60.0
-    min_battery_pct: int = 20  # takeoff is refused below this
+    min_battery_pct: int = 20     # takeoff is refused below this
+    allow_flips: bool = False     # plans with a flip are refused unless this is on
+    speed_cm_s: int = 50          # the SDK `speed` for moves
+    land_battery_pct: int = 10    # in flight, the drone lands at this battery or below
 
 
 @dataclass
@@ -278,6 +281,8 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             translate(a[0], a[1])
             s.z += a[2]
         elif n == "flip":
+            if not envelope.allow_flips:
+                fail(i, step, "is not allowed: flips are turned off in Settings, Safety")
             if a[0] not in ("f", "b", "l", "r"):
                 fail(i, step, "direction must be f, b, l, or r")
         if s.flying:

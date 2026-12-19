@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from drone_harness.drone import SimTello, TelloDriver
+from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.flight import Envelope, PlanError, PoseState, check_plan, compile_plan, execute
 
 
@@ -87,3 +87,96 @@ def test_cancel_before_next_step(drone):
     cancel.set()
     report = execute(drone, compile_plan("tk(1);ld;"), cancel=cancel)
     assert report.results[0].status == "cancelled"
+
+
+def test_flips_are_refused_unless_allowed():
+    with pytest.raises(PlanError, match="flips are turned off"):
+        check_plan(compile_plan("tk(1);flip(f);ld;"), PoseState(), Envelope())
+    check_plan(compile_plan("tk(1);flip(f);ld;"), PoseState(), Envelope(allow_flips=True))
+
+
+def _freeze_telemetry(drone, monkeypatch):
+    """The state packets stop: the driver keeps the last one, and it grows old."""
+    packet = drone.tello.get_current_state()
+    monkeypatch.setattr(drone.tello, "get_current_state", lambda: packet)
+    drone._state()
+    drone._last_state_change -= 5
+
+
+def test_old_telemetry_does_not_steer_the_climb_after_takeoff(drone, monkeypatch):
+    # The last packet says 0 m. Flying from it would climb 1 m, then "correct" another 1 m.
+    _freeze_telemetry(drone, monkeypatch)
+    report = execute(drone, compile_plan("tk(1);mf(1);"))
+    assert report.results[0].status == "failed" and "old readings" in report.results[0].reason
+    assert len(report.results) == 1
+    assert not any(command.startswith("up") for command in drone.tello.log)
+    assert drone.tello.truth()["z"] < 1.2  # where the TT's own takeoff left it
+
+
+def test_old_telemetry_stops_a_turn(drone, monkeypatch):
+    assert execute(drone, compile_plan("tk(1);")).success
+    _freeze_telemetry(drone, monkeypatch)
+    report = execute(drone, compile_plan("tcw(90);"))
+    assert report.results[0].status == "failed" and "old readings" in report.results[0].reason
+    assert not any(command.startswith("cw") for command in drone.tello.log)
+
+
+def test_climbs_past_the_altitude_limit_are_refused_in_flight(drone):
+    drone.max_height_m = 1.5
+    drone.takeoff()
+    start = drone.height()
+    with pytest.raises(DroneError, match="altitude limit"):
+        drone.move("up", 1.5 - start + 0.3)
+    with pytest.raises(DroneError, match="altitude limit"):
+        drone.go(0.5, 0, 1.5 - start + 0.3)
+    assert drone.height() == pytest.approx(start, abs=0.05)
+    drone.move("up", 0.3)  # inside the limit
+    assert drone.height() == pytest.approx(start + 0.3, abs=0.1)
+
+
+def test_a_lost_takeoff_reply_leaves_the_drone_landable(drone, monkeypatch):
+    sim = drone.tello
+    send = sim.send_control_command
+
+    def lose_the_takeoff_reply(command, timeout=7):
+        send(command, timeout)
+        if command == "takeoff":
+            raise Exception("Aborting command 'takeoff'. Did not receive a response after 20 seconds")
+        return True
+
+    monkeypatch.setattr(sim, "send_control_command", lose_the_takeoff_reply)
+    with pytest.raises(DroneError, match="treated as flying"):
+        drone.takeoff()
+    assert drone.flying and sim.truth()["flying"]
+    drone.land()  # /land works, so does the keepalive
+    assert not sim.truth()["flying"]
+
+
+def test_a_refused_takeoff_still_counts_as_landed(drone, monkeypatch):
+    def refuse(command, timeout=7):
+        raise Exception("Command 'takeoff' was unsuccessful. Latest response: 'error No valid imu'")
+
+    monkeypatch.setattr(drone.tello, "send_control_command", refuse)
+    with pytest.raises(DroneError, match="No valid imu") as error:
+        drone.takeoff()
+    assert "treated as flying" not in str(error.value)
+    assert not drone.flying
+
+
+def test_the_drone_lands_when_the_battery_reaches_the_landing_level(drone):
+    assert execute(drone, compile_plan("tk(1);")).success
+    drone.land_battery = 15
+    drone.tello._battery = 14
+    report = execute(drone, compile_plan("mf(1);tcw(90);"))
+    assert report.results[0].status == "failed" and "landing level (15%)" in report.results[0].reason
+    assert len(report.results) == 1
+    assert not drone.flying and not drone.tello.truth()["flying"]
+    assert not any(command.startswith("forward") for command in drone.tello.log)
+
+
+def test_a_landing_step_still_runs_at_low_battery(drone):
+    assert execute(drone, compile_plan("tk(1);")).success
+    drone.land_battery = 15
+    drone.tello._battery = 14
+    report = execute(drone, compile_plan("ld;"))
+    assert report.success and not drone.flying

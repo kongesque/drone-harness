@@ -294,6 +294,8 @@ class WebApp:
             session.set_limits(parse_limits(message))
         except (Busy, ValueError) as exc:
             return False, str(exc)
+        except DroneError as exc:
+            return False, f"The drone did not take the new speed: {exc}"
         if self.save_limits is not None:
             try:
                 self.save_limits(session.envelope)

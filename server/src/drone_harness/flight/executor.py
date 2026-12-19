@@ -10,6 +10,10 @@ Horizontal moves are acknowledged by the drone but their distance is not
 measured (there is no GPS), so they are reported as `unverified` rather than
 `verified`. One small correction is attempted when a height or yaw residual
 is out of tolerance.
+
+Steps read only fresh telemetry: if the state packets stop, the step fails and
+the drone hovers rather than fly from an old height. A flying step that starts
+with the battery at the landing level lands instead.
 """
 from __future__ import annotations
 
@@ -69,13 +73,12 @@ def _deg(value: float) -> int:
 
 
 def _height(drone: TelloDriver) -> float:
-    value = drone.height()
-    if value is None:
-        raise DroneError("No height telemetry from the drone")
-    return value
+    # Corrections fly the difference from this reading, so an old one could climb into the ceiling.
+    return drone.fresh_height()
 
 
 def _yaw(drone: TelloDriver) -> float:
+    drone.require_fresh_telemetry()
     value = drone.yaw()
     if value is None:
         raise DroneError("No yaw telemetry from the drone")
@@ -189,6 +192,16 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
     raise DroneError(f"No executor for {n}")
 
 
+def _land_on_low_battery(drone: TelloDriver, step: Step, battery: int) -> StepResult:
+    """The battery reached the landing level in the middle of a plan: land here instead of flying on."""
+    reason = f"Battery {battery}% reached the landing level ({drone.land_battery}%)"
+    try:
+        drone.land()
+    except DroneError as exc:
+        return StepResult(step, "failed", f"{reason}. Landing failed: {exc}")
+    return StepResult(step, "failed", f"{reason}, so the drone landed")
+
+
 def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | None = None,
             emit: Emit = lambda *a, **k: None) -> ExecutionReport:
     """Fly steps in order, stopping at the first failure or cancellation."""
@@ -201,7 +214,11 @@ def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | 
             break
         emit("task.started", index=index, command=step.rendered)
         try:
-            result = run_step(drone, step, cancel, emit)
+            battery = drone.battery() if drone.flying and step.name != "ld" else None
+            if battery is not None and battery <= drone.land_battery:
+                result = _land_on_low_battery(drone, step, battery)
+            else:
+                result = run_step(drone, step, cancel, emit)
         except DroneError as exc:
             result = StepResult(step, "cancelled" if cancel.is_set() else "failed", str(exc))
         results.append(result)

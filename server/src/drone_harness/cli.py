@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
-    parser.add_argument("--speed", type=int, default=50, help="Horizontal speed in cm/s, 10–100 (default %(default)s)")
+    parser.add_argument("--speed", type=int,
+                        help="Move speed in cm/s, 10–100 (default 50, or as set in Settings, Safety)")
     baseline = parser.add_argument_group("baseline evaluation (simulator only)")
     baseline.add_argument("--baseline", action="store_true",
                           help="Run the 75-scenario suite in the simulator, graded from ground truth")
@@ -51,11 +52,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--baseline runs in the simulator only")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
     height, radius = {"tt": (3.0, 5.0), "full": (6.5, 10.0)}[args.suite] if args.baseline else (2.5, 5.0)
-    given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius))
-             if value is not None}
+    given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius),
+                                      ("speed_cm_s", args.speed)) if value is not None}
     args.max_height = height if args.max_height is None else args.max_height
     args.max_radius = radius if args.max_radius is None else args.max_radius
-    if not 10 <= args.speed <= 100:
+    if args.speed is not None and not 10 <= args.speed <= 100:
         parser.error("--speed must be 10–100 cm/s")
 
     if args.regrade:
@@ -90,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
 
     kind = "tt" if args.drone else "sim"
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)
+    if args.speed is not None:
+        envelope.speed_cm_s = args.speed
     limits_file = ROOT / "runtime" / "limits.json"
     try:
         saved = {} if args.baseline else load_limits(limits_file)
@@ -100,13 +103,16 @@ def main(argv: list[str] | None = None) -> int:
         if name not in given:  # a limit named on the command line wins
             setattr(envelope, name, value)
     print(f"Flight limits: {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out, takeoff from "
-          f"{envelope.min_battery_pct}% battery{' (changed in Settings)' if saved else ''}.", flush=True)
+          f"{envelope.min_battery_pct}% battery, landing at {envelope.land_battery_pct}%, "
+          f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}"
+          f"{' (changed in Settings)' if saved else ''}.", flush=True)
     planner = Planner(create_client(), envelope=envelope) if api_key() else None
     if planner is None:
         print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
 
     def open_drone(drone_kind: str) -> TelloDriver:
-        opened = TelloDriver.open(drone_kind, host=args.host, speed_cm_s=args.speed)
+        # The envelope's speed, which Settings may have changed since the server started.
+        opened = TelloDriver.open(drone_kind, host=args.host, speed_cm_s=envelope.speed_cm_s)
         try:
             opened.connect()
         except (DroneError, OSError):
@@ -168,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.limit:
             scenarios = scenarios[: args.limit]
         runner = BaselineRunner(planner, scenarios, repetitions=args.repetitions, time_scale=args.time_scale,
-                                one_shot=args.one_shot, envelope=envelope, speed_cm_s=args.speed,
+                                one_shot=args.one_shot, envelope=envelope, speed_cm_s=envelope.speed_cm_s,
                                 runtime_dir=ROOT / "runtime", on_session=lambda s: setattr(app, "session", s),
                                 suite=args.suite)
         app.benchmark = runner

@@ -26,9 +26,11 @@ def test_a_change_applies_is_announced_and_is_kept(app):
     assert app.session.drone.min_takeoff_battery == 40
     events = app.bridge.events_after(0)
     changed = next(e for e in events if e["type"] == "limits.changed")
-    assert changed["limits"] == {"maxAltitudeCm": 150, "maxRadiusCm": 500, "minBatteryPct": 40}
+    assert changed["limits"] == {"maxAltitudeCm": 150, "maxRadiusCm": 500, "minBatteryPct": 40, "speedCmS": 50,
+                                 "landBatteryPct": 10, "allowFlips": False}
     assert events[0]["limits"]["maxAltitudeCm"] == 250  # what was true then stays in the log
-    assert load_limits(app.limits_file) == {"max_height_m": 1.5, "max_radius_m": 5.0, "min_battery_pct": 40}
+    assert load_limits(app.limits_file) == {"max_height_m": 1.5, "max_radius_m": 5.0, "min_battery_pct": 40,
+                                            "speed_cm_s": 50, "land_battery_pct": 10, "allow_flips": False}
 
 
 def test_the_new_limit_is_enforced_before_flight(app):
@@ -77,5 +79,66 @@ def test_a_damaged_file_is_reported(tmp_path):
 
 
 def test_units_round_trip():
-    envelope = Envelope(max_height_m=1.5, max_radius_m=7, min_battery_pct=30)
-    assert parse_limits(ui_limits(envelope)) == {"max_height_m": 1.5, "max_radius_m": 7.0, "min_battery_pct": 30}
+    envelope = Envelope(max_height_m=1.5, max_radius_m=7, min_battery_pct=30, allow_flips=True, speed_cm_s=30,
+                        land_battery_pct=15)
+    assert parse_limits(ui_limits(envelope)) == {"max_height_m": 1.5, "max_radius_m": 7.0, "min_battery_pct": 30,
+                                                 "speed_cm_s": 30, "land_battery_pct": 15, "allow_flips": True}
+
+
+def test_speed_landing_battery_and_flips_apply_to_the_drone(app):
+    assert app.set_limits({"speedCmS": 30, "landBatteryPct": 15, "allowFlips": True}) == (True, None)
+    drone = app.session.drone
+    assert (drone.speed_cm_s, drone.land_battery) == (30, 15)
+    assert drone.tello.log[-1] == "speed 30"  # sent to the drone, not only remembered
+    assert app.session.envelope.allow_flips
+    assert load_limits(app.limits_file)["speed_cm_s"] == 30
+
+
+def test_the_altitude_limit_reaches_the_drone(app):
+    app.set_limits({"maxAltitudeCm": 150})
+    assert app.session.drone.max_height_m == 1.5
+
+
+@pytest.mark.parametrize("message", [{"landBatteryPct": 20}, {"minBatteryPct": 10}])
+def test_the_landing_battery_stays_below_the_takeoff_minimum(app, message):
+    accepted, reason = app.set_limits(message)
+    assert not accepted and "below the takeoff minimum" in reason
+    assert app.session.envelope == Envelope()
+
+
+@pytest.mark.parametrize("message", [{"speedCmS": 5}, {"speedCmS": 101}, {"landBatteryPct": 60},
+                                     {"allowFlips": "yes"}, {"allowFlips": 1}])
+def test_new_settings_outside_their_ranges_are_refused(app, message):
+    accepted, reason = app.set_limits(message)
+    assert not accepted and reason
+    assert app.session.envelope == Envelope()
+
+
+def test_a_speed_the_drone_refuses_changes_nothing(app, monkeypatch):
+    def refuse(_):
+        raise DroneError("speed 30: timed out")
+    monkeypatch.setattr(app.session.drone, "set_speed", refuse)
+    accepted, reason = app.set_limits({"speedCmS": 30, "maxAltitudeCm": 150})
+    assert not accepted and "speed" in reason
+    assert app.session.envelope == Envelope()
+    assert not app.limits_file.exists()
+
+
+def test_contradicting_saved_limits_are_reported(tmp_path):
+    path = tmp_path / "limits.json"
+    path.write_text('{"minBatteryPct": 20, "landBatteryPct": 30}')
+    with pytest.raises(ValueError, match="below the takeoff minimum"):
+        load_limits(path)
+
+
+def test_limits_saved_before_the_new_settings_still_load(tmp_path):
+    path = tmp_path / "limits.json"
+    path.write_text('{"maxAltitudeCm": 150, "maxRadiusCm": 300, "minBatteryPct": 30}')
+    assert load_limits(path) == {"max_height_m": 1.5, "max_radius_m": 3.0, "min_battery_pct": 30}
+
+
+def test_the_planner_is_told_whether_flips_are_allowed():
+    from drone_harness.planner.llm import _prompt
+
+    assert "Flips are turned off" in _prompt("planner", Envelope())
+    assert "Flips need more than 50% battery" in _prompt("planner", Envelope(allow_flips=True))
