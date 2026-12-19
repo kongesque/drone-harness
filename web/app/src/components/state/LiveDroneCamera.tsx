@@ -1,30 +1,81 @@
 import { useEffect, useState } from 'react'
+import { Drone } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 const CAMERA_PATH = '/api/ui/camera/frame'
 const FRAME_INTERVAL_MS = 125
 const RETRY_MS = 1000
+/** The server has no drone camera because it flies the simulator: look again now and then, not every second. */
+const NO_DRONE_RETRY_MS = 5000
 const REQUEST_TIMEOUT_MS = 3000
+/** The last frame stays on screen, marked as lost, this long after the frames stop. Then it goes. */
+const STALE_MS = 2500
 
-export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: { endpoint?: string; showCaption?: boolean }) {
-  const [frame, setFrame] = useState<{ endpoint: string; src?: string; error?: string }>()
-  const { src, error } = frame?.endpoint === endpoint ? frame : {}
+interface Feed {
+  endpoint: string
+  src?: string
+  /** Frames have stopped, or the last request failed, but the last frame is still shown. */
+  stalled?: boolean
+  error?: string
+  /** The server is flying the simulator, so there is nothing to wait for. */
+  simulator?: boolean
+}
+
+/** Shows a frame only once it has decoded, so a new one replaces the old without a blank flash. */
+async function decoded(url: string): Promise<void> {
+  const image = new Image()
+  image.src = url
+  try {
+    await image.decode()
+  } catch {
+    // An undecodable frame is shown as is; the browser then drops it.
+  }
+}
+
+/**
+ * The live view from the real drone's camera, polled as JPEG frames. Give `unavailable` a reason
+ * (for example the drone is not connected) to stop asking the server and say it instead.
+ */
+export function LiveDroneCamera({
+  endpoint = CAMERA_PATH,
+  showCaption = true,
+  unavailable,
+}: {
+  endpoint?: string
+  showCaption?: boolean
+  unavailable?: string
+}) {
+  const [feed, setFeed] = useState<Feed>()
+  const { src, stalled, error, simulator } = feed?.endpoint === endpoint ? feed : ({} as Feed)
 
   useEffect(() => {
+    if (unavailable) return
     let disposed = false
     let nextRequest: ReturnType<typeof setTimeout> | undefined
     let request: AbortController | undefined
     let currentUrl: string | undefined
+    let lastFrameAt = 0
 
-    function show(url?: string, error?: string) {
-      if (currentUrl) URL.revokeObjectURL(currentUrl)
-      currentUrl = url
-      setFrame({ endpoint, src: url, error })
+    function show(next: Omit<Feed, 'endpoint'>) {
+      if (currentUrl && currentUrl !== next.src) URL.revokeObjectURL(currentUrl)
+      currentUrl = next.src
+      setFeed({ endpoint, ...next })
+    }
+
+    /** No new frame: keep the last one, marked as lost, until it is too old to trust. */
+    function miss(error?: string, simulator?: boolean) {
+      if (currentUrl && Date.now() - lastFrameAt < STALE_MS) {
+        setFeed({ endpoint, src: currentUrl, stalled: true })
+      } else {
+        show({ error, simulator })
+      }
     }
 
     async function update() {
       let delay = RETRY_MS
       if (!document.hidden) {
         let failure = 'Camera unavailable.'
+        let simulator = false
         request = new AbortController()
         const timeout = setTimeout(() => request?.abort(), REQUEST_TIMEOUT_MS)
         try {
@@ -38,19 +89,36 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
                 failure = body.error
               }
             }
+            if (response.status === 404) {
+              simulator = true
+              delay = NO_DRONE_RETRY_MS
+            }
             throw new Error(failure)
           }
           if (disposed) return
-          show(frame ? URL.createObjectURL(frame) : undefined)
-          if (frame) delay = FRAME_INTERVAL_MS
+          if (frame) {
+            const url = URL.createObjectURL(frame)
+            await decoded(url)
+            if (disposed) {
+              URL.revokeObjectURL(url)
+              return
+            }
+            lastFrameAt = Date.now()
+            show({ src: url })
+            delay = FRAME_INTERVAL_MS
+          } else {
+            miss()
+          }
         } catch {
           if (disposed) return
-          show(undefined, failure)
+          miss(failure, simulator)
         } finally {
           clearTimeout(timeout)
         }
       } else if (currentUrl) {
-        show()
+        // A hidden tab asks for nothing, and what it held is old when it comes back.
+        lastFrameAt = 0
+        show({})
       }
       if (!disposed) nextRequest = setTimeout(update, delay)
     }
@@ -62,13 +130,36 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
       clearTimeout(nextRequest)
       if (currentUrl) URL.revokeObjectURL(currentUrl)
     }
-  }, [endpoint])
+  }, [endpoint, unavailable])
 
   return (
     <section aria-label="Live drone camera">
-      <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-dialog bg-card">
-        {src ? (
-          <img src={src} alt="Live view from the RoboMaster TT" className="size-full object-contain" />
+      <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-dialog bg-card">
+        {!unavailable && src ? (
+          <>
+            <img
+              src={src}
+              alt="Live view from the RoboMaster TT"
+              className={cn('size-full object-contain transition-opacity duration-200', stalled && 'opacity-50')}
+            />
+            <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-0.5 text-xs text-foreground backdrop-blur-sm">
+              <span className={cn('size-1.5 rounded-full', stalled ? 'bg-warn' : 'bg-ok')} aria-hidden />
+              {stalled ? 'Signal lost' : 'Live'}
+            </span>
+          </>
+        ) : unavailable ? (
+          <div className="flex flex-col items-center gap-3 px-4 text-center">
+            <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
+              <Drone className="size-6" />
+            </span>
+            <p role="status" className="text-sm text-muted-foreground">
+              {unavailable}
+            </p>
+          </div>
+        ) : simulator ? (
+          <p role="status" className="px-4 text-center text-sm text-muted-foreground">
+            The flight server is flying the simulator, so there is no drone camera.
+          </p>
         ) : error ? (
           <p role="status" className="px-4 text-center text-sm text-muted-foreground">
             {error} Retrying…
@@ -82,7 +173,11 @@ export function LiveDroneCamera({ endpoint = CAMERA_PATH, showCaption = true }: 
           </div>
         )}
       </div>
-      {showCaption && <p className="mt-2 text-center text-xs text-muted-foreground">RoboMaster TT camera</p>}
+      {showCaption && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          Drone Camera
+        </p>
+      )}
     </section>
   )
 }

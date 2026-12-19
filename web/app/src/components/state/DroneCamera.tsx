@@ -7,14 +7,14 @@ import { useMissionStore } from '@/store/mission'
 const SimulationView = lazy(() => import('./SimulationView'))
 
 /** The quiet surface the box shows when there is nothing to draw: a disc and one line of status. */
-function Placeholder({ text, quiet = false }: { text: string; quiet?: boolean }) {
+function Placeholder({ text, quiet = false, still = false }: { text: string; quiet?: boolean; still?: boolean }) {
   return (
     <div className="grid size-full place-items-center">
       <div className="flex flex-col items-center gap-3">
         <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
           <Drone className="size-6" />
         </span>
-        <p role="status" className={quiet ? 'sr-only' : 'text-sm text-shimmer'}>
+        <p role="status" className={quiet ? 'sr-only' : still ? 'text-sm text-muted-foreground' : 'text-sm text-shimmer'}>
           {text}
         </p>
       </div>
@@ -27,8 +27,29 @@ const CAPTION = {
   real: 'RoboMaster TT',
 } as const
 
-/** The 3D view follows a simulated or recorded flight. */
+/**
+ * A real flight shown without the drone (an earlier mission): there is no picture, and a simulated
+ * scene would pass for the flight, so the box says so, in the camera's shape.
+ */
+function RecordedFlight() {
+  return (
+    <section aria-label="Drone camera">
+      <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
+        <Placeholder text="Disconnected" still />
+      </div>
+      <p className="mt-2 text-center text-xs text-muted-foreground">Drone Camera</p>
+    </section>
+  )
+}
+
+/** The panel's picture without a live camera: the 3D view for a simulated flight, a note for a real one. */
 export function DroneCamera() {
+  const mode = useMissionStore((state) => state.mission.session?.mode)
+  return mode === 'real' ? <RecordedFlight /> : <SimulationCamera />
+}
+
+/** The 3D view follows a simulated flight. */
+function SimulationCamera() {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])

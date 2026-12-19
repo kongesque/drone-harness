@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { visibleRunIds } from '@/lib/status'
 import { fetchChat } from '@/sources/chats'
+import { fetchDroneReading } from '@/sources/drone'
 import { sendCommand } from '@/commands/channel'
 import { create } from 'zustand'
 import type { ThinkingEffort } from '@/events/types'
@@ -123,10 +124,38 @@ export function useHasMission(): boolean {
   return live ? visible.length > 0 : replay
 }
 
+const SERVER_DRONE_POLL_MS = 3000
+
+/**
+ * The panel shows the real drone's camera: the server flies the real drone. While following the
+ * live stream that is the session's mode. Over a saved mission the stream is closed (after opening
+ * an old mission by its address, it was never open), and the mission on screen says nothing about
+ * what flies now, so the server is asked directly. The question sends nothing to the drone.
+ */
 export function useLiveDrone(): boolean {
   const active = useLiveStore((state) => state.active)
-  const real = useMissionStore((state) => state.mission.session?.mode === 'real')
-  return active && real
+  const available = useLiveStore((state) => state.available === true)
+  const sessionReal = useMissionStore((state) => state.mission.session?.mode === 'real')
+  const [serverReal, setServerReal] = useState(false)
+  const ask = !active && available
+  useEffect(() => {
+    if (!ask) return
+    let disposed = false
+    let next: ReturnType<typeof setTimeout> | undefined
+    async function poll() {
+      const reading = await fetchDroneReading()
+      if (disposed) return
+      // An unanswered question keeps the last answer: a slow moment is not a change of drone.
+      if (reading) setServerReal(reading.source === 'tt')
+      next = setTimeout(() => void poll(), SERVER_DRONE_POLL_MS)
+    }
+    void poll()
+    return () => {
+      disposed = true
+      clearTimeout(next)
+    }
+  }, [ask])
+  return active ? sessionReal : ask && serverReal
 }
 
 /** The saved mission on screen: the live one's chat, or the saved one being shown. */

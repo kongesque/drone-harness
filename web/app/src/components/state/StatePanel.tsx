@@ -1,6 +1,7 @@
 import { currentLimits } from '@/events'
 import { FLIGHT_STATE_LABEL } from '@/lib/status'
 import { useRun } from '@/store/hooks'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { DroneCamera } from './DroneCamera'
 import { FlightRecorder } from './FlightRecorder'
@@ -90,10 +91,13 @@ function Readings({ runId }: { runId: string }) {
  */
 export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
-
+  // With no link to the drone there is no picture to ask for; say so instead of retrying every second.
+  // A saved mission's log says nothing about the link now, so only the live stream counts.
+  const live = useLiveStore((state) => state.active)
+  const droneGone = useMissionStore((state) => live && state.mission.links.pi_drone?.state === 'down')
   return (
     <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
-      {liveCamera ? <LiveDroneCamera /> : <DroneCamera />}
+      {liveCamera ? <LiveDroneCamera unavailable={droneGone ? 'Disconnected' : undefined} /> : <DroneCamera />}
       {runId ? (
         <>
           <Readings runId={runId} />
