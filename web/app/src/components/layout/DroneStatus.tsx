@@ -60,8 +60,6 @@ export function DroneStatus() {
               buttonVariants({ variant: 'ghost', size: 'icon' }),
               // While its card is open the card itself shows where focus is, so the outline would only add weight.
               'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
-              // The simulator adds a word, so the button grows to hold it: one control, one hover, one card.
-              mode === 'sim' && 'size-auto h-9 min-w-9 gap-1.5 pr-2.5 pl-2',
             )}
           >
             <span className="relative grid">
@@ -76,7 +74,16 @@ export function DroneStatus() {
                 aria-hidden
               />
             </span>
-            {mode === 'sim' && <span className="text-xs text-text-secondary">sim</span>}
+            {/* A tag on the icon's corner, in the page's own colours reversed: neutral, since flying the
+                simulator is normal, and the button keeps its size. */}
+            {mode === 'sim' && (
+              <span
+                className="absolute -right-0.5 bottom-0 rounded-[4px] bg-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background"
+                aria-hidden
+              >
+                SIM
+              </span>
+            )}
           </button>
         </PopoverTrigger>
 
