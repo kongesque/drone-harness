@@ -353,17 +353,3 @@
     color: var(--muted-foreground);
   }
 }
-
-/* A planned route drawing itself: the whole line is one dash, pulled into view from its start. */
-@keyframes route-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@utility animate-route-draw {
-  stroke-dasharray: 1;
-  animation: route-draw 700ms ease-out both;
-}
