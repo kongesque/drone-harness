@@ -65,6 +65,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
 | `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90). Declined outside those ranges, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
 | `drone.switch` | Fly the simulator or the real drone from now on (`mode`: `sim` or `real`). An accepted switch starts a new session, so a new `session.started`; asking for the real drone when it is already flown and has gone quiet reconnects it. Declined, with the reason, when the drone cannot be reached, a run is going or the drone is airborne, or an emergency stop was used on it (restart the server) |
+| `drone.reset` | Start the simulator over: a new session, full battery, on the ground. Declined, with the reason, while the real drone is flown, a run is going or the drone is airborne |
 | `preflight.confirm` | Human confirmation of "area clear" |
 | `stream.resume` | Ask for events after a given `seq` |
 | `chat.new` | Start a new mission: later runs go into a new saved chat, and the planner forgets the old conversation |

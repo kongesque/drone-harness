@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from drone_harness.api.server import NOT_CONNECTED, NOT_IDLE, WebApp
+from drone_harness.api.server import NOT_CONNECTED, NOT_IDLE, NOT_IDLE_TO_RESET, WebApp
 from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.mission import FlightSession
 
@@ -63,6 +63,31 @@ def test_a_missing_drone_is_reported_and_nothing_changes(app):
     assert app.session is session and app.bridge is bridge
     assert app.connection_test_lock.acquire(blocking=False)
     app.connection_test_lock.release()
+
+
+def test_reset_starts_the_simulator_over_with_a_full_battery(app):
+    old, first = app.session, app.bridge
+    old.drone.tello._battery = 30.0
+    assert post(app, {"type": "drone.reset"}) == (202, {"accepted": True})
+    assert app.session is not old and app.bridge.id != first.id
+    assert app.session.drone.kind == "sim" and app.session.drone.battery() == 100
+    assert app.bridge.mode == "sim"
+
+
+def test_reset_is_refused_during_a_run_and_keeps_the_session(app):
+    app.session.submit("/dsl tk(1);hv(600);ld;")
+    session = app.session
+    assert app.reset_simulator() == (False, NOT_IDLE_TO_RESET)
+    assert app.session is session
+    app.session.land()
+
+
+def test_only_the_simulator_can_be_reset(app):
+    assert app.switch_drone("real") == (True, None)
+    session = app.session
+    assert post(app, {"type": "drone.reset"}) == (
+        409, {"accepted": False, "reason": "Only the simulator can be reset."})
+    assert app.session is session
 
 
 def test_an_unknown_mode_is_refused(app):

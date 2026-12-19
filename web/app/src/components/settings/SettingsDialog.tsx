@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { sendCommand } from '@/commands/channel'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
 import { ChevronDown, X } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
@@ -16,6 +17,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDroneReading } from '@/hooks/useDroneReading'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { useLimits } from '@/hooks/useLimits'
+import { useReason } from '@/hooks/useReason'
 import type { SafetyLimits } from '@/events/types'
 import { droneConnection, droneGroups } from '@/lib/droneReading'
 import { cn } from '@/lib/utils'
@@ -32,7 +34,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: 'safety', label: 'Safety' },
 ]
 
-function Group({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-2">
       <h3 className="px-1 text-xs text-muted-foreground">{label}</h3>
@@ -144,6 +146,25 @@ function General() {
   )
 }
 
+/** Starts the simulator over. The server says why not while something is flying. */
+function ResetRow({ onDeclined }: { onDeclined: (reason: string | null) => void }) {
+  const [resetting, setResetting] = useState(false)
+  const reset = async () => {
+    setResetting(true)
+    onDeclined(null)
+    const result = await sendCommand({ type: 'drone.reset' })
+    setResetting(false)
+    onDeclined(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
+  }
+  return (
+    <Row label="Reset simulator">
+      <Button variant="secondary" aria-label="Reset simulator" className="font-normal" disabled={resetting} onClick={() => void reset()}>
+        {resetting ? 'Resetting…' : 'Reset'}
+      </Button>
+    </Row>
+  )
+}
+
 /**
  * Which one is flown, whether it is there, and what it is reporting now. It asks only while this
  * page is open.
@@ -154,9 +175,10 @@ function DronePage() {
   const connecting = useDroneSwitchStore((state) => state.connecting)
   const problem = useDroneSwitchStore((state) => state.problem)
   const connection = droneConnection(wanted, reading, connecting, problem)
+  const [declined, setDeclined] = useReason()
   return (
     <>
-      <Group label="Connection" note={connection.note}>
+      <Group label="Connection" note={declined ? <span className="text-warn">{declined}</span> : connection.note}>
         <Row label="Fly">
           <FlightModeSwitch />
         </Row>
@@ -165,6 +187,7 @@ function DronePage() {
             {connection.status}
           </span>
         </Row>
+        {connection.live && reading?.source === 'sim' && <ResetRow onDeclined={setDeclined} />}
       </Group>
       {connection.live &&
         reading &&

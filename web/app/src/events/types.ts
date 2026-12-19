@@ -520,6 +520,8 @@ export type ClientMessage =
   | { type: 'safety.release' }
   /** Fly the simulator or the real drone from now on. An accepted switch starts a new session. */
   | { type: 'drone.switch'; mode: Mode }
+  /** Start the simulator over: a new session with a full battery. Declined on the real drone. */
+  | { type: 'drone.reset' }
   /** Change one or more flight limits. The backend holds them to its ranges. */
   | ({ type: 'limits.set' } & Partial<SafetyLimits>)
   | { type: 'preflight.confirm'; check: 'area_clear' }

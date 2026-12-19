@@ -35,6 +35,7 @@ from drone_harness.mission import Busy, FlightSession
 STREAM_HEARTBEAT_S = 15.0
 NOT_CONNECTED = "Drone not connected. Turn it on and join its Wi-Fi."
 NOT_IDLE = "Finish the mission and land before switching."
+NOT_IDLE_TO_RESET = "Finish the mission and land before resetting."
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -230,10 +231,12 @@ class Handler(BaseHTTPRequestHandler):
                 benchmark.cancel()
                 return self._json(202, {"accepted": True})
             if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch",
-                        "limits.set"):
+                        "drone.reset", "limits.set"):
                 return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
         if kind == "drone.switch":
             accepted, reason = self.app.switch_drone(message.get("mode"))
+        elif kind == "drone.reset":
+            accepted, reason = self.app.reset_simulator()
         elif kind == "limits.set":
             accepted, reason = self.app.set_limits(message)
         else:
@@ -312,17 +315,31 @@ class WebApp:
         finally:
             self._switching.release()
 
-    def _switch(self, kind: str) -> tuple[bool, str | None]:
+    def reset_simulator(self) -> tuple[bool, str | None]:
+        """Start the simulator over: a new session, full battery, on the ground, as a restart would.
+        Only while it is the simulator that flies, and nothing is going on."""
+        if self.session.drone.kind != "sim":
+            return False, "Only the simulator can be reset."
+        if not self._switching.acquire(blocking=False):
+            return False, "Still connecting."
+        try:
+            return self._switch("sim", fresh=True)
+        except DroneError:
+            return False, NOT_CONNECTED
+        finally:
+            self._switching.release()
+
+    def _switch(self, kind: str, fresh: bool = False) -> tuple[bool, str | None]:
         session = self.session
         drone = session.drone
-        if drone.kind == kind:
+        if drone.kind == kind and not fresh:
             if kind == "tt" and not drone.reading()["fresh"]:
                 drone.reconnect()
             return True, None
         if self.new_session is None:
             return False, "This server cannot switch. Restart it to change."
         if session.busy or drone.flying:
-            return False, NOT_IDLE
+            return False, NOT_IDLE_TO_RESET if fresh else NOT_IDLE
         if drone.kind == "tt" and drone.emergency_requested:
             self._emergency_used = True
         if kind == "tt" and self._emergency_used:
@@ -338,7 +355,7 @@ class WebApp:
             self.connection_test_lock.release()
         if session.busy or self.stopped.is_set():  # something started while we were connecting
             new.close()
-            return False, NOT_IDLE
+            return False, NOT_IDLE_TO_RESET if fresh else NOT_IDLE
         self.session = new
         session.close()
         return True, None
