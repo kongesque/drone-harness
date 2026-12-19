@@ -124,6 +124,19 @@ def test_a_quiet_drone_is_asked_to_talk_again(app, monkeypatch):
     assert app.session is session
 
 
+def test_a_drone_off_the_network_is_not_connected(app, monkeypatch):
+    assert app.switch_drone("real") == (True, None)
+    drone = app.session.drone
+    monkeypatch.setattr(drone, "reading", lambda: {"fresh": False})
+
+    def unreachable(command, timeout=7):
+        raise OSError(101, "Network is unreachable")
+
+    monkeypatch.setattr(drone.tello, "send_command_with_return", unreachable)
+    assert app.switch_drone("real") == (False, NOT_CONNECTED)
+    assert post(app, {"type": "drone.switch", "mode": "real"})[0] < 500
+
+
 def test_reconnect_re_enters_sdk_mode(sim_drone):
     sim_drone.tello.log.clear()
     sim_drone.reconnect()

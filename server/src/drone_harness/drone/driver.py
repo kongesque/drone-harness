@@ -122,7 +122,10 @@ class TelloDriver:
     def reconnect(self):
         """Put a drone that went quiet (power-cycled, Wi-Fi dropped) back into SDK mode, so its
         state packets return. Moves nothing."""
-        reply = self._send("command", timeout=3, wait=False).strip()
+        try:
+            reply = self._send("command", timeout=3, wait=False).strip()
+        except OSError as exc:  # e.g. the aircraft's Wi-Fi dropped: Network is unreachable
+            raise DroneError(f"Could not reach the drone: {exc}") from exc
         if reply.lower() != "ok":
             raise DroneError(f"Could not reach the drone: {reply}")
         deadline = time.monotonic() + 3
