@@ -246,7 +246,7 @@ function Safety() {
   const flips = limits?.allowFlips
   const approve = limits?.approvePlans
   return (
-    <div className="space-y-2">
+    <>
       <Group
         label="Approval"
         note={
@@ -266,7 +266,7 @@ function Safety() {
       </Group>
       <Group
         label="Flight limits"
-        note="Plans past these limits are refused before they fly, on the drone and in the simulator."
+        note="Plans beyond these limits are refused before flying."
       >
         {PLAN_LIMITS.map((limit) => (
           <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
@@ -282,7 +282,7 @@ function Safety() {
       </Group>
       <Group
         label="In flight"
-        note="The drone lands when its battery reaches the landing level, which stays below the takeoff minimum. It never climbs past the maximum altitude."
+        note="The drone lands when the battery reaches the landing level."
       >
         {FLIGHT_SETTINGS.map((limit) => (
           <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
@@ -293,7 +293,7 @@ function Safety() {
           {problem}
         </p>
       )}
-    </div>
+    </>
   )
 }
 
