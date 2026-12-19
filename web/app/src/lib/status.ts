@@ -40,13 +40,13 @@ export function activeRun(mission: MissionState): RunState | undefined {
   return run && run.phase !== 'finished' ? run : undefined
 }
 
-/** One-glance drone health: link first, then the safety state, then what the drone is doing. */
+/** One-glance drone health: link first, then the safety state. What the drone is doing is in the live panel. */
 export function droneStatus(mission: MissionState): DroneStatus {
   if (!mission.session) return { tone: 'unknown', label: 'No session' }
 
   const link = mission.links.pi_drone
   if (!link) return { tone: 'unknown', label: 'Waiting for the drone link' }
-  if (link.state === 'down') return { tone: 'danger', label: 'Drone not connected' }
+  if (link.state === 'down') return { tone: 'danger', label: 'Disconnected' }
 
   switch (mission.safety.state) {
     case 'killed':
@@ -61,8 +61,7 @@ export function droneStatus(mission: MissionState): DroneStatus {
 
   if (link.state === 'degraded') return { tone: 'warn', label: 'Link degraded' }
 
-  const flight = latestFlightState(mission)
-  return { tone: 'ok', label: flight ? FLIGHT_STATE_LABEL[flight] : 'Connected' }
+  return { tone: 'ok', label: 'Connected' }
 }
 
 /** The mission title: a friendly scenario name, else the instruction shortened, else a placeholder. */

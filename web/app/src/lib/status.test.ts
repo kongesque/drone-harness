@@ -37,12 +37,8 @@ describe('droneStatus', () => {
     expect(droneStatus(reduceAll(events.slice(0, 4)))).toEqual({ tone: 'ok', label: 'Connected' })
   })
 
-  it('reports what the drone is doing once telemetry flows', () => {
-    const hovering = upTo((e) => e.type === 'diagnosis.created')
-    expect(droneStatus(hovering)).toEqual({ tone: 'ok', label: 'Hovering' })
-    const moving = upTo((e) => e.type === 'task.started' && e.taskId === 't3b')
-    // Right at task start the drone has not moved yet; check a later telemetry sample instead.
-    expect(droneStatus(moving).tone).toBe('ok')
+  it('stays "Connected" while the drone flies: what it is doing is in the live panel', () => {
+    expect(droneStatus(upTo((e) => e.type === 'diagnosis.created'))).toEqual({ tone: 'ok', label: 'Connected' })
   })
 
   it('warns when the link degrades and shows danger when it is lost', () => {
@@ -55,7 +51,7 @@ describe('droneStatus', () => {
       state,
     })
     expect(droneStatus(reduce(base, linkEvent('degraded')))).toEqual({ tone: 'warn', label: 'Link degraded' })
-    expect(droneStatus(reduce(base, linkEvent('down')))).toEqual({ tone: 'danger', label: 'Drone not connected' })
+    expect(droneStatus(reduce(base, linkEvent('down')))).toEqual({ tone: 'danger', label: 'Disconnected' })
   })
 
   it('lets a safety stop override a healthy link', () => {
