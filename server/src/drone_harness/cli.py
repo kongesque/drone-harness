@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import shutil
 import signal
 import sys
 import threading
@@ -127,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
         return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
                              review=not args.no_review, runtime_dir=ROOT / "runtime")
 
+    def drone_nearby() -> bool:
+        # Only the drone's own Wi-Fi can be told apart; on a custom host or without `ip`, say no.
+        return args.host == DRONE_IP and shutil.which("ip") is not None and on_drone_wifi()
+
     def switch_to(drone_kind: str) -> FlightSession:
         """A session for the web UI's Drone | Simulator switch."""
         if drone_kind == "tt" and args.host == DRONE_IP and not on_drone_wifi():
@@ -155,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         store = None if args.baseline else ChatStore(ROOT / "runtime" / "chats.sqlite3")
         app = WebApp(session, port=args.port, store=store, name_missions=True,
                      new_session=None if args.baseline else switch_to,
+                     nearby=None if args.baseline else drone_nearby,
                      save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits))
     except OSError as exc:
         session.close()

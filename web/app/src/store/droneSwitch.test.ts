@@ -8,7 +8,7 @@ let restore = () => {}
 afterEach(() => {
   restore()
   useLayoutStore.getState().setFlightMode('sim')
-  useDroneSwitchStore.setState({ connecting: false, problem: null })
+  useDroneSwitchStore.setState({ connecting: false, problem: null, armed: true })
 })
 
 /** Answers each switch from `reply`, recording what was asked for. */
@@ -47,5 +47,22 @@ describe('the Drone | Simulator switch', () => {
     await first
     expect(asked).toEqual(['real', 'sim'])
     expect(useDroneSwitchStore.getState()).toMatchObject({ connecting: false, problem: null })
+  })
+
+  it('moves for the user only as far as the server did, and says nothing when it did not', async () => {
+    channel(async (mode) => (mode === 'real' ? { accepted: false, reason: 'Drone not connected.' } : { accepted: true }))
+    expect(await useDroneSwitchStore.getState().move('real')).toBe(false)
+    expect(useLayoutStore.getState().flightMode).toBe('sim')
+    expect(useDroneSwitchStore.getState()).toMatchObject({ connecting: false, problem: null })
+    useLayoutStore.getState().setFlightMode('real')
+    expect(await useDroneSwitchStore.getState().move('sim')).toBe(true)
+    expect(useLayoutStore.getState().flightMode).toBe('sim')
+  })
+
+  it('moves to the drone when it shows up, unless Simulator was chosen by hand', async () => {
+    channel(async () => ({ accepted: true }))
+    expect(useDroneSwitchStore.getState().armed).toBe(true)
+    await useDroneSwitchStore.getState().choose('sim')
+    expect(useDroneSwitchStore.getState().armed).toBe(false)
   })
 })

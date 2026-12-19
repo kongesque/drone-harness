@@ -141,3 +141,17 @@ def test_reconnect_re_enters_sdk_mode(sim_drone):
     sim_drone.tello.log.clear()
     sim_drone.reconnect()
     assert sim_drone.tello.log == ["command", "speed 50"]
+
+
+def get(app, path):
+    headers = {"Host": app.url.removeprefix("http://")}
+    with urlopen(Request(app.url + path, headers=headers)) as response:
+        return json.loads(response.read())
+
+
+def test_the_drone_is_nearby_only_when_its_wifi_is_joined(app):
+    assert get(app, "/api/ui/drone/nearby") == {"nearby": False}  # this server cannot tell
+    app.nearby = lambda: True
+    assert get(app, "/api/ui/drone/nearby") == {"nearby": True}
+    app.nearby = lambda: False
+    assert get(app, "/api/ui/drone/nearby") == {"nearby": False}

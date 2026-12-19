@@ -17,7 +17,17 @@ export interface DroneSwitchStore {
   connecting: boolean
   /** Why the server did not switch, the last time it was asked. */
   problem: string | null
+  /**
+   * The switch may move to the drone by itself when its Wi-Fi shows up (hooks/useAutoFlightMode).
+   * Choosing Simulator turns it off until the drone has gone away and come back.
+   */
+  armed: boolean
   choose: (mode: Mode) => Promise<void>
+  /**
+   * Moves the switch for the user, when the drone appears or goes: one quiet request, no retry and
+   * no problem to show. The switch follows only if the server did. Returns whether it did.
+   */
+  move: (mode: Mode) => Promise<boolean>
   /** Asks the server to fly the chosen side: after choosing, and to try again. */
   apply: () => Promise<void>
 }
@@ -25,10 +35,23 @@ export interface DroneSwitchStore {
 export const useDroneSwitchStore = create<DroneSwitchStore>()((set, get) => ({
   connecting: false,
   problem: null,
+  armed: true,
   choose: (mode) => {
     useLayoutStore.getState().setFlightMode(mode)
-    set({ problem: null })
+    set(mode === 'sim' ? { problem: null, armed: false } : { problem: null })
     return get().apply()
+  },
+  move: async (mode) => {
+    if (get().connecting) return false
+    set({ connecting: true })
+    try {
+      const result = await sendCommand({ type: 'drone.switch', mode })
+      const moved = result?.accepted === true
+      if (moved) useLayoutStore.getState().setFlightMode(mode)
+      return moved
+    } finally {
+      set({ connecting: false })
+    }
   },
   apply: async () => {
     // The request in flight looks at the choice again when it returns.

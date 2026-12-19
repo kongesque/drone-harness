@@ -56,7 +56,12 @@ get a larger token budget but take several seconds longer.
 
 The UI's **Drone | Simulator** switch changes what the running server flies
 (`drone.switch`). It refuses while a run is going or the drone is airborne, and
-switching connects without moving the aircraft.
+switching connects without moving the aircraft. The switch also follows the
+drone by itself: it sits on Simulator with no drone, moves to Drone when the
+computer joins the drone's Wi-Fi (`GET /api/ui/drone/nearby`), and falls back to
+Simulator when the drone has been quiet for 8 s. It never does so while a mission
+is on screen, and choosing Simulator by hand holds until the drone has gone away
+and come back. A moved switch only connects: plans still wait for **Approve and fly**.
 
 By default, a real-drone plan waits for **Approve and fly**. Type `/land` to
 interrupt the current move and land. Type `/kill` and hold Enter
@@ -219,6 +224,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/events?after=N` | The same events as JSON, with the session id and the last seq |
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
 | `GET /api/ui/drone` | The connected drone's latest state packet (battery, height, attitude, speed and so on), for the Drone settings page |
+| `GET /api/ui/drone/nearby` | `{"nearby": bool}`: whether this computer is on the drone's Wi-Fi. Sends nothing; always false on a custom `--host` |
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |

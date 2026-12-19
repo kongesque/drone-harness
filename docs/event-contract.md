@@ -79,6 +79,10 @@ latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`
 packet in the last 2 seconds, `fresh` is false and `state` is empty. It is not
 an event and is not logged.
 
+`GET /api/ui/drone/nearby` returns `{ "nearby": boolean }`: whether the computer is on
+the drone's Wi-Fi. It sends nothing to the drone and is not an event. The UI polls it to
+move the Drone | Simulator switch by itself (`hooks/useAutoFlightMode.ts`).
+
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
 simulator, or 503 when temporarily unavailable. Camera frames are transient
