@@ -53,7 +53,7 @@ export function StartNotice() {
         </p>
       )}
       {stopped && <SafetyStatus />}
-      {safety === 'holding' && <p>{failedLanding ? 'Type /land to try again.' : 'Type /start to fly again.'}</p>}
+      {safety === 'holding' && <p>{failedLanding ? 'Type /land to try again.' : 'Type /resume to fly again.'}</p>}
       {running && !lost && !stopped && (
         <div className="flex items-center gap-1">
           <p>A mission is still running.</p>

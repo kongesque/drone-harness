@@ -18,7 +18,7 @@ export interface SlashCommand {
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: 'hover', description: 'Stop the run and hover', action: 'hold' },
-  { name: 'start', description: 'Fly again after a hover', action: 'release' },
+  { name: 'resume', description: 'Fly again after a hover', action: 'release' },
   { name: 'land', description: 'Land now', action: 'land' },
   { name: 'kill', description: 'Cut the motors', action: 'kill', confirm: true },
 ]

@@ -18,7 +18,7 @@ describe('composerPlaceholder', () => {
   })
 
   it('says how to fly again after a hover or an emergency stop, whatever the run was doing', () => {
-    expect(composerPlaceholder('finished', 'holding')).toMatch(/^Type \/start to fly again/)
+    expect(composerPlaceholder('finished', 'holding')).toMatch(/^Type \/resume to fly again/)
     expect(composerPlaceholder('finished', 'killed')).toMatch(/^Restart the flight server/)
   })
 

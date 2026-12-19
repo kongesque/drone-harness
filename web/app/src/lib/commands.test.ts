@@ -52,7 +52,7 @@ describe('parseCommandLine', () => {
 
 describe('matchCommands', () => {
   it('lists every command for an empty query', () => {
-    expect(matchCommands('', flying).map((m) => m.command.name)).toEqual(['hover', 'start', 'land', 'kill'])
+    expect(matchCommands('', flying).map((m) => m.command.name)).toEqual(['hover', 'resume', 'land', 'kill'])
   })
 
   it('matches names that contain the query, prefix matches first', () => {
@@ -68,9 +68,9 @@ describe('matchCommands', () => {
 
   it('marks what cannot run in the current state', () => {
     const byName = Object.fromEntries(matchCommands('', flying).map((m) => [m.command.name, m.available]))
-    expect(byName).toEqual({ hover: true, start: false, land: true, kill: true })
+    expect(byName).toEqual({ hover: true, resume: false, land: true, kill: true })
     const whileHolding = Object.fromEntries(matchCommands('', holding).map((m) => [m.command.name, m.available]))
-    expect(whileHolding).toEqual({ hover: false, start: true, land: true, kill: true })
+    expect(whileHolding).toEqual({ hover: false, resume: true, land: true, kill: true })
   })
 
   it('has nothing available without a session', () => {
@@ -85,7 +85,7 @@ describe('selection helpers', () => {
   })
 
   it('steps over unavailable matches and wraps around', () => {
-    const matches = matchCommands('', flying) // hover, start (off), land, kill
+    const matches = matchCommands('', flying) // hover, resume (off), land, kill
     expect(stepAvailable(matches, 0, 1)).toBe(2)
     expect(stepAvailable(matches, 2, 1)).toBe(3)
     expect(stepAvailable(matches, 3, 1)).toBe(0)
