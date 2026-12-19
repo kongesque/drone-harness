@@ -93,6 +93,12 @@ export function DroneStatus() {
           <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
         </PopoverContent>
       </Popover>
+      {/* Grey, not amber: flying the simulator is normal. It only says which one this mission flies. */}
+      {mode === 'sim' && !linkDown && (
+        <span className="rounded-md border-[0.5px] border-border-strong px-1.5 text-[11px] leading-[18px] text-text-secondary">
+          sim
+        </span>
+      )}
       {/* The one state worth words: without the drone nothing flies. */}
       {linkDown && <span className="text-xs whitespace-nowrap text-muted-foreground">Not connected</span>}
     </>
