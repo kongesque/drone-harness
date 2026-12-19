@@ -51,7 +51,7 @@ describe('droneStatus', () => {
       state,
     })
     expect(droneStatus(reduce(base, linkEvent('degraded')))).toEqual({ tone: 'warn', label: 'Link degraded' })
-    expect(droneStatus(reduce(base, linkEvent('down')))).toEqual({ tone: 'danger', label: 'Disconnected' })
+    expect(droneStatus(reduce(base, linkEvent('down')))).toEqual({ tone: 'danger', label: 'Not connected' })
   })
 
   it('lets a safety stop override a healthy link', () => {
