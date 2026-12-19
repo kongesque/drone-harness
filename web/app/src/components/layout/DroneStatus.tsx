@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useDroneStatus } from '@/hooks/useDroneStatus'
 import type { DroneTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
+import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 
 const DOT: Record<DroneTone, string> = {
@@ -36,6 +37,7 @@ export function DroneStatus() {
     clearTimeout(closeTimer.current)
     closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS)
   }
+  const openSettings = useLayoutStore((state) => state.openSettings)
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
   const name = mode ? NAME[mode] : 'No drone'
@@ -90,7 +92,7 @@ export function DroneStatus() {
 
         <PopoverContent
           align="start"
-          className="w-72 gap-0"
+          className="w-72 gap-0 overflow-hidden"
           onPointerEnter={show}
           onPointerLeave={hide}
           onOpenAutoFocus={(event) => event.preventDefault()}
@@ -104,6 +106,17 @@ export function DroneStatus() {
             {label}
           </p>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
+          {/* Set apart by a rule, like the connector card this follows: the way on to the Drone page. */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              openSettings('drone')
+            }}
+            className="-mx-4 mt-4 -mb-4 flex h-11 w-[calc(100%+2rem)] items-center border-t-[0.5px] border-border px-4 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+          >
+            Manage drone
+          </button>
         </PopoverContent>
       </Popover>
       {/* The one state worth words: without the drone nothing flies. */}

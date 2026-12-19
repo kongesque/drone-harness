@@ -41,6 +41,9 @@ function saveRemembered(remembered: Remembered): void {
   }
 }
 
+/** The pages of the settings dialog. */
+export type SettingsPage = 'general' | 'drone' | 'safety'
+
 export interface LayoutStore {
   /** Left rail: shown (true) or hidden completely (false). */
   leftOpen: boolean
@@ -58,6 +61,8 @@ export interface LayoutStore {
   /** The thinking level chosen for the next request; null follows the server. Not remembered. */
   thinking: ThinkingEffort | null
   settingsOpen: boolean
+  /** The page the settings dialog shows. Not remembered. */
+  settingsPage: SettingsPage
   searchOpen: boolean
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
   railDrawerOpen: boolean
@@ -66,6 +71,9 @@ export interface LayoutStore {
   setModel: (model: string) => void
   setThinking: (thinking: ThinkingEffort) => void
   setSettingsOpen: (open: boolean) => void
+  setSettingsPage: (page: SettingsPage) => void
+  /** Open the settings dialog on one page. */
+  openSettings: (page: SettingsPage) => void
   setSearchOpen: (open: boolean) => void
   setRailDrawerOpen: (open: boolean) => void
   toggleLeft: () => void
@@ -96,6 +104,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   model: null,
   thinking: null,
   settingsOpen: false,
+  settingsPage: 'general',
   searchOpen: false,
   railDrawerOpen: false,
   setAutoOpenLivePanel: (autoOpenLivePanel) => {
@@ -106,6 +115,8 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   setModel: (model) => set({ model }),
   setThinking: (thinking) => set({ thinking }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setSettingsPage: (settingsPage) => set({ settingsPage }),
+  openSettings: (settingsPage) => set({ settingsPage, settingsOpen: true }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),
   setRailDrawerOpen: (railDrawerOpen) => set({ railDrawerOpen }),
   toggleLeft: () => {

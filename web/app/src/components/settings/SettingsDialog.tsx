@@ -23,12 +23,10 @@ import { droneConnection, droneGroups } from '@/lib/droneReading'
 import { cn } from '@/lib/utils'
 import { useChatsStore } from '@/store/chats'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
-import { useLayoutStore } from '@/store/layout'
+import { useLayoutStore, type SettingsPage } from '@/store/layout'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
-type Page = 'general' | 'drone' | 'safety'
-
-const PAGES: { id: Page; label: string }[] = [
+const PAGES: { id: SettingsPage; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'drone', label: 'Drone' },
   { id: 'safety', label: 'Safety' },
@@ -255,7 +253,8 @@ function Safety() {
 export function SettingsDialog() {
   const open = useLayoutStore((state) => state.settingsOpen)
   const setOpen = useLayoutStore((state) => state.setSettingsOpen)
-  const [page, setPage] = useState<Page>('general')
+  const page = useLayoutStore((state) => state.settingsPage)
+  const setPage = useLayoutStore((state) => state.setSettingsPage)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
