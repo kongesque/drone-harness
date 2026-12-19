@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useChatsStore } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
+import { useLiveStore } from '@/store/live'
+import { useMissionStore } from '@/store/mission'
 import { DroneStatus } from './DroneStatus'
 import { IconButton } from './IconButton'
 import { MissionTitle } from './MissionTitle'
@@ -24,6 +26,11 @@ export function TopNav() {
   const nameKnown = useChatsStore(
     (state) => state.opening === null || state.chats.some((chat) => chat.id === state.opening) || state.loaded,
   )
+  // The drone icon needs the mode too, or it shows a grey dot and no SIM tag, then changes a moment
+  // later. With no flight server there is nothing to wait for.
+  const hasSession = useMissionStore((state) => state.mission.session !== null)
+  const noServer = useLiveStore((state) => state.available === false)
+  const ready = nameKnown && (hasSession || noServer)
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
@@ -33,7 +40,7 @@ export function TopNav() {
         className={cn(
           'group/nav flex min-w-0 items-center gap-1',
           rail.open && !rail.overlay ? 'pl-0' : 'pl-10',
-          !nameKnown && 'invisible',
+          !ready && 'invisible',
         )}
       >
         <MissionTitle />
