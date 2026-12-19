@@ -53,25 +53,30 @@ export function DroneStatus() {
         <PopoverTrigger asChild>
           <button
             type="button"
-            aria-label={`Drone status: ${label}`}
+            aria-label={`${mode === 'sim' ? 'Simulator. ' : ''}Drone status: ${label}`}
             onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
             onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
             className={cn(
               buttonVariants({ variant: 'ghost', size: 'icon' }),
               // While its card is open the card itself shows where focus is, so the outline would only add weight.
               'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
+              // The simulator adds a word, so the button grows to hold it: one control, one hover, one card.
+              mode === 'sim' && 'size-auto h-9 min-w-9 gap-1.5 pr-2.5 pl-2',
             )}
           >
-            <Drone className="size-5" aria-hidden />
-            <span
-              className={cn(
-                // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
-                // shows through, and no dark halo appears once the button has its hover or open fill.
-                'absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-background transition-[background-color,box-shadow] duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid',
-                DOT[tone],
-              )}
-              aria-hidden
-            />
+            <span className="relative grid">
+              <Drone className="size-5" aria-hidden />
+              <span
+                className={cn(
+                  // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
+                  // shows through, and no dark halo appears once the button has its hover or open fill.
+                  'absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-2 ring-background transition-[background-color,box-shadow] duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid',
+                  DOT[tone],
+                )}
+                aria-hidden
+              />
+            </span>
+            {mode === 'sim' && <span className="text-xs text-text-secondary">sim</span>}
           </button>
         </PopoverTrigger>
 
@@ -93,12 +98,6 @@ export function DroneStatus() {
           <p className="mt-3 text-xs leading-5 text-muted-foreground">{detail}</p>
         </PopoverContent>
       </Popover>
-      {/* Grey, not amber: flying the simulator is normal. It only says which one this mission flies. */}
-      {mode === 'sim' && !linkDown && (
-        <span className="rounded-md border-[0.5px] border-border-strong px-1.5 text-[11px] leading-[18px] text-text-secondary">
-          sim
-        </span>
-      )}
       {/* The one state worth words: without the drone nothing flies. */}
       {linkDown && <span className="text-xs whitespace-nowrap text-muted-foreground">Not connected</span>}
     </>
