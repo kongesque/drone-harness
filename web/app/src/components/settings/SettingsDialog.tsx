@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { sendCommand } from '@/commands/channel'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
-import { ChevronDown, X } from 'lucide-react'
+import { ChevronDown, Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
@@ -26,10 +26,10 @@ import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore, type SettingsPage } from '@/store/layout'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
-const PAGES: { id: SettingsPage; label: string }[] = [
-  { id: 'general', label: 'General' },
-  { id: 'drone', label: 'Drone' },
-  { id: 'safety', label: 'Safety' },
+const PAGES: { id: SettingsPage; label: string; icon: LucideIcon }[] = [
+  { id: 'general', label: 'General', icon: Settings },
+  { id: 'drone', label: 'Drone', icon: Drone },
+  { id: 'safety', label: 'Safety', icon: ShieldCheck },
 ]
 
 function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
@@ -306,17 +306,25 @@ export function SettingsDialog() {
       >
         {/* On wide screens its first item sits on the title's line. */}
         <nav aria-label="Settings pages" className="flex shrink-0 gap-0.5 overflow-x-auto border-b-[0.5px] border-border p-3 sm:w-52 sm:flex-col sm:overflow-visible sm:border-r-[0.5px] sm:border-b-0 sm:pt-7">
-          {PAGES.map(({ id, label }) => (
+          {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               aria-current={page === id ? 'page' : undefined}
               onClick={() => setPage(id)}
               className={cn(
-                'flex h-9 w-full items-center rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                page === id && 'bg-accent',
+                'group flex h-9 w-full shrink-0 items-center gap-3 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                page === id ? 'bg-accent font-medium' : 'text-text-secondary hover:text-foreground',
               )}
             >
+              <Icon
+                className={cn(
+                  'size-[18px] shrink-0 transition-colors duration-[120ms] ease-out group-hover:text-foreground',
+                  page === id ? 'text-foreground' : 'text-muted-foreground',
+                )}
+                strokeWidth={1.75}
+                aria-hidden
+              />
               {label}
             </button>
           ))}
