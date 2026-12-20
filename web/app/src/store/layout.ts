@@ -4,6 +4,7 @@ import { parseRoute } from '@/lib/routes'
 import { isCompact } from '@/lib/viewport'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
+import { usePageStore } from './page'
 
 /**
  * Which side panels are open, and the settings dialog. This is a per-viewer convenience, so only
@@ -150,15 +151,21 @@ export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffo
  */
 export function startAutoOpenLiveSession(): () => void {
   const initialized = (mission: MissionState) =>
-    Object.values(mission.runs).filter((run) => run.phase !== 'planning' && run.phase !== 'awaiting_reply' && run.phase !== 'awaiting_approval').length
+    mission.session?.benchmark
+      ? 0
+      : Object.values(mission.runs).filter((run) => run.phase !== 'planning' && run.phase !== 'awaiting_reply' && run.phase !== 'awaiting_approval').length
 
   let previous = initialized(useMissionStore.getState().mission)
   // The app can open on a mission whose run is already under way.
-  if (previous > 0 && panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
+  if (previous > 0 && usePageStore.getState().page.kind !== 'benchmark' && panelOpensItself()) {
+    useLayoutStore.getState().setRightOpen(true)
+  }
 
   return useMissionStore.subscribe((state) => {
     const count = initialized(state.mission)
-    if (count > previous && panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
+    if (count > previous && usePageStore.getState().page.kind !== 'benchmark' && panelOpensItself()) {
+      useLayoutStore.getState().setRightOpen(true)
+    }
     previous = count
   })
 }

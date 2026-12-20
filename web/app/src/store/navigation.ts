@@ -34,8 +34,8 @@ export function goHome(): void {
 }
 
 /** The Benchmark page: the list of runs, or one run. */
-export function goToBenchmark(id: string | null = null): void {
-  push(benchmarkPath(id))
+export function goToBenchmark(id: string | null = null, options?: { replace?: boolean }): void {
+  push(benchmarkPath(id), options?.replace)
   showPage({ kind: 'benchmark', id })
 }
 

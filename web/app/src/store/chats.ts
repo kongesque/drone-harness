@@ -129,7 +129,7 @@ export function startChatSync(isLive: () => boolean): () => void {
     timer = setTimeout(() => void useChatsStore.getState().refresh(), REFRESH_DELAY_MS)
   }
   const unsubscribe = useMissionStore.subscribe((state, previous) => {
-    if (!isLive()) return
+    if (!isLive() || state.mission.session?.benchmark) return
     const { runOrder, runs } = state.mission
     if (runOrder !== previous.mission.runOrder) return schedule()
     const last = runOrder.at(-1)

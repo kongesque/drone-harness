@@ -29,7 +29,9 @@ export function score(passed: number, total: number): string {
 
 /** "Dec 20, 14:03", from the start time, or from the folder name when that is all there is. */
 export function runDate(run: Pick<BenchmarkRun, 'id' | 'started'>, locale?: string): string {
-  let date: Date | null = run.started ? new Date(run.started * 1000) : null
+  let date: Date | null =
+    typeof run.started === 'number' && Number.isFinite(run.started) ? new Date(run.started * 1000) : null
+  if (date && Number.isNaN(date.getTime())) date = null
   if (!date) {
     const match = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/.exec(run.id)
     if (match) {
@@ -37,7 +39,7 @@ export function runDate(run: Pick<BenchmarkRun, 'id' | 'started'>, locale?: stri
       date = new Date(y, mo - 1, d, h, mi, s)
     }
   }
-  if (!date) return run.id
+  if (!date || Number.isNaN(date.getTime())) return run.id
   return date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 

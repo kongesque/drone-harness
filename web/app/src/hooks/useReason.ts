@@ -5,7 +5,14 @@ import { useMissionStore, type MissionStore } from '@/store/mission'
 
 /** What a refusal can be about: the switch, the connection, a stop, and whether a run is going. */
 const situation = ({ mission }: MissionStore, wanted: string) =>
-  [wanted, mission.session?.mode, mission.links.pi_drone?.state, mission.safety.state, activeRun(mission)?.id].join()
+  [
+    wanted,
+    mission.session?.mode,
+    mission.session?.benchmark,
+    mission.links.pi_drone?.state,
+    mission.safety.state,
+    activeRun(mission)?.id,
+  ].join()
 
 /**
  * Why the last request was declined. It goes away once what it was about has changed (the drone

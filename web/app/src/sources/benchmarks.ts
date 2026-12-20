@@ -39,6 +39,8 @@ export interface BenchmarkRun {
   elapsedS: number
   /** The episode being flown, while the run is going. */
   current: { index: number; repetition: number; id: string; category: string; command: string } | null
+  /** A stop was requested while the run is still landing. */
+  cancelRequested?: boolean
   error: string | null
 }
 
@@ -69,6 +71,10 @@ export interface BenchmarkEpisode {
 export interface BenchmarkList {
   /** The run still going, if any. */
   active: string | null
+  /** The benchmark server's default planner model, if configured. */
+  model: string | null
+  /** The benchmark server's default thinking level, if configured. */
+  thinking: ThinkingEffort | null
   runs: BenchmarkRun[]
 }
 
@@ -77,15 +83,29 @@ export interface BenchmarkDetail {
   episodes: BenchmarkEpisode[]
 }
 
+export class BenchmarkNotFoundError extends Error {
+  readonly notFound = true
+}
+
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof BenchmarkNotFoundError
+}
+
 async function getJson<T>(path: string, fetcher: typeof fetch, missing: string): Promise<T> {
   const response = await fetcher(path)
-  if (!response.ok) throw new Error(response.status === 404 ? missing : `The flight server answered ${response.status}.`)
+  if (response.status === 404) throw new BenchmarkNotFoundError(missing)
+  if (!response.ok) throw new Error(`The flight server answered ${response.status}.`)
   return (await response.json()) as T
 }
 
 export async function fetchBenchmarks(fetcher: typeof fetch = fetch): Promise<BenchmarkList> {
   const body = await getJson<Partial<BenchmarkList>>(BENCHMARKS_PATH, fetcher, 'This flight server has no benchmarks.')
-  return { active: body.active ?? null, runs: body.runs ?? [] }
+  return {
+    active: body.active ?? null,
+    model: typeof body.model === 'string' && body.model ? body.model : null,
+    thinking: body.thinking ?? null,
+    runs: body.runs ?? [],
+  }
 }
 
 export async function fetchBenchmark(id: string, fetcher: typeof fetch = fetch): Promise<BenchmarkDetail> {

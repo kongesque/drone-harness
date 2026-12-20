@@ -195,6 +195,8 @@ export interface SessionStartedEvent extends Base {
   model?: { id: string }
   /** How much the model thinks, unless a request says otherwise. Absent without an LLM. */
   thinking?: ThinkingEffort
+  /** True for a non-interactive baseline evaluation episode (shown on the Benchmark page, not as a chat mission). Absent otherwise. */
+  benchmark?: boolean
 }
 
 export interface LinkStatusEvent extends Base {

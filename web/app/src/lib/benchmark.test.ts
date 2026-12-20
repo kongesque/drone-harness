@@ -29,6 +29,8 @@ describe('benchmark labels', () => {
     const fromId = runDate({ id: '20261220_140301', started: null }, 'en-US')
     expect(fromId).toContain('Dec')
     expect(fromId).toContain('14:03')
+    const fromNaN = runDate({ id: '20261220_140301', started: Number.NaN }, 'en-US')
+    expect(fromNaN).toContain('Dec')
     expect(runDate({ id: 'odd', started: null })).toBe('odd')
   })
 

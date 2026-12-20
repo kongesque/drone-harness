@@ -422,6 +422,10 @@ export default function SimulationView({ onUnavailable, simulator = false }: { o
           flying = false
           snapped = false
           applyPose(PAD_POSE)
+          const jump = drone.position.clone().sub(controls.target)
+          controls.target.add(jump)
+          camera.position.add(jump)
+          controls.update()
           displayTime = undefined
         }
         lastSampleT = sample?.t
