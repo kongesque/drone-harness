@@ -140,6 +140,45 @@ def test_a_failed_landing_holds_and_can_be_tried_again(sim_drone, monkeypatch):
     session.close()
 
 
+def test_a_failed_landing_ends_when_the_drone_turns_out_to_be_down(sim_drone, monkeypatch):
+    """The landing got no reply; the drone landed itself and came back after a restart."""
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);")
+    wait_idle(session)
+    with monkeypatch.context() as broken:
+        broken.setattr(sim_drone, "land", Mock(side_effect=DroneError("land: no reply")))
+        session.land()
+        wait_idle(session)
+    assert session.holding
+    sim_drone.tello.send_control_command("land")  # it comes down, out of contact
+    sim_drone.reconnect()                          # and answers again, on the ground
+    deadline = time.monotonic() + 5
+    while session.holding and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not session.holding and not sim_drone.flying
+    states = [e for e in session.events_after(0) if e["type"] == "safety.state"]
+    assert (states[-1]["state"], states[-1]["source"], states[-1]["summary"]) == ("normal", "supervisor", "Landed")
+    session.close()
+
+
+def test_an_operator_hold_after_a_failed_landing_waits_for_release(sim_drone, monkeypatch):
+    """Esc after a failed landing makes the hold the operator's: the drone coming down does not end it."""
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);")
+    wait_idle(session)
+    with monkeypatch.context() as broken:
+        broken.setattr(sim_drone, "land", Mock(side_effect=DroneError("land: no reply")))
+        session.land()
+        wait_idle(session)
+    session.hold()
+    sim_drone.tello.send_control_command("land")
+    sim_drone.reconnect()
+    time.sleep(0.3)  # several sampler ticks
+    assert session.holding and not sim_drone.flying
+    session.release()
+    session.close()
+
+
 @pytest.mark.parametrize("stop", ["land", "hold"])
 @pytest.mark.parametrize("stuck", ["plan", "review"])
 def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
@@ -256,3 +295,40 @@ def test_planner_names_a_mission():
     request = llm.requests[0]
     assert request["max_tokens"] == 24
     assert "Take off, fly a 1 metre square" in request["messages"][1]["content"]
+
+
+def test_a_tt_flight_records_its_raw_state(tmp_path):
+    """h, ToF and barometer side by side in state.csv, from the ground before the takeoff to the
+    ground after the landing, so a flight's heights can be checked later."""
+    import csv
+
+    from drone_harness.drone import SimTello, TelloDriver
+
+    driver = TelloDriver(SimTello(time_scale=0.1, seed=2), kind="sim", keepalive_s=0.05)
+    driver.connect()
+    driver.kind = "tt"  # the simulator under the drone's kind: nothing touches hardware
+    session = FlightSession(driver, runtime_dir=tmp_path)
+    session.submit("/dsl tk(1);hv(0.5);ld;")
+    wait_idle(session)
+    assert session.run.result == "completed"
+    time.sleep(0.3)
+    session.close()
+    with (session.folder / "state.csv").open() as file:
+        header = next(csv.reader(file))
+        file.seek(0)
+        rows = list(csv.DictReader(file))
+    assert len(header) == len(set(header))  # no column hides another
+    assert {"clock", "h", "tof", "baro", "vgx", "vgy", "height_m", "h_offset_m", "step"} <= set(header)
+    assert rows[0]["step"] == "tk(1);" and rows[0]["flying"] == "0"  # the takeoff, from the ground
+    assert rows[0]["clock"].count(":") == 2
+    hovering = [r for r in rows if r["step"] == "hv(0.5);"]
+    assert hovering and all(r["flying"] == "1" and float(r["height_m"]) > 0.5 for r in hovering)
+    assert rows[-1]["flying"] == "0"  # and the landing
+
+
+def test_a_simulated_flight_records_no_raw_state(sim_drone, tmp_path):
+    session = FlightSession(sim_drone, runtime_dir=tmp_path)
+    session.submit("/dsl tk(1);hv(0.5);ld;")
+    wait_idle(session)
+    session.close()
+    assert not (session.folder / "state.csv").exists()

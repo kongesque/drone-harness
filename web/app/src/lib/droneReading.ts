@@ -15,6 +15,8 @@ export interface DroneConnection {
 }
 
 const NONE = '—'
+/** The downward ToF sends 6553 cm when it has no reading; nothing above this is a distance. */
+const TOF_MAX_CM = 1000
 const HINT = 'Turn the drone on and join its Wi-Fi.'
 
 /**
@@ -58,7 +60,10 @@ export function droneGroups(reading: DroneReading): ReadingGroup[] {
       rows: [
         { label: 'Battery', value: values(([bat]) => `${bat}%`, 'bat') },
         { label: 'Height above takeoff', value: values(([h]) => `${h} cm`, 'h') },
-        { label: 'Distance to floor', value: values(([tof]) => `${tof} cm`, 'tof') },
+        {
+          label: 'Distance to floor',
+          value: values(([tof]) => (tof > 0 && tof <= TOF_MAX_CM ? `${tof} cm` : 'No reading'), 'tof'),
+        },
         { label: 'Barometer', value: values(([baro]) => `${baro.toFixed(2)} m`, 'baro') },
         { label: 'Temperature', value: values(([low, high]) => `${low}–${high} °C`, 'templ', 'temph') },
         { label: 'Motor time', value: values(([time]) => `${time} s`, 'time') },

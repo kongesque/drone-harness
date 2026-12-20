@@ -8,7 +8,8 @@ You type *"take off and fly a 1 metre square"*. An LLM writes a short flight pla
 the server checks that it's safe, and the drone flies it step by step, checking
 telemetry after each step. A built-in simulator means you don't need the drone.
 
-**Status:** works in the simulator. Not yet flown on a real TT.
+**Status:** works in the simulator. First flown on a real TT on 2026-12-20: takeoff,
+hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans.
 
 ## Repo
 

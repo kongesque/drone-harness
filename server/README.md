@@ -74,13 +74,22 @@ while the drone is grounded. The backend receives the camera stream on UDP
 `11111`. See the [direct connection plan](../PLAN.md) for a grounded check.
 
 **Wi-Fi drops.** In the first real flights (2026-12-20), the drone's Wi-Fi stopped
-twice just after takeoff. The drone kept hovering and landed itself about 15 s
-later, as a TT does without commands, but its network stayed gone until it was
-switched off and on. While the link is down, Esc, `/land` and `/kill` cannot
-reach it, so fly low over clear space. The cause is not settled: both drops came
-with the battery at 51% or less (it lost about 20% in a 25 s hover), and every
-flight from 66% up was fine, so take off above about 70% for now. Power saving is
-off on the computer's Wi-Fi profile for the drone (`802-11-wireless.powersave 2`).
+answering three times a few seconds into a takeoff, and once on the ground after a
+landing. Its network stayed visible but carried nothing until the drone was
+switched off and on; in the air it kept hovering and landed itself about 15 s
+later, as a TT does without commands. While the link is down, Esc, `/land` and
+`/kill` cannot reach it, so fly low over clear space. The cause is on the drone and
+not settled: one drop came at 83% battery, so it is not a low battery. Power saving
+is off on the computer's Wi-Fi profile for the drone (`802-11-wireless.powersave 2`).
+On 2026-12-21 the link first got lossy: a turn ran but its reply never came, then a
+turn never reached the drone, while the state packets kept arriving; a minute later
+the drone's Wi-Fi went silent. A turn whose reply is lost now counts if the heading
+shows it finished, and fails if the heading did not change. A `land` with no reply
+is judged the same way: a drone coming down is left to land, and one still hovering
+where it was gets `land` once more. The camera retries a failed stream after 2 s,
+then 4, 8, 16 and 30 s, to spare the command link. Every drop so far began within
+seconds of the camera starting the video stream (`streamon`), and every flight had
+the live panel open: closing it stops the stream, which is the next thing to test.
 
 ## Flight limits
 
@@ -136,12 +145,25 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 
    | Step | Checked with | Result |
    |---|---|---|
-   | `tk`, `mu`, `md`, `ld` | height (`h`) | verified, corrected once if off by >0.2 m |
-   | `tcw`, `tccw`, `o` | yaw | verified, corrected once if off by >4° |
+   | `tk`, `mu`, `md`, `ld` | height (downward ToF) | verified, corrected once if off by >0.2 m |
+   | `tcw`, `tccw`, `o` | yaw | verified, corrected once if off by >4°; with no reply, judged by the heading |
    | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold | **confirmed**, not measured |
 
    The TT has no GPS, so horizontal distance cannot be measured. The 3D view's
    horizontal position is dead-reckoned from completed moves.
+
+   Height is the downward ToF sensor's distance to the surface below. The SDK's
+   `h` counts from the takeoff point but settles 0.2–0.5 m low during the takeoff,
+   so a climb to 1 m judged from it ended near 1.5 m. Right after each takeoff the
+   driver measures how far `h` reads below the ToF (up to 0.6 m) and adds that to
+   `h` for the rest of the flight. This corrected `h` stands in when the ToF has no
+   reading (6553, or its 10 cm ground reading while in the air), and the altitude
+   limit takes the higher of the two. A step whose ToF and `h` changed more than
+   0.3 m apart (a table under the drone, or a sensor fault) is not corrected: it
+   deviates, and the plan stops with the drone hovering. The drone counts as on the
+   ground only when both readings say so. During a TT run the raw state packets
+   (`h`, `tof`, `baro`, …) are written to `runtime/runs/<session>/state.csv`, about
+   ten rows a second, from the ground before the takeoff to the ground after the landing.
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
@@ -312,7 +334,7 @@ server/
     planner/prompts/           Planner and reviewer prompts
     eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
-  runtime/                     Per-run JSON records (local, ignored)
+  runtime/                     Per-run JSON records and TT state logs (local, ignored)
 ```
 
 ## Tests
@@ -327,9 +349,12 @@ and need no drone.
 
 ## Limits
 
-- On a physical TT, only takeoff, hover, landing, turns, and climbs and descents
-  have flown so far (2026-12-20). Horizontal moves, stopping mid-move and
-  natural-language plans are verified in the simulator only.
+- On a physical TT, takeoff, hover, landing, turns, climbs and descents, forward
+  and back moves, the Esc hold and natural-language plans have flown (2026-12-20
+  and 21, height from the ToF sensor since the 21st). The table rule, sideways
+  moves, `go` and longer plans are verified in the simulator only.
+- After a plan stops over a table, the ToF height there may be under the 0.3 m
+  minimum, and plans that stay that low are refused: climb first (`mu`), or land.
 - The simulator uses speed- and acceleration-limited motion with estimated timing
   and banking; it is not calibrated to hardware. See [simulator assumptions](../docs/simulator.md).
   It does not model wind, obstacles, collisions, or full flight-controller dynamics.

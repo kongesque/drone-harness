@@ -8,9 +8,9 @@ All flight commands go through `TelloDriver`, which:
   15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
 - can interrupt a move with the SDK `stop` command (hover immediately),
 - refuses a climb past the altitude limit, judged from fresh telemetry only,
-- tracks a pose estimate. The TT has no GPS: height and yaw come from its live
-  state packets, while horizontal position is dead-reckoned from completed
-  moves and is interpolated during a move for display.
+- tracks a pose estimate. The TT has no GPS: height (from the downward ToF
+  sensor) and yaw come from its live state packets, while horizontal position
+  is dead-reckoned from completed moves and is interpolated during a move for display.
 """
 from __future__ import annotations
 
@@ -29,6 +29,12 @@ MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
 STALE_AFTER_S = 2.0      # state older than this is not used to fly
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
+# The downward ToF sensor, in cm: it reads 10 on the ground, and nothing above TOF_MAX_CM is a real
+# distance (the TT sends 6553 when it has no reading).
+TOF_GROUND_CM, TOF_MAX_CM = 10, 1000
+MAX_H_OFFSET_M = 0.6     # `h` read 0.2-0.5 m below the ToF after the first takeoffs; more is not trusted
+LAND_S_PER_M = 3.0       # the TT lands at about 0.4 m/s: 2.7-3.8 s from 0.8 m on the first flights
+DESCENT_M = 0.15         # lower than this since `land` was sent: the drone got it and is coming down
 # The SDK state packet fields the UI shows, in the SDK's own units.
 STATE_FIELDS = ("pitch", "roll", "yaw", "vgx", "vgy", "vgz", "templ", "temph", "tof", "h", "bat",
                 "baro", "time", "agx", "agy", "agz")
@@ -36,6 +42,38 @@ STATE_FIELDS = ("pitch", "roll", "yaw", "vgx", "vgy", "vgz", "templ", "temph", "
 
 class DroneError(RuntimeError):
     """A command was rejected, timed out, or is not allowed in the current state."""
+
+
+class NoReply(DroneError):
+    """The drone sent no reply in time. The command may still have run: on a weak link the drone
+    can carry it out and its "ok" be lost, or never receive it."""
+
+
+@dataclass(frozen=True)
+class Heights:
+    """The height readings of one state packet, in metres; None where the packet has none.
+
+    The downward ToF measures to whatever is under the drone. The SDK's `h` counts from the takeoff
+    point and furniture does not change it, but it settles 0.2-0.5 m low during the takeoff (it reads
+    about -0.2 m back on the ground), so a climb judged from it overshoots."""
+    tof: float | None    # the ToF; None without a reading, or at its ground reading in the air
+    h: float | None      # `h` plus the offset to the ToF measured after takeoff: above the takeoff surface
+    raw_h: float | None  # `h` as the drone sent it
+
+    @property
+    def best(self) -> float | None:
+        """Height above the surface below: the ToF, or the corrected `h` without a ToF reading."""
+        return self.tof if self.tof is not None else self.h
+
+    @property
+    def highest(self) -> float | None:
+        """The higher of the two, for the altitude limit: the ToF reads low over a table."""
+        return max((v for v in (self.tof, self.h) if v is not None), default=None)
+
+
+def _tof_cm(state: dict) -> int | None:
+    tof = state.get("tof")
+    return tof if tof is not None and 0 < tof <= TOF_MAX_CM else None
 
 
 def _seconds(timeout: float) -> int:
@@ -70,6 +108,7 @@ class TelloDriver:
         self._motion: _Motion | None = None
         self._yaw_ref: float | None = None
         self._flying = False
+        self._h_offset = 0.0                  # how far `h` read below the ToF after takeoff (Heights)
         self._connected = False
         self._last_command = time.monotonic()
         self._last_state: dict = {}
@@ -201,6 +240,8 @@ class TelloDriver:
             except Exception as exc:
                 if self._halt.is_set():
                     raise DroneError(f"{command}: stopped by the operator") from exc
+                if "Did not receive a response" in str(exc):  # djitellopy's timeout
+                    raise NoReply(f"{command}: the drone sent no reply within {_seconds(timeout)} s") from exc
                 raise DroneError(f"{command}: {exc}") from exc
             finally:
                 self._last_command = time.monotonic()
@@ -263,43 +304,90 @@ class TelloDriver:
             # The reply can be lost while the drone takes off. Believing it still landed would turn
             # off the keepalive and make /land do nothing, so unless fresh telemetry shows it on the
             # ground, it is treated as flying: then /land lands it.
-            if self.emergency_requested:
+            if self.emergency_requested or self._on_the_ground():
                 raise
             height = self.height() if self.telemetry_fresh else None
-            if height is not None and height <= AIRBORNE_M:
-                raise
+            self._h_offset = self._takeoff_offset()
             with self._state_lock:
                 self._flying = True
             self.led(0, 255, 0)
             seen = f"it is at {height:.2f} m" if height is not None else "no fresh telemetry shows it landed"
             raise DroneError(f"{exc}. The drone is treated as flying because {seen}. Type /land to land it.") from exc
+        self._h_offset = self._takeoff_offset()
         with self._state_lock:
             if self.emergency_requested:
                 raise DroneError("Takeoff was interrupted by an emergency stop.")
             self._flying = True
         self.led(0, 255, 0)
 
+    def _takeoff_offset(self) -> float:
+        """How far `h` reads below the ToF just after takeoff, while the drone is still over the
+        surface it took off from. Without a fresh ToF reading there, 0: `h` as it is."""
+        state = self._state()
+        tof, h = _tof_cm(state), state.get("h")
+        if not self._fresh() or tof is None or tof <= TOF_GROUND_CM or h is None:
+            return 0.0
+        return min(MAX_H_OFFSET_M, max(0.0, (tof - h) / 100))
+
     def land(self):
+        """Land. On a weak link `land` or its reply can be lost; telemetry tells which, and a `land`
+        the drone never got (it hovers where it was) is sent once more."""
         if not self._flying:
             raise DroneError("Not flying")
-        try:
-            self._command("land", timeout=15)
-        except DroneError:
-            # A drone that came down while out of contact refuses `land`. Fresh telemetry showing
-            # it on the ground settles it; otherwise it may still be up, so /land stays possible.
-            if self.emergency_requested or not self._on_the_ground():
+        for attempt in (1, 2):
+            start = self.height() if self.telemetry_fresh else None
+            timeout = 15 if start is None else 5 + LAND_S_PER_M * start
+            try:
+                self._command("land", timeout=timeout)
+            except NoReply:
+                if self.emergency_requested:
+                    raise
+                if self._comes_down(start, timeout):
+                    self._landed("The drone landed, but its reply was lost.")
+                    return
+                if attempt == 1 and self._still_at(start):
+                    self.notices.append("The drone did not get the land command, so it was sent again.")
+                    continue
                 raise
-            self._landed("The drone was already on the ground.")
+            except DroneError:
+                # A drone that came down while out of contact refuses `land`. Fresh telemetry showing
+                # it on the ground settles it; otherwise it may still be up, so /land stays possible.
+                if self.emergency_requested or not self._on_the_ground():
+                    raise
+                self._landed("The drone was already on the ground.")
+                return
+            self._flying = False
+            self.led(0, 0, 255)
             return
-        self._flying = False
-        self.led(0, 0, 255)
+
+    def _comes_down(self, start: float | None, wait_s: float) -> bool:
+        """After a `land` with no reply: whether the drone is on the ground, or reaches it within
+        `wait_s` because it is already lower than `start` (it got the command)."""
+        if self._on_the_ground():
+            return True
+        height = self.height() if self.telemetry_fresh else None
+        if start is None or height is None or start - height < DESCENT_M:
+            return False
+        deadline = time.monotonic() + wait_s * self.time_scale
+        while time.monotonic() < deadline:
+            if self._on_the_ground():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def _still_at(self, start: float | None) -> bool:
+        """Fresh telemetry shows the drone where it was when `land` was sent: it never got it."""
+        height = self.height() if self.telemetry_fresh else None
+        return start is not None and height is not None and abs(height - start) < DESCENT_M
 
     def _on_the_ground(self) -> bool:
-        """Fresh telemetry shows the drone no higher than AIRBORNE_M. Without it, nothing is known."""
+        """Fresh telemetry shows the drone no higher than AIRBORNE_M, by the ToF and by `h` as sent:
+        a ToF close above a shelf alone is not enough. Without fresh telemetry, nothing is known."""
         if not self.telemetry_fresh:
             return False
-        height = self.height()
-        return height is not None and height <= AIRBORNE_M
+        heights = self.heights()
+        readings = [v for v in (heights.tof, heights.raw_h) if v is not None]
+        return bool(readings) and max(readings) <= AIRBORNE_M
 
     def _landed(self, notice: str):
         with self._state_lock:
@@ -405,7 +493,7 @@ class TelloDriver:
         plan was checked before takeoff, but the real heights are only known in flight."""
         if up <= 0 or self.max_height_m is None:
             return
-        height = self.fresh_height()
+        height = self.fresh_heights().highest
         if height + up > self.max_height_m + CEILING_MARGIN_M:
             raise DroneError(f"Climbing {up:.2f} m from {height:.2f} m would pass the "
                              f"{self.max_height_m:g} m altitude limit")
@@ -450,9 +538,28 @@ class TelloDriver:
         value = self._state().get("bat")
         return int(value) if value is not None else None
 
+    def heights(self, state: dict | None = None) -> Heights:
+        """The height readings of the latest state packet, or of `state` (see Heights)."""
+        state = self._state() if state is None else state
+        flying = self._flying
+        tof = _tof_cm(state)
+        if tof is not None and tof <= TOF_GROUND_CM:
+            # On the ground the ToF reads 10. In the air, that reading is a covered or failed sensor.
+            tof_m = None if flying else 0.0
+        else:
+            tof_m = tof / 100 if tof is not None else None
+        raw_h = state["h"] / 100 if state.get("h") is not None else None
+        h = raw_h + (self._h_offset if flying else 0.0) if raw_h is not None else None
+        return Heights(tof_m, h, raw_h)
+
+    @property
+    def h_offset(self) -> float:
+        """How far `h` read below the ToF after the latest takeoff, in metres (see Heights)."""
+        return self._h_offset
+
     def height(self) -> float | None:
-        value = self._state().get("h")
-        return value / 100 if value is not None else None
+        """Height above the surface under the drone, in metres (Heights.best)."""
+        return self.heights().best
 
     @property
     def telemetry_fresh(self) -> bool:
@@ -470,13 +577,17 @@ class TelloDriver:
             raise DroneError(f"No telemetry from the drone in the last {STALE_AFTER_S:g} s, so it "
                              "does not move on old readings")
 
+    def fresh_heights(self) -> Heights:
+        """The height readings now, or DroneError if the telemetry stopped: never an old reading."""
+        self.require_fresh_telemetry()
+        heights = self.heights()
+        if heights.best is None:
+            raise DroneError("No height telemetry from the drone")
+        return heights
+
     def fresh_height(self) -> float:
         """The height now, or DroneError if the telemetry stopped: never an old reading."""
-        self.require_fresh_telemetry()
-        value = self.height()
-        if value is None:
-            raise DroneError("No height telemetry from the drone")
-        return value
+        return self.fresh_heights().best
 
     @property
     def yaw_reference(self) -> float | None:
@@ -514,7 +625,7 @@ class TelloDriver:
         state = self._state()
         fresh = self._fresh()
         x, y = self.position()
-        z = state.get("h", 0) / 100 if state else 0.0
+        z = self.heights(state).best or 0.0
         if self._flying and (not self.trail or math.dist(self.trail[-1], (x, y, z)) > 0.03):
             self.trail.append((x, y, z))
         speed = math.sqrt(sum(float(state.get(k, 0)) ** 2 for k in ("vgx", "vgy", "vgz"))) / 10
@@ -524,7 +635,7 @@ class TelloDriver:
             "connected": self._connected, "fresh": fresh, "flying": self._flying,
             "x": x, "y": y, "z": z, "yaw": self.yaw(),
             "roll": float(state.get("roll", 0)), "pitch": float(state.get("pitch", 0)),
-            "battery": state.get("bat"), "tof_m": state.get("tof", 0) / 100 if state else None,
+            "battery": state.get("bat"), "tof_m": tof / 100 if (tof := _tof_cm(state)) is not None else None,
             "temperature_c": (state.get("templ", 0) + state.get("temph", 0)) / 2 if state else None,
             "flight_time_s": state.get("time"), "speed": speed, "expansion": self.expansion,
         }

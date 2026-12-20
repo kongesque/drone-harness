@@ -7,6 +7,7 @@ translates its internal event log into the React UI's event contract in
 from __future__ import annotations
 
 from collections import deque
+import csv
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import itertools
@@ -29,6 +30,12 @@ PRESETS = {
 PROMPT_TIMEOUT_S = 120
 MAX_QUESTIONS = 2
 NOTHING_FLOWN = "Nothing was flown."
+# Raw state packet fields written to state.csv during a TT flight, in the SDK's units: `h` and `tof` in
+# cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight.
+STATE_LOG_FIELDS = ("h", "tof", "baro", "vgx", "vgy", "vgz", "pitch", "roll", "yaw", "bat", "templ", "temph",
+                    "time")
+STATE_LOG_HEADER = ("clock", "run", "step", "flying", "height_m", "h_offset_m", *STATE_LOG_FIELDS)
+STATE_LOG_TAIL_S = 3.0  # recording goes on this long after a run or flight ends, to catch the landing
 
 
 class Busy(RuntimeError):
@@ -125,7 +132,9 @@ class FlightSession:
         self._prompt_ids = itertools.count(1)
         self._call_ids = itertools.count(1)
         self._holding = False
+        self._landing_failed = False  # the hold after a landing that got no reply
         self._land_requested = False
+        self._state_log_until = 0.0
         self.folder = None
         if runtime_dir is not None:
             self.folder = runtime_dir / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -205,6 +214,7 @@ class FlightSession:
         """Cancel the current run and land. Safe to call at any time."""
         self._land_requested = True
         self._holding = False
+        self._landing_failed = False
         self._cancel.set()
         self._wake_prompt()
         self.events.emit("safety.state", state="landing", source="ui", summary="Landing requested")
@@ -219,7 +229,9 @@ class FlightSession:
 
     def hold(self):
         """Cancel the current run and hover in place. New runs wait for `release()`."""
-        self._holding = True
+        with self._lock:
+            self._holding = True
+            self._landing_failed = False  # this hold is the operator's: only release() ends it
         self._cancel.set()
         self._wake_prompt()
         self.events.emit("safety.state", state="holding", source="ui", summary="Holding position")
@@ -232,6 +244,7 @@ class FlightSession:
         if not self._holding:
             raise Busy("The drone is not holding")
         self._holding = False
+        self._landing_failed = False
         self.events.emit("safety.state", state="normal", source="ui", summary="Hold released")
 
     @property
@@ -242,6 +255,7 @@ class FlightSession:
         """Stop the motors now, without waiting for the current command."""
         with self._lock:
             self._holding = False
+            self._landing_failed = False
             self._cancel.set()
             try:
                 self.drone.emergency()
@@ -300,8 +314,59 @@ class FlightSession:
                 self.drone.telemetry()
             except Exception:
                 continue
+            try:
+                self._log_state()
+            except OSError:
+                pass  # a full disk must not stop the notices below
             while self.drone.notices:
                 self.events.emit("system.notice", level="warning", summary=self.drone.notices.popleft())
+            if self._landing_failed and not self.drone.flying:
+                self._end_failed_landing()
+
+    def _log_state(self):
+        """Append the TT's raw state packet to state.csv in the session folder while a run flies or
+        the drone is in the air, so a flight's heights can be checked afterwards: `h`, ToF and
+        barometer side by side, from the ground before the takeoff to the ground after the landing."""
+        if self.folder is None or self.drone.kind != "tt":
+            return
+        now = time.monotonic()
+        flying = self.drone.flying
+        run, step = self._running_step()
+        if flying or run != "":
+            self._state_log_until = now + STATE_LOG_TAIL_S
+        elif now > self._state_log_until:
+            return
+        reading = self.drone.reading()
+        if not reading["fresh"]:
+            return
+        state = reading["state"]
+        height = self.drone.heights(state).best  # from the same packet as the raw fields
+        path = self.folder / "state.csv"
+        with path.open("a", newline="") as file:
+            writer = csv.writer(file)
+            if file.tell() == 0:
+                writer.writerow(STATE_LOG_HEADER)
+            writer.writerow((datetime.now().strftime("%H:%M:%S.%f")[:-3], run, step, int(flying),
+                             "" if height is None else f"{height:.2f}", f"{self.drone.h_offset:.2f}",
+                             *(state.get(k, "") for k in STATE_LOG_FIELDS)))
+
+    def _running_step(self) -> tuple[int | str, str]:
+        """The run being flown and its running step's command, or blanks."""
+        with self._lock:
+            run = self.run
+            if run is None or run.phase != "executing":
+                return "", ""
+            return run.id, next((s["command"] for s in run.steps if s.get("status") == "running"), "")
+
+    def _end_failed_landing(self):
+        """The drone turned out to be on the ground after a landing that got no reply (it landed
+        itself, or was switched off and on): the hold that asked for another /land is over."""
+        with self._lock:
+            if not self._landing_failed or self.drone.flying:
+                return
+            self._landing_failed = False
+            self._holding = False
+            self.events.emit("safety.state", state="normal", source="supervisor", summary="Landed")
 
     def _work(self):
         while not self._stop.is_set():
@@ -336,9 +401,12 @@ class FlightSession:
             if self.drone.emergency_requested:
                 return  # the emergency stop interrupted it, and already says so
             # Still in the air as far as anything knows. Leaving the state at "landing" would refuse
-            # another /land, so hold: nothing new flies, and /land can be typed again.
-            self._holding = True
-            self.events.emit("safety.state", state="holding", source="supervisor", summary="Landing failed")
+            # another /land, so hold: nothing new flies, and /land can be typed again. Under the lock,
+            # so the sampler cannot report it landed before this says it failed.
+            with self._lock:
+                self._holding = True
+                self._landing_failed = True
+                self.events.emit("safety.state", state="holding", source="supervisor", summary="Landing failed")
 
     def _pose(self) -> PoseState:
         x, y = self.drone.position()
