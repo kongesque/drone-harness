@@ -95,7 +95,7 @@ src/
     state/        live session panel: the drone in 3D (Three.js, loaded on demand, in every mode),
                   metric tiles, flight recorder (SVG)
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
-    benchmark/    the Benchmark page: baseline runs, live progress, scores and episodes (/benchmark)
+    benchmark/    the Benchmark page: start runs, live progress and 3D view, scores, episodes, delete (/benchmark)
     preflight/    the pre-flight checklist
     compare/                                                      [planned]
   lib/            small helpers (cn)

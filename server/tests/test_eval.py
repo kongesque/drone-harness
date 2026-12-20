@@ -171,37 +171,60 @@ def test_short_stops_between_commands_are_not_hover():
     assert compute_metrics(timeline(*stops, (1.5, 0, 0, 0)))["hover_s"] == pytest.approx(1.5, abs=0.15)
 
 
-def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
+def serve(app):
+    """Serves `app` on a free port; returns get and post helpers for its HTTP API."""
     import threading
     from urllib.error import HTTPError
     from urllib.request import Request, urlopen
 
-    from drone_harness.api.server import WebApp
-    from drone_harness.mission import FlightSession
-
-    scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
-                 scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
-    runner = BaselineRunner(Planner(FakeLLM("tk(1);ld;", ok_review(), "tk(1);ld;", ok_review()), model="m"),
-                            scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
-    runner.run()
-    (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
-    (tmp_path / "baselines" / "notes").mkdir()
-    app = WebApp(FlightSession(sim_drone), port=0)
     threading.Thread(target=app.serve_forever, daemon=True).start()
+    host = app.url.removeprefix("http://")
 
-    def get(path):
+    def call(path, body=None):
+        headers = {"Host": host}
+        data = None
+        if body is not None:
+            headers.update({"Origin": app.url, "Content-Type": "application/json"})
+            data = json.dumps(body).encode()
         try:
-            with urlopen(Request(app.url + path, headers={"Host": app.url.removeprefix("http://")})) as response:
+            with urlopen(Request(app.url + path, data=data, headers=headers)) as response:
                 return response.status, json.loads(response.read())
         except HTTPError as error:
             return error.code, json.loads(error.read())
 
+    return (lambda path: call(path)), (lambda body: call("/api/ui/command", body))
+
+
+def wait_until_done(host, timeout=30.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while host.running and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not host.running
+
+
+def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
+    from drone_harness.api.server import WebApp
+    from drone_harness.eval import BenchmarkHost
+    from drone_harness.mission import FlightSession
+
+    scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
+                 scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
+    planner = Planner(FakeLLM("tk(1);ld;", ok_review(), "tk(1);ld;", ok_review()), model="m")
+    runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
+    runner.run()
+    (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
+    (tmp_path / "baselines" / "notes").mkdir()
+    app = WebApp(FlightSession(sim_drone), port=0)
+    get, post = serve(app)
     try:
         # A flight server started without --baseline is not a benchmark server.
         assert get("/api/ui/chats")[1]["benchmark"] is False
         assert get("/api/ui/benchmarks")[0] == 404
         assert get(f"/api/ui/benchmarks/{runner.folder.name}")[0] == 404
-        app.benchmark = runner
+        assert post({"type": "benchmark.delete", "id": runner.folder.name})[0] == 409
+        app.benchmark = BenchmarkHost(planner, runtime_dir=tmp_path)
         assert get("/api/ui/chats")[1]["benchmark"] is True
         status, body = get("/api/ui/benchmarks")
         assert status == 200 and body["active"] is None
@@ -215,6 +238,43 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
         assert "events" not in detail["episodes"][0]
         assert get("/api/ui/benchmarks/..%2F..")[0] == 404
         assert get("/api/ui/benchmarks/20260101_000000")[0] == 404
+        # Deleting: only a run, and only once.
+        assert post({"type": "benchmark.delete", "id": "../notes"}) == (409, {"accepted": False, "reason": "No such run."})
+        assert post({"type": "benchmark.delete", "id": "20260101_000000"})[0] == 409
+        assert post({"type": "benchmark.delete", "id": run["id"]}) == (202, {"accepted": True})
+        assert not runner.folder.exists() and get("/api/ui/benchmarks")[1]["runs"] == []
+        assert post({"type": "benchmark.delete", "id": run["id"]})[0] == 409
+    finally:
+        app.shutdown()
+
+
+def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, tmp_path):
+    from drone_harness.api.server import WebApp
+    from drone_harness.eval import BenchmarkHost
+    from drone_harness.mission import FlightSession
+
+    replies = ["tk(1);ld;", ok_review()] * 8
+    app = WebApp(FlightSession(sim_drone), port=0)
+    sessions = []
+    host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
+                         categories=("simple",), time_scale=0.01,
+                         on_session=lambda s: (sessions.append(s), setattr(app, "session", s)))
+    app.benchmark = host
+    get, post = serve(app)
+    try:
+        assert post({"type": "benchmark.start", "size": "huge"}) == (409, {"accepted": False, "reason": "Unknown run size 'huge'."})
+        assert post({"type": "benchmark.start", "model": {"id": "gpt"}})[0] == 409
+        assert post({"type": "benchmark.start", "size": "quick", "model": {"id": "deepseek-v4-pro"},
+                     "thinking": "high"}) == (202, {"accepted": True})
+        assert get("/api/ui/benchmarks")[1]["active"] == host.runner.folder.name
+        # One run at a time.
+        assert post({"type": "benchmark.start", "size": "quick"})[0] == 409
+        assert post({"type": "benchmark.delete", "id": host.runner.folder.name}) == (
+            409, {"accepted": False, "reason": "Stop the run before deleting it."})
+        wait_until_done(host)
+        [run] = get("/api/ui/benchmarks")[1]["runs"]
+        assert (run["model"], run["thinking"], run["total"], run["completed"]) == ("deepseek-v4-pro", "high", 3, 3)
+        assert len(sessions) == 3
     finally:
         app.shutdown()
 

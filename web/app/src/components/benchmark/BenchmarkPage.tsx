@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { RadioGroup } from 'radix-ui'
-import { sendCommand } from '@/commands/channel'
+import { createLiveChannel } from '@/commands/live'
 import { DoneTick } from '@/components/run/StatusIcon'
+import { SimulationCamera } from '@/components/state/DroneCamera'
 import { Button } from '@/components/ui/button'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import {
@@ -16,7 +17,9 @@ import {
   runSetup,
   sortCategories,
 } from '@/lib/benchmark'
+import { MODELS } from '@/lib/models'
 import { cn } from '@/lib/utils'
+import type { ClientMessage, ThinkingEffort } from '@/events/types'
 import {
   fetchBenchmark,
   fetchBenchmarks,
@@ -25,14 +28,17 @@ import {
   type BenchmarkList,
   type BenchmarkRun,
 } from '@/sources/benchmarks'
-import { goToBenchmark, watchLive } from '@/store/navigation'
+import { useLiveStore } from '@/store/live'
+import { useMissionStore } from '@/store/mission'
+import { goToBenchmark } from '@/store/navigation'
 import { usePageStore } from '@/store/page'
 
 /**
  * The Benchmark page: the Talk-to-Fly baseline runs, flown in the simulator and graded from
  * ground truth. The list shows the run still going, with its progress, over the finished ones;
- * a run opens to its score, by category, and every episode with why it failed. Runs are started
- * from the server's command line; the page reads them, and can stop the one going.
+ * a run opens to its score, by category, and every episode with why it failed. The page starts a
+ * run with a model, thinking level and size, shows the flight in 3D while it goes, stops it, and
+ * deletes finished runs. It only shows on a benchmark server (`--baseline`).
  *
  * It follows the Settings look: small grey labels over grouped cards, one hairline between rows,
  * and colour only where something went wrong.
@@ -41,12 +47,22 @@ import { usePageStore } from '@/store/page'
 const POLL_MS = 2000
 const RETRY_MS = 4000
 
+/** Benchmark requests go to the flight server, even while a saved mission is open behind the page. */
+const server = createLiveChannel()
+
+async function request(message: ClientMessage): Promise<string | null> {
+  const result = await server.send(message)
+  return result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null
+}
+
 /**
  * Loads what `key` names, and again every two seconds while `again` says the answer can still
  * change. Pass functions defined once, outside the component, so the polling does not restart.
  */
 function usePolled<T>(key: string, load: (key: string) => Promise<T>, again: (value: T) => boolean) {
   const [state, setState] = useState<{ key: string; value?: T; error?: string }>({ key })
+  // Bumped to load again now, after the page changed something (a run started).
+  const [nonce, setNonce] = useState(0)
   useEffect(() => {
     let disposed = false
     let next: ReturnType<typeof setTimeout> | undefined
@@ -71,8 +87,9 @@ function usePolled<T>(key: string, load: (key: string) => Promise<T>, again: (va
       disposed = true
       clearTimeout(next)
     }
-  }, [key, load, again])
-  return state.key === key ? state : { key }
+  }, [key, load, again, nonce])
+  const reload = () => setNonce((n) => n + 1)
+  return { ...(state.key === key ? state : { key }), reload }
 }
 
 function StatusDot({ tone }: { tone: 'warn' | 'danger' }) {
@@ -188,32 +205,68 @@ function Skeleton() {
   )
 }
 
-/** Stopping a long run cannot be undone, so it takes a second click. */
-function StopButton({ onDeclined }: { onDeclined: (reason: string | null) => void }) {
+/**
+ * Stopping or deleting a run cannot be undone, so it takes a second click. `act` resolves with
+ * the reason when the server declines.
+ */
+function ConfirmButton({
+  label,
+  confirm,
+  act,
+  onDeclined,
+}: {
+  label: string
+  confirm: string
+  act: () => Promise<string | null>
+  onDeclined: (reason: string | null) => void
+}) {
   const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     if (!confirming) return
     const timer = setTimeout(() => setConfirming(false), 3000)
     return () => clearTimeout(timer)
   }, [confirming])
-  const stop = async () => {
+  const click = async () => {
     if (!confirming) {
       onDeclined(null)
       setConfirming(true)
       return
     }
     setConfirming(false)
-    const result = await sendCommand({ type: 'safety.stop', action: 'land' })
-    onDeclined(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
+    onDeclined(await act())
   }
   return (
     <Button
       variant={confirming ? 'danger' : 'secondary'}
       className={cn('font-normal', !confirming && 'text-danger')}
-      onClick={() => void stop()}
+      onClick={() => void click()}
     >
-      {confirming ? 'Stop run?' : 'Stop'}
+      {confirming ? confirm : label}
     </Button>
+  )
+}
+
+function Declined({ reason }: { reason: string | null }) {
+  if (!reason) return null
+  return (
+    <span className="inline-flex items-center gap-2 text-warn">
+      <StatusDot tone="warn" />
+      <span>{reason}</span>
+    </span>
+  )
+}
+
+/** The flight going now, in 3D. Each episode is a new session; the live stream follows it. */
+function LiveView() {
+  const available = useLiveStore((state) => state.available === true)
+  useEffect(() => {
+    const live = useLiveStore.getState()
+    if (available && !live.active) live.connect()
+  }, [available])
+  return (
+    <div className="overflow-hidden rounded-row">
+      <SimulationCamera caption={false} />
+    </div>
   )
 }
 
@@ -225,14 +278,7 @@ function LiveRun({ run, open }: { run: BenchmarkRun; open?: () => void }) {
     <Group
       label="Running"
       aside={open && <span className="min-w-0 truncate text-xs text-muted-foreground">{runSetup(run)}</span>}
-      note={
-        declined && (
-          <span className="inline-flex items-center gap-2 text-warn">
-            <StatusDot tone="warn" />
-            <span>{declined}</span>
-          </span>
-        )
-      }
+      note={<Declined reason={declined} />}
     >
       <div className="space-y-3 px-4 py-4">
         <div className="flex items-baseline justify-between gap-4 tabular-nums">
@@ -258,22 +304,27 @@ function LiveRun({ run, open }: { run: BenchmarkRun; open?: () => void }) {
           <div className="h-full rounded-full bg-foreground transition-[width] duration-300 ease-soft" style={{ width: `${done * 100}%` }} />
         </div>
       </div>
-      {run.current && (
-        <div className="space-y-0.5 px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            Now flying · {categoryLabel(run.current.category)}
-            {run.repetitions > 1 && ` · run ${run.current.repetition}`}
-          </p>
-          <p className="truncate">{run.current.command}</p>
-        </div>
-      )}
+      <div className="space-y-3 px-4 py-3">
+        {run.current && (
+          <div className="space-y-0.5">
+            <p className="text-xs text-muted-foreground">
+              Now flying · {categoryLabel(run.current.category)}
+              {run.repetitions > 1 && ` · run ${run.current.repetition}`}
+            </p>
+            <p className="truncate">{run.current.command}</p>
+          </div>
+        )}
+        <LiveView />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className="text-xs text-muted-foreground tabular-nums">{duration(run.elapsedS)}</span>
         <div className="flex items-center gap-2">
-          <StopButton onDeclined={setDeclined} />
-          <Button variant="secondary" className="font-normal" onClick={watchLive}>
-            Watch
-          </Button>
+          <ConfirmButton
+            label="Stop"
+            confirm="Stop run?"
+            act={() => request({ type: 'safety.stop', action: 'land' })}
+            onDeclined={setDeclined}
+          />
           {open && (
             <Button variant="secondary" className="font-normal" onClick={open}>
               Results
@@ -324,10 +375,67 @@ const listGoing = (list: BenchmarkList) => list.active !== null
 const loadRun = (id: string) => fetchBenchmark(id)
 const runGoing = (detail: BenchmarkDetail) => detail.run.status === 'running'
 
-const START_COMMAND = '.venv/bin/python -m drone_harness --baseline'
+const THINKING: readonly { value: ThinkingEffort; label: string }[] = [
+  { value: 'instant', label: 'Instant' },
+  { value: 'low', label: 'Low' },
+  { value: 'high', label: 'High' },
+  { value: 'max', label: 'Max' },
+]
+
+const SIZES = [
+  { value: 'quick', label: 'Quick check', note: 'The first 3 scenarios, once.' },
+  { value: 'full', label: 'Full', note: 'Every scenario 5 times: a long run with many API calls.' },
+] as const
+
+type Size = (typeof SIZES)[number]['value']
+
+/** Starts a run. Model and thinking start at the server's own setting. */
+function NewRun({ onStarted }: { onStarted: () => void }) {
+  const serverModel = useMissionStore((state) => state.mission.session?.model?.id)
+  const serverThinking = useLiveStore((state) => state.serverThinking)
+  const [model, setModel] = useState<string | null>(null)
+  const [thinking, setThinking] = useState<ThinkingEffort | null>(null)
+  const [size, setSize] = useState<Size>('quick')
+  const [starting, setStarting] = useState(false)
+  const [declined, setDeclined] = useState<string | null>(null)
+  const chosenModel = model ?? (MODELS.some((option) => option.id === serverModel) ? serverModel! : MODELS[0].id)
+  const chosenThinking = thinking ?? serverThinking ?? 'instant'
+  const start = async () => {
+    setStarting(true)
+    setDeclined(null)
+    const reason = await request({ type: 'benchmark.start', size, model: { id: chosenModel }, thinking: chosenThinking })
+    setStarting(false)
+    setDeclined(reason)
+    if (reason === null) onStarted()
+  }
+  return (
+    <Group label="New run" note={<Declined reason={declined} />}>
+      <Row label="Model">
+        <Segmented
+          label="Model"
+          value={chosenModel}
+          onChange={setModel}
+          options={MODELS.map((option) => ({ value: option.id, label: option.short }))}
+        />
+      </Row>
+      <Row label="Thinking">
+        <Segmented label="Thinking" value={chosenThinking} onChange={setThinking} options={THINKING} />
+      </Row>
+      <Row label="Size">
+        <Segmented label="Size" value={size} onChange={setSize} options={SIZES} />
+      </Row>
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <span className="min-w-0 text-xs text-muted-foreground">{SIZES.find((option) => option.value === size)?.note}</span>
+        <Button className="shrink-0" disabled={starting} onClick={() => void start()}>
+          Start
+        </Button>
+      </div>
+    </Group>
+  )
+}
 
 function RunList() {
-  const { value, error } = usePolled('list', loadList, listGoing)
+  const { value, error, reload } = usePolled('list', loadList, listGoing)
   const active = value?.runs.find((run) => run.id === value.active)
   const finished = value?.runs.filter((run) => run.id !== value.active) ?? []
   return (
@@ -336,33 +444,15 @@ function RunList() {
       {error && <Notice tone="warn">{error}</Notice>}
       {!value && !error && <Skeleton />}
       {active && <LiveRun run={active} open={() => goToBenchmark(active.id)} />}
+      {value && !active && <NewRun onStarted={reload} />}
       {value && finished.length > 0 && (
-        <Group
-          label="Runs"
-          note={
-            <>
-              Start a run from <code className="font-mono text-text-secondary">server/</code> with{' '}
-              <code className="font-mono text-text-secondary">{START_COMMAND}</code>
-            </>
-          }
-        >
+        <Group label="Runs">
           <ul className="divide-y-[0.5px] divide-border">
             {finished.map((run) => (
               <RunRow key={run.id} run={run} />
             ))}
           </ul>
         </Group>
-      )}
-      {value && !active && finished.length === 0 && (
-        <div className="space-y-2 rounded-dialog bg-card p-4">
-          <p className="text-text-secondary">No runs yet</p>
-          <p className="text-xs text-muted-foreground">
-            Start a run from <code className="font-mono text-text-secondary">server/</code>:
-          </p>
-          <code className="scrollbar-quiet block overflow-x-auto rounded-inset bg-muted px-2.5 py-1.5 font-mono text-xs whitespace-nowrap text-foreground">
-            {START_COMMAND}
-          </code>
-        </div>
       )}
     </>
   )
@@ -465,36 +555,39 @@ function EpisodeRow({ episode, repeated }: { episode: BenchmarkEpisode; repeated
   )
 }
 
-function Filter({
+/** A small segmented choice, as in the episode filter; arrow keys move between the options. */
+function Segmented<T extends string>({
+  label,
   value,
   onChange,
-  counts,
+  options,
 }: {
-  value: 'all' | 'failed'
-  onChange: (value: 'all' | 'failed') => void
-  counts: Record<'all' | 'failed', number>
+  label: string
+  value: T
+  onChange: (value: T) => void
+  options: readonly { value: T; label: string; count?: number }[]
 }) {
   return (
     <RadioGroup.Root
       value={value}
-      onValueChange={(next) => onChange(next as 'all' | 'failed')}
-      aria-label="Show episodes"
+      onValueChange={(next) => onChange(next as T)}
+      aria-label={label}
       orientation="horizontal"
-      className="inline-flex rounded-row bg-card p-0.5"
+      className="inline-flex rounded-row bg-muted p-0.5"
     >
-      {(['all', 'failed'] as const).map((option) => (
+      {options.map((option) => (
         <RadioGroup.Item
-          key={option}
-          value={option}
+          key={option.value}
+          value={option.value}
           className={cn(
             'inline-flex h-6 items-center gap-1.5 rounded-[8px] px-2.5 text-xs tabular-nums outline-none',
             HOVER_TRANSITION,
             FOCUS_RING,
-            'text-muted-foreground hover:text-foreground data-[state=checked]:bg-accent data-[state=checked]:text-foreground',
+            'text-muted-foreground hover:text-foreground data-[state=checked]:bg-card data-[state=checked]:text-foreground',
           )}
         >
-          <span>{option === 'all' ? 'All' : 'Failed'}</span>
-          <span className="text-muted-foreground">{counts[option]}</span>
+          <span>{option.label}</span>
+          {option.count !== undefined && <span className="text-muted-foreground">{option.count}</span>}
         </RadioGroup.Item>
       ))}
     </RadioGroup.Root>
@@ -581,7 +674,19 @@ function RunDetail({ id }: { id: string }) {
 
       <Group
         label="Episodes"
-        aside={failed.length > 0 && <Filter value={activeFilter} onChange={setFilter} counts={{ all: episodes.length, failed: failed.length }} />}
+        aside={
+          failed.length > 0 && (
+            <Segmented
+              label="Show episodes"
+              value={activeFilter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All', count: episodes.length },
+                { value: 'failed', label: 'Failed', count: failed.length },
+              ]}
+            />
+          )
+        }
       >
         {shown.length > 0 ? (
           <ul className="divide-y-[0.5px] divide-border">
@@ -593,7 +698,33 @@ function RunDetail({ id }: { id: string }) {
           <p className="px-4 py-4 text-text-secondary">No episodes yet</p>
         )}
       </Group>
+
+      {run.status !== 'running' && <DeleteRun id={run.id} />}
     </>
+  )
+}
+
+/** Deletes a finished run's folder on the server, then goes back to the list. */
+function DeleteRun({ id }: { id: string }) {
+  const [declined, setDeclined] = useState<string | null>(null)
+  return (
+    <section className="space-y-2">
+      <ConfirmButton
+        label="Delete run"
+        confirm="Delete for good?"
+        act={async () => {
+          const reason = await request({ type: 'benchmark.delete', id })
+          if (reason === null) goToBenchmark()
+          return reason
+        }}
+        onDeclined={setDeclined}
+      />
+      {declined && (
+        <p className="px-1 text-xs">
+          <Declined reason={declined} />
+        </p>
+      )}
+    </section>
   )
 }
 

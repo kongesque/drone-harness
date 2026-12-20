@@ -33,7 +33,11 @@ describe('benchmark labels', () => {
   })
 
   it('names the setup, status, and ordered categories', () => {
-    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'deepseek-flash' })).toBe('TT suite · Agentic · deepseek-flash')
+    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'deepseek-flash' })).toBe('TT suite · Agentic · deepseek-v4.1-flash')
+    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'deepseek-v4-pro', thinking: 'high' })).toBe(
+      'TT suite · Agentic · deepseek-v4-pro · High thinking',
+    )
+    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'm', thinking: 'instant' })).toBe('TT suite · Agentic · m')
     expect(runSetup({ suite: 'full', mode: 'one_shot', model: null })).toBe('Full-length suite · One-shot')
     expect(categoryLabel('compound')).toBe('Compound')
     expect(STATUS_LABEL.error).toBe('Error')

@@ -1,4 +1,5 @@
 import type { BenchmarkRun, BenchmarkStatus, FailedCheck } from '@/sources/benchmarks'
+import { modelName } from '@/lib/models'
 
 /** Words for the Benchmark page. Kept free of React so they can be tested. */
 
@@ -52,11 +53,12 @@ export function duration(seconds: number): string {
 }
 
 /** "TT suite · Agentic · deepseek-flash" */
-export function runSetup(run: Pick<BenchmarkRun, 'suite' | 'mode' | 'model'>): string {
+export function runSetup(run: Pick<BenchmarkRun, 'suite' | 'mode' | 'model'> & { thinking?: BenchmarkRun['thinking'] }): string {
   return [
     run.suite === 'full' ? 'Full-length suite' : 'TT suite',
     run.mode === 'one_shot' ? 'One-shot' : run.mode === 'agentic' ? 'Agentic' : null,
-    run.model,
+    run.model && modelName(run.model),
+    run.thinking && run.thinking !== 'instant' ? `${categoryLabel(run.thinking)} thinking` : null,
   ]
     .filter(Boolean)
     .join(' · ')

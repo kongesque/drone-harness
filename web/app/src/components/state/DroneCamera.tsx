@@ -48,8 +48,8 @@ export function DroneCamera() {
   return mode === 'real' ? <RecordedFlight /> : <SimulationCamera />
 }
 
-/** The 3D view follows a simulated flight. */
-function SimulationCamera() {
+/** The 3D view follows a simulated flight. The Benchmark page shows it without the caption. */
+export function SimulationCamera({ caption = true }: { caption?: boolean }) {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
@@ -74,7 +74,7 @@ function SimulationCamera() {
           </Suspense>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'No drone'}</p>
+      {caption && <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'No drone'}</p>}
     </section>
   )
 }

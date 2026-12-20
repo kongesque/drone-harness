@@ -178,7 +178,9 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
 
 ```bash
-.venv/bin/python -m drone_harness --baseline
+.venv/bin/python -m drone_harness --baseline                       # start runs from the web UI
+.venv/bin/python -m drone_harness --baseline --start                # one full run right away
+.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
 ```
 
 - Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
@@ -201,6 +203,12 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   speed, so turning in place or climbing counted as hovering. Here it is time spent
   holding position (under 0.3 m/s sideways, 0.15 m/s vertically, 10°/s in yaw),
   airborne, while the plan executes, in stretches of at least 1 s. Shorter stops
+`--baseline` makes this a benchmark server: the React UI's sidebar shows **Benchmark**, where
+you choose a model, a thinking level and a size (Quick check: the first 3 scenarios once; Full:
+every scenario 5 times) and press **Start**. One run goes at a time. `--start` starts a run at
+launch with the options below and the server's default model (`DRONE_HARNESS_MODEL`), for use
+without the UI.
+
   are command overhead. The upstream measure is still recorded as `hover_low_speed_s`.
 - The oracle checks totals, not directions or order, so a plan that flies the
   right distances the wrong way still passes. A **strict** score also requires
@@ -212,10 +220,11 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
-  real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
-- The terminal reports progress. In the React UI, **Benchmark** appears in the sidebar (only on this server) and shows the run's
-  progress, score and every episode, past runs too; **Watch** follows the current episode.
-  Hold or Land in the UI cancels the baseline and lands; Ctrl+C lands and exits.
+  real time. `--categories` limits every run; with `--start`, `--repetitions` and `--limit` shorten it.
+- The terminal reports each finished run. The Benchmark page shows the run going (its
+  progress, score and the current flight in 3D) and past runs with every episode, and
+  deletes finished runs. Stop, or Hold or Land, cancels the baseline and lands; Ctrl+C lands
+  and exits.
 - Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
   `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
   and 10 Hz ground-truth samples per episode).

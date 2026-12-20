@@ -39,18 +39,6 @@ export function goToBenchmark(id: string | null = null): void {
   showPage({ kind: 'benchmark', id })
 }
 
-/**
- * Watches the baseline's current flight: the live stream, with every run of the session shown.
- * Each episode is a new session, so the view moves on to the next one by itself.
- */
-export function watchLive(): void {
-  push('/')
-  showPage({ kind: 'missions' })
-  const live = useLiveStore.getState()
-  if (live.active) useLiveStore.setState({ since: 0 })
-  else live.connect()
-}
-
 /** Opens a saved mission; if it cannot be opened, says why in the sidebar and goes home. */
 async function openAndReport(id: string): Promise<string | null> {
   const reason = await openChat(id)

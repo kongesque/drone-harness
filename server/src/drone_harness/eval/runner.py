@@ -55,13 +55,15 @@ class BaselineRunner:
         self._started = time.time()
         self.progress = {
             "status": "running", "mode": "one_shot" if one_shot else "agentic", "suite": suite,
-            "model": getattr(planner, "model", None), "scenario_count": len(scenarios),
+            "model": getattr(planner, "model", None), "thinking": getattr(planner, "effort", None),
+            "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
             "passed": 0, "failed": 0, "strict_passed": 0, "provider_errors": 0, "by_category": {}, "current": None,
             "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
         }
         _write_json(self.folder / "config.json", {
-            "mode": self.progress["mode"], "suite": suite, "model": self.progress["model"], "repetitions": repetitions,
+            "mode": self.progress["mode"], "suite": suite, "model": self.progress["model"],
+            "thinking": self.progress["thinking"], "repetitions": repetitions,
             "time_scale": time_scale, "speed_cm_s": speed_cm_s, "envelope": vars(self.envelope),
             "scenarios": [asdict(s) for s in scenarios], "started": self._started})
         with (self.folder / "results.csv").open("w", newline="") as handle:

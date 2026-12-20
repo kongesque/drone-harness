@@ -1,7 +1,9 @@
+import type { ThinkingEffort } from '@/events/types'
+
 /**
- * Baseline runs on the flight server (server/src/drone_harness/eval/results.py): the Talk-to-Fly
- * scenarios flown in the simulator and graded from ground truth. A run is started from the
- * server's command line (`--baseline`); the UI only reads them.
+ * Baseline runs on a benchmark server (`--baseline`; server/src/drone_harness/eval/results.py):
+ * the Talk-to-Fly scenarios flown in the simulator and graded from ground truth. The page starts
+ * and deletes runs with `benchmark.start` and `benchmark.delete`.
  */
 
 export const BENCHMARKS_PATH = '/api/ui/benchmarks'
@@ -21,6 +23,8 @@ export interface BenchmarkRun {
   suite: 'tt' | 'full'
   mode: 'agentic' | 'one_shot' | null
   model: string | null
+  /** The planner's thinking level; null in runs from before it was recorded. */
+  thinking: ThinkingEffort | null
   /** Seconds since the epoch. */
   started: number | null
   scenarioCount: number

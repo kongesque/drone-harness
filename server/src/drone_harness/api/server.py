@@ -250,7 +250,9 @@ class Handler(BaseHTTPRequestHandler):
             if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch",
                         "drone.reset", "limits.set"):
                 return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
-        if kind == "drone.switch":
+        if kind in ("benchmark.start", "benchmark.delete"):
+            accepted, reason = self.app.benchmark_command(message)
+        elif kind == "drone.switch":
             accepted, reason = self.app.switch_drone(message.get("mode"))
         elif kind == "drone.reset":
             accepted, reason = self.app.reset_simulator()
@@ -278,7 +280,7 @@ class WebApp:
         self.name_missions = name_missions  # the planner's LLM names each new saved mission
         self.bridge: ContractBridge | None = None
         self.session = session          # replaced per episode during a baseline
-        self.benchmark = None           # a BaselineRunner while one is attached
+        self.benchmark = None           # a BenchmarkHost on a benchmark server (--baseline)
         self.connection_test_lock = threading.Lock()
         self.checked_session: FlightSession | None = None
         self.checked_route: tuple[str, str] | None = None
@@ -308,19 +310,38 @@ class WebApp:
 
     def benchmarks(self) -> dict | None:
         """Baseline runs for the Benchmark page, newest first; `active` is the one still going.
-        None unless a baseline runner is attached (the server was started with --baseline)."""
-        runner = self.benchmark
-        if runner is None:
+        None unless this is a benchmark server (started with --baseline)."""
+        host = self.benchmark
+        if host is None:
             return None
-        live = runner.snapshot()
-        runs = list_runs(runner.folder.parent, runner.folder.name, live)
-        return {"active": runner.folder.name if live["status"] == "running" else None, "runs": runs}
+        live_id, live = host.live()
+        active = live_id if live is not None and live["status"] == "running" else None
+        return {"active": active, "runs": list_runs(host.root, live_id, live)}
 
     def benchmark_run(self, run_id: str) -> dict | None:
-        runner = self.benchmark
-        if runner is None:
+        host = self.benchmark
+        if host is None:
             return None
-        return load_run(runner.folder.parent, run_id, runner.snapshot() if run_id == runner.folder.name else None)
+        live_id, live = host.live()
+        return load_run(host.root, run_id, live if run_id == live_id else None)
+
+    def benchmark_command(self, message: dict) -> tuple[bool, str | None]:
+        """benchmark.start (model, thinking, size) and benchmark.delete (id), on a benchmark server."""
+        host = self.benchmark
+        if host is None:
+            return False, "This flight server is not a benchmark server."
+        try:
+            if message.get("type") == "benchmark.start":
+                model = message.get("model")
+                host.start_size(message.get("size", "quick"), model=model.get("id") if isinstance(model, dict) else None,
+                                effort=message.get("thinking"))
+            else:
+                host.delete(message.get("id"))
+        except ValueError as exc:
+            return False, str(exc)
+        except OSError as exc:
+            return False, f"The run could not be changed: {exc}"
+        return True, None
 
     def set_limits(self, message: dict) -> tuple[bool, str | None]:
         """Change the flight limits from the UI, within their ranges, and keep them."""
