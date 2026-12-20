@@ -73,6 +73,15 @@ Open the right-side live session panel to see the real camera, including
 while the drone is grounded. The backend receives the camera stream on UDP
 `11111`. See the [direct connection plan](../PLAN.md) for a grounded check.
 
+**Wi-Fi drops.** In the first real flights (2026-12-20), the drone's Wi-Fi stopped
+twice just after takeoff. The drone kept hovering and landed itself about 15 s
+later, as a TT does without commands, but its network stayed gone until it was
+switched off and on. While the link is down, Esc, `/land` and `/kill` cannot
+reach it, so fly low over clear space. The cause is not settled: both drops came
+with the battery at 51% or less (it lost about 20% in a 25 s hover), and every
+flight from 66% up was fine, so take off above about 70% for now. Power saving is
+off on the computer's Wi-Fi profile for the drone (`802-11-wireless.powersave 2`).
+
 ## Flight limits
 
 Settings, Safety in the web UI changes these, within the ranges in
@@ -318,7 +327,9 @@ and need no drone.
 
 ## Limits
 
-- Verified in the simulator only. It has not yet flown a physical TT.
+- On a physical TT, only takeoff, hover, landing, turns, and climbs and descents
+  have flown so far (2026-12-20). Horizontal moves, stopping mid-move and
+  natural-language plans are verified in the simulator only.
 - The simulator uses speed- and acceleration-limited motion with estimated timing
   and banking; it is not calibrated to hardware. See [simulator assumptions](../docs/simulator.md).
   It does not model wind, obstacles, collisions, or full flight-controller dynamics.
