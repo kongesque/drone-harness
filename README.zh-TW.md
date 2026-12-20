@@ -6,40 +6,61 @@
 
 ## 飛行代理架構
 
-`FlightSession` 一次協調一個飛行請求，管理對話紀錄，並決定計畫何時可以執行。
-DeepSeek 負責提出計畫，伺服器負責驗證計畫與操控無人機。
+`FlightSession` 一次管理一個飛行請求與其對話紀錄。它先透過規劃迴圈產生通過檢查的計畫，
+再交給執行器逐步執行。操作者送出新請求時才會開始下一次飛行流程。
 [工作階段程式碼](server/src/drone_harness/mission.py)
+
+### 規劃迴圈
 
 ```mermaid
 flowchart TD
-    UI["React 網頁介面"] <-->|"指令與事件"| Bridge["HTTP API 與事件轉接層"]
-    Bridge <--> Session[FlightSession]
-    Session <-->|"規劃、審查與釐清"| Planner["DeepSeek 規劃器"]
-    Session <-->|"編譯與推演"| DSL["飛行 DSL 與飛行限制"]
-    Session <-->|"核准的步驟與結果"| Executor["飛行執行器"]
-    Executor <-->|"SDK 指令與遙測"| Driver["Tello 驅動程式"]
-    Driver --- Sim["模擬器"]
-    Driver --- TT[RoboMaster TT]
+    Request(["操作者提出請求"]) -->|"自然語言"| Draft["請 DeepSeek 擬定草案"]
+    Request -->|"預設計畫或直接輸入 DSL"| Gate["檢查最終計畫並套用核准設定"]
+    Draft -->|"DSL 計畫"| Check{"編譯並推演草案"}
+    Draft -->|"提出問題"| Reply["請操作者補充資訊"]
+    Check -->|"未通過，回傳原因"| Draft
+    Check -->|"通過"| Review["選用的審查與修訂檢查"]
+    Review -->|"提出問題"| Reply
+    Reply -->|"收到回答，更新規劃資訊"| Draft
+    Review -->|"選定 DSL 計畫"| Gate
+    Gate -->|"通過檢查，並在需要時獲得核准"| Execute(["進入執行迴圈"])
+    Gate -->|"未通過、遭拒絕或等待核准逾時"| Stop(["結束請求"])
 ```
 
-1. **擬定計畫。** 規劃器根據操作者指令、目前的飛行狀態、任務對話紀錄和可用的飛行技能，
-   以飛行專用語言（DSL）擬定計畫，或請操作者補充資訊。工作階段會等操作者回答後再繼續。
-   [規劃器](server/src/drone_harness/planner/llm.py)
-2. **驗證計畫。** 編譯器將複合技能和重複指令展開成個別步驟，再從目前的位置和姿態推演各步驟是否符合飛行限制。
-   工作階段可把退回原因交給規劃器重新擬定。選用的 LLM 審查可提出修訂或要求補充資訊。
-   修訂計畫、預設計畫和手動輸入的 DSL 都經過相同檢查。
-   [編譯器與飛行限制](server/src/drone_harness/flight/dsl.py)
-3. **核准與執行。** 工作階段驗證最終計畫並套用核准設定。實體無人機預設需要操作者核准。
-   執行器依序執行檢查通過的步驟，模擬器和實體無人機使用相同的驅動程式介面。
-   [執行器](server/src/drone_harness/flight/executor.py)
-4. **確認與回應。** 執行器以最新遙測資料確認高度和航向，必要時可依規則修正一次。
-   水平位置根據已下達的移動指令推算。步驟失敗會結束當次飛行，Hold 或 Land 可中斷等待模型回覆或執行中的飛行。
-   工作階段會記錄執行的步驟和結果，供下次規劃時參考。
-   [驅動程式](server/src/drone_harness/drone/driver.py)
+每次擬定草案時，規劃器會收到目前的飛行狀態、可用的飛行技能和對話紀錄。
+編譯器將 DSL 展開成個別步驟，飛行限制檢查則從目前估計的位置和姿態推演各步驟。
+互動規劃最多嘗試四次、提問兩次。
+草案若未通過，退回原因會提供給下一次規劃。若審查提出的修訂版未通過，則保留原本有效的草案。
+嘗試次數用完或操作者跳過問題時，當次請求結束。預設計畫和手動輸入的 DSL 也適用最終檢查與核准設定。
+實體飛行預設須由操作者核准。
+[規劃與核准程式碼](server/src/drone_harness/mission.py) ·
+[DSL 編譯器與飛行限制](server/src/drone_harness/flight/dsl.py)
 
-瀏覽器傳送指令並呈現伺服器的事件串流。事件轉接層發布規劃、步驟和遙測事件。
-SQLite 儲存事件紀錄供重播，也保留對話紀錄以接續任務。
-[事件規格](docs/event-contract.md)
+### 執行迴圈
+
+```mermaid
+flowchart TD
+    Start(["已核准的計畫"]) --> Step["透過 TelloDriver 執行下一個步驟"]
+    Step --> Check["檢查遙測資料或 SDK 回應"]
+    Check -->|"可修正的高度或航向偏差"| Correct["修正一次，再讀取遙測資料"]
+    Check -->|"無須修正或無法修正"| Result{"步驟結果"}
+    Correct --> Result
+    Result -->|"可繼續，且還有步驟"| Step
+    Result -->|"完成最後一步、失敗或取消"| Report(["回報執行結果"])
+```
+
+模擬器和實體 TT 使用相同的驅動程式介面。執行器可在當前步驟修正高度或航向。
+收到水平移動的確認後，計畫可繼續執行，位置則根據移動指令推算。步驟失敗會結束執行。
+Hold 或 Land 可中斷執行或等待模型回覆的程序。
+[執行器](server/src/drone_harness/flight/executor.py) ·
+[Tello 驅動程式](server/src/drone_harness/drone/driver.py)
+
+### 接續任務
+
+事件轉接層將規劃狀態、步驟結果和遙測資料傳送給 React 網頁介面。執行結束後，
+工作階段把已執行的步驟和結果加入對話紀錄。操作者送出後續指令時，
+新的規劃迴圈會以這些紀錄和目前的飛行狀態為依據。SQLite 儲存事件紀錄供重播，
+也保留對話紀錄以接續任務。[事件規格](docs/event-contract.md)
 
 **目前狀態：** 在模擬器中可正常運作。2026-12-20 首次在實體 TT 上試飛：起飛、懸停、旋轉、
 升降、前後移動、Esc 暫停與自然語言計畫皆已試過。

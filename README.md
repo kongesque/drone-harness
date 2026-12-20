@@ -6,47 +6,66 @@ A natural-language flight harness for the DJI RoboMaster TT and its simulator.
 
 ## Harness architecture
 
-`FlightSession` coordinates one active run at a time, owns the conversation
-history, and decides when a plan can fly. DeepSeek proposes the plan. The
-server validates it and controls the aircraft. [Session code](server/src/drone_harness/mission.py)
+`FlightSession` owns one active run and its conversation history. It runs a
+planning loop to produce a checked plan, then hands that plan to the executor's
+step loop. A new operator request starts the next run.
+[Session code](server/src/drone_harness/mission.py)
+
+### Planning loop
 
 ```mermaid
 flowchart TD
-    UI[React UI] <-->|Commands and events| Bridge[HTTP API and event bridge]
-    Bridge <--> Session[FlightSession]
-    Session <-->|Draft, review, clarify| Planner[DeepSeek planner]
-    Session <-->|Compile and dry-run| DSL[Flight DSL and envelope]
-    Session <-->|Approved steps and results| Executor[Flight executor]
-    Executor <-->|SDK commands and telemetry| Driver[Tello driver]
-    Driver --- Sim[Simulator]
-    Driver --- TT[RoboMaster TT]
+    Request([Operator request]) -->|Natural language| Draft[Ask DeepSeek for a draft]
+    Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
+    Draft -->|DSL plan| Check{Compile and dry-run draft}
+    Draft -->|Question| Reply[Ask operator for clarification]
+    Check -->|Rejected — send reason back| Draft
+    Check -->|Valid| Review[Optional review and revision check]
+    Review -->|Question| Reply
+    Reply -->|Answer — update context| Draft
+    Review -->|Selected DSL plan| Gate
+    Gate -->|Valid and approved when required| Execute([Start executor])
+    Gate -->|Invalid or approval declined or timed out| Stop([End run])
 ```
 
-1. **Draft.** The planner gets the instruction, the current aircraft state, the
-   mission history, and the allowed flight skills. It returns a plan in the
-   flight domain-specific language (DSL) or asks a clarification question. The
-   session waits for the operator's answer. [Planner](server/src/drone_harness/planner/llm.py)
-2. **Validate.** The compiler expands composite skills and repeats into
-   individual steps. The envelope check dry-runs those steps from the current
-   pose. The session can send a rejection reason back to the planner for
-   another draft. The optional LLM review can propose a revision or ask a
-   question. Revisions, presets, and hand-written DSL all go through the same
-   checks. [Compiler and envelope](server/src/drone_harness/flight/dsl.py)
-3. **Approve and fly.** The session checks the final plan and applies the
-   approval policy. The server requires approval for real flights by default.
-   The executor runs the checked steps in order through the same driver
-   interface for simulated and physical flights. [Executor](server/src/drone_harness/flight/executor.py)
-4. **Verify and respond.** The executor uses fresh telemetry to check height and
-   heading and can try one rule-based correction. Horizontal position is
-   dead-reckoned from commanded moves. A failed step ends the run, and Hold or
-   Land can interrupt the wait for a model reply or cancel execution. The session
-   records what ran and the outcome as context for the next instruction.
-   [Driver](server/src/drone_harness/drone/driver.py)
+On each attempt, the planner gets the current aircraft state, allowed flight
+skills, and conversation history. The compiler expands the DSL into steps. The
+envelope check dry-runs those steps from the current estimated pose. Interactive
+planning allows up to four attempts and two clarification questions. A rejected draft
+feeds its error back into the next attempt. A rejected review revision leaves
+the original valid draft in place. If planning runs out of attempts or the
+operator skips a question, the run ends. The final check and approval policy
+also apply to presets and direct DSL. Real flights require approval by default.
+[Planning and approval code](server/src/drone_harness/mission.py) ·
+[DSL compiler and envelope](server/src/drone_harness/flight/dsl.py)
 
-The browser posts commands and renders the server's event stream. The bridge
-publishes planning, task, and telemetry events. SQLite stores the event log for
-replay and the conversation history for follow-up instructions.
-[Event contract](docs/event-contract.md)
+### Execution loop
+
+```mermaid
+flowchart TD
+    Start([Approved plan]) --> Step[Run next step through TelloDriver]
+    Step --> Check[Check telemetry or SDK response]
+    Check -->|Correctable height or heading error| Correct[Apply one correction and read telemetry again]
+    Check -->|No correction| Result{Step result}
+    Correct --> Result
+    Result -->|Accepted and more steps remain| Step
+    Result -->|Last step finished, failure, or cancellation| Report([Report run outcome])
+```
+
+The same driver interface serves the simulator and the physical TT. The executor
+can correct height or heading within the current step. An acknowledged horizontal
+move can advance the plan, with position estimated from commanded motion.
+A failed step ends execution. Hold or Land can interrupt execution or the wait
+for a model reply. [Executor](server/src/drone_harness/flight/executor.py) ·
+[Tello driver](server/src/drone_harness/drone/driver.py)
+
+### Feedback between runs
+
+The bridge streams planning, step results, and telemetry to the React UI. After
+execution, the session adds the steps that ran and the outcome to its conversation
+history. A follow-up request feeds that history and the current aircraft state into
+a new planning loop. SQLite stores the event log for replay and the conversation
+history for resuming a mission. [Event contract](docs/event-contract.md)
 
 **Status:** works in the simulator. First flown on a real TT on 2026-12-20: takeoff,
 hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans.
