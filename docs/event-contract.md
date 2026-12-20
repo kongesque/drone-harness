@@ -15,7 +15,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), and how much it thinks by default (`thinking`) |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), how much it thinks by default (`thinking`), and whether this is a non-interactive baseline episode (`benchmark`) |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. `holding` from the supervisor means a landing failed: nothing new flies and `/land` can be sent again. |
@@ -121,6 +121,6 @@ Inactive viewers also expire.
 - `safety.release` semantics (what resumes after a hold) are assumed.
 - `move` actions (forward and back) are in the vocabulary but their verification is always `unverified`.
 - `limits` carries altitude and takeoff battery, and optionally the flight radius, whether flips are allowed (`allowFlips`), the move speed (`speedCmS`), the landing battery (`landBatteryPct`), and whether plans on the drone wait for approval (`approvePlans`). Logs saved before a field existed lack it. Add fields as the safety layer grows.
-- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
+- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`), whether natural-language planning is on (`llm`), and whether the session is a non-interactive baseline episode (`benchmark`).
 - The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.
 - Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

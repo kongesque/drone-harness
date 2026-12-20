@@ -56,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--start needs --baseline")
     if args.baseline and args.drone:
         parser.error("--baseline runs in the simulator only")
+    if args.time_scale <= 0:
+        parser.error("--time-scale must be positive")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
     height, radius = {"tt": (3.0, 5.0), "full": (6.5, 10.0)}[args.suite] if args.baseline else (2.5, 5.0)
     given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius),
@@ -188,10 +190,15 @@ def main(argv: list[str] | None = None) -> int:
                   f"{result['strict_passed']} also followed a reference path. "
                   f"Results: {runner.folder}", flush=True)
 
-        host = BenchmarkHost(planner, runtime_dir=ROOT / "runtime", envelope=envelope, suite=args.suite,
-                             categories=tuple(c.strip() for c in args.categories.split(",") if c.strip()),
-                             time_scale=args.time_scale, one_shot=args.one_shot,
-                             on_session=lambda s: setattr(app, "session", s), on_done=finished)
+        try:
+            host = BenchmarkHost(planner, runtime_dir=ROOT / "runtime", envelope=envelope, suite=args.suite,
+                                 categories=tuple(c.strip() for c in args.categories.split(",") if c.strip()),
+                                 time_scale=args.time_scale, one_shot=args.one_shot,
+                                 on_session=lambda s: setattr(app, "session", s), on_done=finished)
+        except ValueError as exc:
+            app.shutdown()
+            print(f"Could not configure the benchmark server: {exc}", file=sys.stderr)
+            return 1
         app.benchmark = host
         print(f"Benchmark server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
               f"Results go to {host.root}", flush=True)

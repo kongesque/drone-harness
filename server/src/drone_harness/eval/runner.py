@@ -48,7 +48,8 @@ class BaselineRunner:
         self.suite = suite
         self.on_session = on_session or (lambda session: None)
         self.folder = runtime_dir / "baselines" / datetime.now().strftime("%Y%m%d_%H%M%S")
-        (self.folder / "episodes").mkdir(parents=True)
+        self.folder.mkdir(parents=True)
+        (self.folder / "episodes").mkdir()
         self._cancel = threading.Event()
         self._lock = threading.Lock()
         self.session: FlightSession | None = None
@@ -56,7 +57,7 @@ class BaselineRunner:
         self.progress = {
             "status": "running", "mode": "one_shot" if one_shot else "agentic", "suite": suite,
             "model": getattr(planner, "model", None), "thinking": getattr(planner, "effort", None),
-            "scenario_count": len(scenarios),
+            "started": self._started, "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
             "passed": 0, "failed": 0, "strict_passed": 0, "provider_errors": 0, "by_category": {}, "current": None,
             "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
@@ -72,19 +73,23 @@ class BaselineRunner:
     # ---- control -------------------------------------------------------------
     def snapshot(self) -> dict:
         with self._lock:
-            return {**self.progress, "elapsed_s": round(time.time() - self._started),
+            elapsed = (round(time.time() - self._started)
+                       if self.progress["status"] == "running" else self.progress["elapsed_s"])
+            return {**self.progress, "elapsed_s": elapsed,
                     "by_category": {k: dict(v) for k, v in self.progress["by_category"].items()}}
 
     def cancel(self):
         with self._lock:
             self.progress["cancel_requested"] = True
-        self._cancel.set()
-        if self.session is not None:
-            self.session.land()
+            self._cancel.set()
+            session = self.session
+        if session is not None and not session.drone.emergency_requested:
+            session.land()
 
     @property
     def running(self) -> bool:
-        return self.progress["status"] == "running"
+        with self._lock:
+            return self.progress["status"] == "running"
 
     # ---- run -----------------------------------------------------------------
     def run(self):
@@ -98,21 +103,37 @@ class BaselineRunner:
                     with self._lock:
                         self.progress["current"] = {"index": index, "repetition": repetition, "id": scenario.id,
                                                     "category": scenario.category, "command": scenario.command}
-                    self._record(self._episode(index, repetition, scenario))
+                    record = self._episode(index, repetition, scenario)
+                    if record is not None:
+                        self._record(record)
+                if self._cancel.is_set():
+                    break
             status = "cancelled" if self._cancel.is_set() else "completed"
         except Exception as exc:  # keep partial results; report why it stopped
             status = "error"
             with self._lock:
                 self.progress["error"] = f"{type(exc).__name__}: {exc}"
+        elapsed = round(time.time() - self._started)
         with self._lock:
-            self.progress.update(status=status, current=None)
-        _write_json(self.folder / "summary.json", self.snapshot())
+            final = {**self.progress, "status": status, "current": None, "elapsed_s": elapsed,
+                     "by_category": {k: dict(v) for k, v in self.progress["by_category"].items()}}
+        try:
+            _write_json(self.folder / "summary.json", final)
+        except OSError:
+            pass
+        with self._lock:
+            self.progress.update(status=status, current=None, elapsed_s=elapsed)
         return self.snapshot()
 
-    def _episode(self, index: int, repetition: int, scenario: Scenario) -> dict:
+    def _episode(self, index: int, repetition: int, scenario: Scenario) -> dict | None:
+        if self._cancel.is_set():
+            return None
         ts = self.time_scale
         driver = TelloDriver.open("sim", time_scale=ts, speed_cm_s=self.speed_cm_s, keepalive_s=5 * ts)
         driver.connect()
+        if self._cancel.is_set():
+            driver.close()
+            return None
         sim = driver.tello
         init = scenario.initial_state or {}
         north, east = (init.get("position_ne_m") or [0.0, 0.0])
@@ -127,25 +148,39 @@ class BaselineRunner:
                                 interactive=False, one_shot=self.one_shot)
         session.history = [{"role": "assistant", "kind": "history_seed", "content": line}
                            for line in scenario.visible_history]
-        self.session = session
+        with self._lock:
+            if self._cancel.is_set():
+                session.close()
+                return None
+            self.session = session
         self.on_session(session)
         started = time.monotonic()
         executing = lambda: session.run is not None and session.run.phase == "executing"
         with TruthRecorder(sim, time_scale=ts, active=executing) as recorder:
-            session.submit(scenario.command)
+            with self._lock:
+                if self._cancel.is_set():
+                    self.session = None
+                    session.close()
+                    return None
+                session.submit(scenario.command)
             deadline = started + max(60.0, scenario.timeout_s)
             time.sleep(0.05)
-            while session.busy and time.monotonic() < deadline:
+            while session.busy and not self._cancel.is_set() and time.monotonic() < deadline:
                 time.sleep(0.05)
-            timed_out = session.busy
+            timed_out = session.busy and not self._cancel.is_set()
             if timed_out:
                 session.land()
-                while session.busy:
-                    time.sleep(0.05)
+            land_deadline = time.monotonic() + 15.0
+            while session.busy and time.monotonic() < land_deadline:
+                time.sleep(0.05)
         run = session.run
         events = session.events_after(0)
         llm = [e for e in events if e["type"] == "llm.call_finished"]
+        with self._lock:
+            self.session = None
         session.close()  # lands if still flying (cleanup is not graded)
+        if not timed_out and self._cancel.is_set() and (run is None or run.result == "cancelled"):
+            return None
         metrics = recorder.metrics()
         passed, checks = grade(scenario.oracle, metrics, run.plan if run else None)
         strict = path_check(recorder.samples, scenario.reference_plans, scenario.initial_state)

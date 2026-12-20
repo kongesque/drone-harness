@@ -37,6 +37,8 @@ def load_scenarios(categories: tuple[str, ...] = CATEGORIES, suite: str = "tt") 
         raise ValueError(f"Unknown suite {suite!r}; choose from {', '.join(SUITES)}")
     scenarios: list[Scenario] = []
     for category in categories:
+        if category not in CATEGORIES:
+            raise ValueError(f"Unknown category {category!r}; choose from {', '.join(CATEGORIES)}")
         data = json.loads(files("drone_harness.eval").joinpath(f"{SUITES[suite]}/{category}.json").read_text("utf-8"))
         for raw in data["episodes"]:
             scenarios.append(Scenario(

@@ -30,7 +30,7 @@ from drone_harness.api.bridge import ContractBridge
 from drone_harness.chats import ChatStore
 from drone_harness.drone.camera import CameraUnavailable, TelloCamera
 from drone_harness.drone.connection import ConnectionCheckError, check_drone, direct_camera
-from drone_harness.drone.driver import DroneError
+from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.eval.results import list_runs, load_run
 from drone_harness.flight.dsl import Envelope
 from drone_harness.flight.limits import parse_limits, ui_limits
@@ -95,12 +95,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/ui/limits":
             return self._json(200, ui_limits(self.app.session.envelope))
         if url.path == "/api/ui/chats":
-            store = self.app.store
+            store = self.app.store if self.app.benchmark is None else None
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
                                     "chats": store.list() if store else [],
                                     "benchmark": self.app.benchmark is not None})
         if url.path.startswith("/api/ui/chats/"):
-            chat = self.app.store.get(url.path.removeprefix("/api/ui/chats/")) if self.app.store else None
+            store = self.app.store if self.app.benchmark is None else None
+            chat = store.get(url.path.removeprefix("/api/ui/chats/")) if store else None
             if chat is None:
                 return self._json(404, {"error": "No such mission"})
             return self._json(200, chat)
@@ -244,11 +245,17 @@ class Handler(BaseHTTPRequestHandler):
         kind = message.get("type")
         benchmark = self.app.benchmark
         if benchmark is not None and benchmark.running:
-            if kind == "safety.stop" and message.get("action") in ("hold", "land"):
+            if kind == "safety.stop" and message.get("action") in ("hold", "land", "kill"):
+                if message.get("action") == "kill":
+                    try:
+                        self.app.session.emergency()
+                    except DroneError:
+                        pass
                 benchmark.cancel()
                 return self._json(202, {"accepted": True})
-            if kind in ("run.start", "plan.approve", "user.message", "safety.release", "drone.switch",
-                        "drone.reset", "limits.set"):
+            if kind in ("run.start", "plan.approve", "plan.reject", "user.message", "question.skip",
+                        "safety.release", "drone.switch", "drone.reset", "limits.set",
+                        "chat.new", "chat.resume", "chat.delete_all"):
                 return self._json(409, {"accepted": False, "reason": "A baseline is running. Stop it first."})
         if kind in ("benchmark.start", "benchmark.delete"):
             accepted, reason = self.app.benchmark_command(message)
@@ -271,6 +278,9 @@ class WebApp:
                  save_limits: Callable[[Envelope], None] | None = None,
                  nearby: Callable[[], bool] | None = None):
         self._session = None
+        self._benchmark = None          # a BenchmarkHost on a benchmark server (--baseline)
+        self._sim_defaults = (session.drone.time_scale, session.drone.keepalive_s,
+                              session._approval, session.review_enabled)
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
@@ -279,15 +289,14 @@ class WebApp:
         self.store = store              # saved missions; None keeps nothing
         self.name_missions = name_missions  # the planner's LLM names each new saved mission
         self.bridge: ContractBridge | None = None
+        self.stopped = threading.Event()
         self.session = session          # replaced per episode during a baseline
-        self.benchmark = None           # a BenchmarkHost on a benchmark server (--baseline)
         self.connection_test_lock = threading.Lock()
         self.checked_session: FlightSession | None = None
         self.checked_route: tuple[str, str] | None = None
         self.connection_camera = direct_camera(self.connection_test_lock, lambda: self.checked_route)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, app=self))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        self.stopped = threading.Event()
 
     @property
     def session(self) -> FlightSession:
@@ -298,15 +307,47 @@ class WebApp:
         """Each session gets its own contract bridge; the React UI restarts on its session.started."""
         if session is self._session:
             return
-        old = self.bridge
+        old_session, old_bridge = self._session, self.bridge
         self._session = session
         # Baseline episodes are not missions anyone typed, so they are not saved as chats.
-        saving = self.store if getattr(self, "benchmark", None) is None else None
+        saving = self.store if self._benchmark is None else None
         planner = session.planner
         titler = planner.title if self.name_missions and saving is not None and planner is not None else None
         self.bridge = ContractBridge(session, saving, titler=titler)
-        if old is not None:
-            old.close()
+        if old_bridge is not None:
+            old_bridge.close()
+        if old_session is not None:
+            old_session.close()
+        if self.stopped.is_set():
+            self.bridge.close()
+            session.close()
+
+    @property
+    def benchmark(self):
+        return self._benchmark
+
+    @benchmark.setter
+    def benchmark(self, host):
+        self._benchmark = host
+        if host is not None:
+            host.on_finish = self._restore_idle_session
+            if self.bridge is not None:
+                self.bridge.store = None
+
+    def _idle_sim_session(self) -> FlightSession:
+        time_scale, keepalive_s, approval, review = self._sim_defaults
+        host = self._benchmark
+        envelope = host.envelope if host is not None else self._session.envelope
+        planner = host.planner if host is not None else self._session.planner
+        driver = TelloDriver.open("sim", time_scale=time_scale, speed_cm_s=envelope.speed_cm_s,
+                                  keepalive_s=keepalive_s)
+        driver.connect()
+        return FlightSession(driver, planner=planner, envelope=envelope,
+                             require_approval=approval, review=review)
+
+    def _restore_idle_session(self):
+        if not self.stopped.is_set():
+            self.session = self._idle_sim_session()
 
     def benchmarks(self) -> dict | None:
         """Baseline runs for the Benchmark page, newest first; `active` is the one still going.
@@ -316,7 +357,9 @@ class WebApp:
             return None
         live_id, live = host.live()
         active = live_id if live is not None and live["status"] == "running" else None
-        return {"active": active, "runs": list_runs(host.root, live_id, live)}
+        return {"active": active, "model": getattr(host.planner, "model", None),
+                "thinking": getattr(host.planner, "effort", None),
+                "runs": list_runs(host.root, live_id, live)}
 
     def benchmark_run(self, run_id: str) -> dict | None:
         host = self.benchmark
@@ -332,9 +375,20 @@ class WebApp:
             return False, "This flight server is not a benchmark server."
         try:
             if message.get("type") == "benchmark.start":
+                if not host.running and (self.session.busy or self.session.drone.flying):
+                    return False, "Finish the mission and land before starting a baseline."
+                size = message.get("size", "quick")
+                if not isinstance(size, str):
+                    return False, f"Unknown run size {size!r}."
                 model = message.get("model")
-                host.start_size(message.get("size", "quick"), model=model.get("id") if isinstance(model, dict) else None,
-                                effort=message.get("thinking"))
+                if model is not None:
+                    if not isinstance(model, dict) or not isinstance(model.get("id"), str) or not model["id"]:
+                        return False, "Name the model by its id."
+                    model = model["id"]
+                effort = message.get("thinking")
+                if effort is not None and (not isinstance(effort, str) or not effort):
+                    return False, f"Unknown thinking level {effort!r}."
+                host.start_size(size, model=model, effort=effort)
             else:
                 host.delete(message.get("id"))
         except ValueError as exc:
@@ -398,7 +452,7 @@ class WebApp:
             if kind == "tt" and not drone.reading()["fresh"]:
                 drone.reconnect()
             return True, None
-        if self.new_session is None:
+        if self.new_session is None and not (kind == "sim" and fresh):
             return False, "This server cannot switch. Restart it to change."
         if session.busy or drone.flying:
             return False, NOT_IDLE_TO_RESET if fresh else NOT_IDLE
@@ -410,7 +464,7 @@ class WebApp:
         if not self.connection_test_lock.acquire(blocking=False):
             return False, "The aircraft is busy. Try again in a moment."
         try:
-            new = self.new_session(kind)
+            new = self.new_session(kind) if self.new_session is not None else self._idle_sim_session()
         except OSError:
             return False, NOT_CONNECTED
         finally:
@@ -418,8 +472,7 @@ class WebApp:
         if session.busy or self.stopped.is_set():  # something started while we were connecting
             new.close()
             return False, NOT_IDLE_TO_RESET if fresh else NOT_IDLE
-        self.session = new
-        session.close()
+        self.session = new  # closes the old session
         return True, None
 
     def serve_forever(self):
@@ -432,8 +485,8 @@ class WebApp:
         if self.stopped.is_set():
             return
         self.stopped.set()
-        if self.benchmark is not None and self.benchmark.running:
-            self.benchmark.cancel()
+        if self.benchmark is not None:
+            self.benchmark.stop()
         self.session.close()  # lands if flying
         self.connection_camera.close()
         self.bridge.close()
