@@ -15,27 +15,31 @@ step loop. A new operator request starts the next run.
 
 ```mermaid
 flowchart TD
-    Request([Operator request]) -->|Natural language| Draft[Ask DeepSeek for a draft]
+    Request([Operator request]) -->|Natural language| Budget{Planning attempt remaining?}
     Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
+    Budget -->|Yes| Draft[Ask DeepSeek for a draft]
+    Budget -->|Exhausted| Stop([End run])
     Draft -->|DSL plan| Check{Compile and dry-run draft}
-    Draft -->|Question| Reply[Ask operator for clarification]
-    Check -->|Rejected — send reason back| Draft
+    Draft -->|Question| Reply[Resolve clarification]
+    Draft -->|Model error or cancellation| Stop
+    Check -->|Rejected — carry reason forward| Budget
     Check -->|Valid| Review[Optional review and revision check]
     Review -->|Question| Reply
-    Reply -->|Answer — update context| Draft
+    Reply -->|Answer — update context| Budget
+    Reply -->|Skipped, timed out, or unavailable| Stop
     Review -->|Selected DSL plan| Gate
     Gate -->|Valid and approved when required| Execute([Start executor])
-    Gate -->|Invalid or approval declined or timed out| Stop([End run])
+    Gate -->|Invalid or approval withheld| Stop
 ```
 
 On each attempt, the planner gets the current aircraft state, allowed flight
 skills, and conversation history. The compiler expands the DSL into steps. The
 envelope check dry-runs those steps from the current estimated pose. Interactive
-planning allows up to four attempts and two clarification questions. A rejected draft
-feeds its error back into the next attempt. A rejected review revision leaves
-the original valid draft in place. If planning runs out of attempts or the
-operator skips a question, the run ends. The final check and approval policy
-also apply to presets and direct DSL. Real flights require approval by default.
+planning allows four planner calls in total, including calls that lead to a
+clarification question. At most two questions are shown to the operator. If the
+review fails or its revision is invalid, the session keeps the valid draft. The
+final check and approval policy also apply to presets and direct DSL. Real flights
+require approval by default.
 [Planning and approval code](server/src/drone_harness/mission.py) ·
 [DSL compiler and envelope](server/src/drone_harness/flight/dsl.py)
 
@@ -43,29 +47,33 @@ also apply to presets and direct DSL. Real flights require approval by default.
 
 ```mermaid
 flowchart TD
-    Start([Approved plan]) --> Step[Run next step through TelloDriver]
-    Step --> Check[Check telemetry or SDK response]
+    Start([Approved plan]) --> Ready{Pre-step checks}
+    Ready -->|Clear| Step[Run next step through TelloDriver]
+    Ready -->|Cancellation or low-battery landing| Report([Report run outcome])
+    Step --> Check[Evaluate SDK response and applicable telemetry]
     Check -->|Correctable height or heading error| Correct[Apply one correction and read telemetry again]
-    Check -->|No correction| Result{Step result}
+    Check -->|Correction unnecessary or unavailable| Result{Step result}
     Correct --> Result
-    Result -->|Accepted and more steps remain| Step
-    Result -->|Last step finished, failure, or cancellation| Report([Report run outcome])
+    Result -->|Accepted and more steps remain| Ready
+    Result -->|Last step finished, failure, or cancellation| Report
 ```
 
-The same driver interface serves the simulator and the physical TT. The executor
-can correct height or heading within the current step. An acknowledged horizontal
-move can advance the plan, with position estimated from commanded motion.
-A failed step ends execution. Hold or Land can interrupt execution or the wait
-for a model reply. [Executor](server/src/drone_harness/flight/executor.py) ·
+The same driver interface serves the simulator and the physical TT. For a
+horizontal move, the executor still verifies height using fresh telemetry. It marks
+horizontal distance as unverified and the driver estimates position from commanded
+motion. Hold, Land, and Emergency can interrupt execution or a wait for model or
+operator input. Hold blocks new runs until released. Land requests a landing,
+and Emergency blocks new runs until restart. [Executor](server/src/drone_harness/flight/executor.py) ·
 [Tello driver](server/src/drone_harness/drone/driver.py)
 
 ### Feedback between runs
 
 The bridge streams planning, step results, and telemetry to the React UI. After
-execution, the session adds the steps that ran and the outcome to its conversation
-history. A follow-up request feeds that history and the current aircraft state into
-a new planning loop. SQLite stores the event log for replay and the conversation
-history for resuming a mission. [Event contract](docs/event-contract.md)
+execution, the session adds the accepted steps and the run outcome to its
+conversation history. On a follow-up request, the planner receives the latest
+12 history items and the current aircraft state. SQLite stores the event log for
+replay and the conversation history for resuming a saved mission.
+[Event contract](docs/event-contract.md)
 
 **Status:** works in the simulator. First flown on a real TT on 2026-12-20: takeoff,
 hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans.
