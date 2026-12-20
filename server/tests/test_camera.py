@@ -103,3 +103,40 @@ def test_new_viewer_restarts_capture_when_an_older_preview_is_stopping(monkeypat
         if stopper.ident is not None:
             stopper.join(timeout=2)
     assert stopped == [True]
+
+
+def test_a_failing_camera_waits_longer_before_each_try(monkeypatch):
+    """Each try costs a streamon and a streamoff on the command link, so failures back off."""
+    from drone_harness.drone import camera as camera_module
+
+    now = [1000.0]
+    monkeypatch.setattr(camera_module.time, "monotonic", lambda: now[0])
+    send = Mock(return_value="error")  # the aircraft refuses streamon every time
+    camera = TelloCamera(send, lambda: "stub")
+
+    def attempt() -> bool:
+        """Ask for a frame, as the UI does; True if that started a try."""
+        try:
+            camera.frame("live")
+        except CameraUnavailable:
+            return False
+        worker = camera._worker
+        if worker:
+            worker.join(2)
+        return True
+
+    try:
+        assert attempt()
+        waits = []
+        for _ in range(5):
+            waited = 0
+            while True:
+                now[0] += 1
+                waited += 1
+                if attempt():
+                    break
+            waits.append(waited)
+        assert waits == [2, 4, 8, 16, 30]
+        assert [call.args[0] for call in send.call_args_list].count("streamon") == 6
+    finally:
+        camera.close()

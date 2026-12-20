@@ -14,6 +14,9 @@ READ_TIMEOUT_S = 2
 SDK_TIMEOUT_S = 2
 STOP_TIMEOUT_S = OPEN_TIMEOUT_S + READ_TIMEOUT_S + 3 * SDK_TIMEOUT_S
 RETIRED_TIMEOUT_S = 15
+# After a failure the next try waits RETRY_MIN_S, doubling with each failure in a row up to RETRY_MAX_S:
+# every retry costs a `streamon` and a `streamoff` on the command link the flight depends on.
+RETRY_MIN_S, RETRY_MAX_S = READ_TIMEOUT_S, 30
 FRAME_INTERVAL_S = 1 / 8
 LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +35,7 @@ class TelloCamera:
         self._viewers: dict[str, float] = {}
         self._retired: dict[str, float] = {}
         self._failed_at = float("-inf")
+        self._failures = 0                    # in a row; a decoded frame resets it
         self._failure = "Drone camera unavailable."
         self._frame_at = float("-inf")
         self._frame: bytes | None = None
@@ -45,13 +49,19 @@ class TelloCamera:
             self._expire_viewers(now)
             if viewer in self._retired:
                 raise CameraUnavailable("This camera preview has ended.")
-            if now - self._failed_at < READ_TIMEOUT_S:
+            if now - self._failed_at < self._retry_after_s():
                 raise CameraUnavailable(self._failure)
             self._viewers[viewer] = now
             if self._worker is None:
                 self._start_worker()
             self._lock.notify_all()
             return self._frame if now - self._frame_at < READ_TIMEOUT_S else None
+
+    def _retry_after_s(self) -> float:
+        """How long after the latest failure the next try waits (see RETRY_MIN_S)."""
+        if not self._failures:
+            return 0.0
+        return min(RETRY_MAX_S, RETRY_MIN_S * 2 ** (self._failures - 1))
 
     def _expire_viewers(self, now: float):
         self._viewers = {viewer: seen for viewer, seen in self._viewers.items() if now - seen < IDLE_TIMEOUT_S}
@@ -97,6 +107,7 @@ class TelloCamera:
                     with self._lock:
                         self._frame = jpeg
                         self._frame_at = last_frame = now
+                        self._failures = 0
                 if self._wanted():
                     raise CameraUnavailable("The aircraft video stream ended.")
         except Exception as exc:
@@ -110,6 +121,7 @@ class TelloCamera:
                     else:
                         self._failure = "Could not read the camera stream. Check the aircraft's Wi-Fi and UDP 11111."
                     self._failed_at = time.monotonic()
+                    self._failures += 1
         finally:
             with self._lock:
                 self._frame = None
@@ -123,7 +135,7 @@ class TelloCamera:
                     self._worker = None
                     now = time.monotonic()
                     self._expire_viewers(now)
-                    if not self._closed and self._viewers and now - self._failed_at >= READ_TIMEOUT_S:
+                    if not self._closed and self._viewers and now - self._failed_at >= self._retry_after_s():
                         self._start_worker()
                     self._lock.notify_all()
 

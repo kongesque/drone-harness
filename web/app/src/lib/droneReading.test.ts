@@ -14,6 +14,11 @@ describe('droneGroups', () => {
     ])
   })
 
+  it('says when the ToF has no reading', () => {
+    const rows = droneGroups({ source: 'tt', fresh: true, state: { tof: 6553 } })[0].rows
+    expect(rows.find((row) => row.label === 'Distance to floor')?.value).toBe('No reading')
+  })
+
   it('shows dashes for what the drone did not report', () => {
     expect(droneGroups({ source: 'tt', fresh: true, state: {} })[0].rows[0].value).toBe('—')
   })
