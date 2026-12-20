@@ -139,6 +139,10 @@ class TelloDriver:
             if time.monotonic() >= deadline:
                 raise DroneError("The drone replied, but sends no state packets.")
             time.sleep(0.05)
+        if self._flying and self._on_the_ground():
+            # It landed itself, or was switched off and on, while out of contact. Believing it
+            # still flies would keep the keepalive going and refuse every new plan.
+            self._landed("The drone is on the ground: it came down while out of contact.")
         self._command(f"speed {self.speed_cm_s}")
 
     def close(self):
@@ -278,8 +282,29 @@ class TelloDriver:
     def land(self):
         if not self._flying:
             raise DroneError("Not flying")
-        self._command("land", timeout=15)
+        try:
+            self._command("land", timeout=15)
+        except DroneError:
+            # A drone that came down while out of contact refuses `land`. Fresh telemetry showing
+            # it on the ground settles it; otherwise it may still be up, so /land stays possible.
+            if self.emergency_requested or not self._on_the_ground():
+                raise
+            self._landed("The drone was already on the ground.")
+            return
         self._flying = False
+        self.led(0, 0, 255)
+
+    def _on_the_ground(self) -> bool:
+        """Fresh telemetry shows the drone no higher than AIRBORNE_M. Without it, nothing is known."""
+        if not self.telemetry_fresh:
+            return False
+        height = self.height()
+        return height is not None and height <= AIRBORNE_M
+
+    def _landed(self, notice: str):
+        with self._state_lock:
+            self._flying = False
+        self.notices.append(notice)
         self.led(0, 0, 255)
 
     def emergency(self):

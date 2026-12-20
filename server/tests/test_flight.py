@@ -203,3 +203,41 @@ def test_timeouts_reach_the_sdk_as_whole_seconds(drone, monkeypatch):
     assert all(type(timeout) is int for _, timeout in timeouts)
     assert {("up 40", 7), ("forward 50", 9), ("cw 45", 7)} <= set(timeouts)
 
+
+def _comes_down_out_of_contact(drone):
+    """The drone lands (or is switched off and on) without the driver hearing of it."""
+    drone.tello.send_control_command("land")  # straight to the simulator, past the driver
+
+
+def test_a_drone_that_came_down_out_of_contact_is_landed_on_reconnect(drone):
+    drone.takeoff()
+    _comes_down_out_of_contact(drone)
+    assert drone.flying
+    drone.reconnect()
+    assert not drone.flying
+    assert "out of contact" in drone.notices[-1]
+    drone.takeoff()  # and it can fly again
+    assert drone.flying
+
+
+def test_land_on_a_drone_already_down_counts_as_landed(drone):
+    drone.takeoff()
+    _comes_down_out_of_contact(drone)
+    drone.land()  # the drone itself refuses: "error Motor stop"
+    assert not drone.flying
+    assert "already on the ground" in drone.notices[-1]
+
+
+def test_a_drone_still_in_the_air_stays_flying_on_reconnect(drone):
+    drone.takeoff()
+    drone.reconnect()
+    assert drone.flying
+
+
+def test_an_old_reading_of_the_ground_is_not_trusted(drone, monkeypatch):
+    drone.takeoff()
+    _comes_down_out_of_contact(drone)
+    _freeze_telemetry(drone, monkeypatch)  # the last packet says 0 m, but it is old
+    with pytest.raises(DroneError):
+        drone.land()
+    assert drone.flying  # unknown, so /land can still be tried

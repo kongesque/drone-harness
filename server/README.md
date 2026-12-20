@@ -98,7 +98,9 @@ In flight, every step reads fresh telemetry only. If no state packet has arrived
 for 2 s, the step fails and the drone hovers, rather than climb or turn from an
 old reading. If the takeoff reply is lost, the server treats the drone as flying
 unless fresh telemetry shows it on the ground, so `/land` and the keepalive still
-work.
+work. The same holds when contact is lost in flight: the drone counts as flying
+until it answers again and fresh telemetry shows it on the ground, on reconnect
+or when it refuses `/land`.
 
 ## Options
 
