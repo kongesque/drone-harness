@@ -14,7 +14,7 @@ reliability under matched faults is still open.
 | **1. Natural language to flight** | **Implemented.** DeepSeek drafts a flight DSL plan or asks for clarification. Python compiles and checks the plan before running it through the shared simulator and TT driver. Real flight requires operator approval by default. [Flight session](server/src/drone_harness/mission.py) · [Flight limits](server/README.md#flight-limits) |
 | **2. Verify execution with telemetry** | **Implemented for height and heading.** The executor checks fresh readings and reports deviations. Horizontal moves check height and use SDK acknowledgement for command completion. Horizontal distance remains unverified on the TT, and the driver estimates position from commanded motion. [Flight executor](server/src/drone_harness/flight/executor.py) |
 | **3. Detect and recover from failures** | **Partially implemented.** The executor can apply one rule-based correction for eligible height or heading errors and stops when a step fails. The LLM can revise a rejected plan before flight. The proposed LLM recovery path for replanning remaining tasks from an execution failure is still pending. [Planning and execution](server/README.md#how-a-request-is-flown) |
-| **4. Compare control strategies** | **Benchmark runner implemented.** The simulator runner records ground truth and scores flights against requirements and reference paths across a 75-scenario Talk-to-Fly suite. The matched open-loop, rule-based, and feedback-driven LLM comparison has yet to run. The current `--one-shot` option skips review and planning retries while retaining execution verification. [Baseline evaluation](server/README.md#baseline-evaluation) |
+| **4. Compare control strategies** | **Benchmark runner implemented.** The simulator runner records ground truth and scores flights against requirements and reference paths across a 75-scenario Talk-to-Fly suite. Each run records its model and thinking level, chosen on the web UI's Benchmark page or from the terminal. The comparison across LLM models and the matched open-loop, rule-based, and feedback-driven LLM comparison have yet to run. The current `--one-shot` option skips review and planning retries while retaining execution verification. [Baseline evaluation](server/README.md#baseline-evaluation) |
 
 ## Evidence so far
 
@@ -42,7 +42,8 @@ reliability under matched faults is still open.
 - [x] Exercise telemetry verification, lost replies, and stop behavior with automated fault tests.
 - [x] Demonstrate basic flight and natural-language missions on the physical TT.
 - [ ] Run the full 75-scenario simulator benchmark and archive its configuration and scores.
-- [ ] Add a simulator-only open-loop comparator and bounded LLM replanning from structured execution feedback.
+- [ ] Run the same benchmark across LLM models: DeepSeek Flash and DeepSeek Pro, each with thinking off (Instant) and on (High), with the same suite, repetitions, and flight area. Compare pass rate, reference-path rate, per-category scores, provider errors, LLM calls, and run time. Models from other providers need planner support first.
+- [ ] Add a simulator-only open-loop comparator and bounded LLM replanning from structured execution feedback. [Plan](PLAN.md)
 - [ ] Create labeled, repeatable simulator cases for command delay, command loss, partial completion, and delayed or noisy telemetry.
 - [ ] Run all three strategies with matched initial states, safety envelopes, and fault cases.
 - [ ] Report task success, verification accuracy, recovery rate, safety violation prevention, completion time, and replanning attempts.

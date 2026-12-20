@@ -118,7 +118,7 @@ Use the TT for short demonstrations of **plan → execute → observe → verify
 
 Before claiming physical reliability, measure:
 
-1. Exact aircraft/controller firmware, SDK version, expansion configuration and Wi-Fi band; confirm activation and update tooling works on the available computer/phone.
+1. Exact aircraft/controller firmware, SDK version, expansion configuration and Wi-Fi band; confirm activation and update tooling works on the available computer/phone. **Partly measured** (section 8): SDK 3.0, activated, expansion controller not attached, 2.4 GHz channel 7, mission-pad detection available. The firmware build number and update tooling are still unchecked.
 2. State packet intervals, gaps, command response latency and observation freshness under the intended network load, both with and without video.
 3. Yaw sign/wrap/drift, height noise and settling, and the smallest useful correction. Derive verifier tolerances from these measurements.
 4. Usable equipped flight time and battery reserve across repeated trials; include planning latency and setup time in the budget.
@@ -127,3 +127,19 @@ Before claiming physical reliability, measure:
 Current tooling caveat: DJI's indexed [TT download page](https://www.dji.com/downloads/products/robomaster-tt) labels the Tello app as having discontinued updates, although the fetched page does not consistently expose its app section. Treat current OS/app compatibility as an item to verify directly. This review does not establish a TT-specific end-of-service date.
 
 No application code, reference files or prior design decisions were changed by this research.
+
+## 8. Measured on the project's TT
+
+December 21, 2026: a grounded, read-only check, with the motors off and nothing flown. The computer was joined to `TELLO-616446` on a second (USB) Wi-Fi adapter, without a default route.
+
+| Query | Reply | Meaning |
+|---|---|---|
+| `command` | `ok` | SDK mode entered. The aircraft is activated; an unactivated one replies `unactive`. |
+| `sdk?` | `30` | SDK 3.0 (RoboMaster TT firmware). |
+| `sn?` | `0TQZHAGCNT07AP` | RoboMaster TT serial number. |
+| `battery?`, `wifi?` | `93`, `90` | Battery and Wi-Fi signal-to-noise at the time. |
+| `EXT version?` | `unknown command: EXT` | No expansion controller answering. The SSID is `TELLO-…`, not `RMTT-…`, so the TT runs without the expansion module (no LED matrix or ToF range sensor). Its access point is on 2.4 GHz channel 7. |
+| `mon`, `mdirection 0` | `ok`, `ok` | Mission-pad detection is supported and was enabled with the downward camera; `moff` turned it off again afterwards. |
+| State packet | `mid:-1;x:-100;y:-100;z:-100;mpry:0,0,0;…` | The pad fields are present. `mid:-1` and `-100` mean no pad in view; no pad was under the aircraft. |
+
+There is no SDK query for the firmware build number, so it still needs the Tello app or DJI tooling. Pad detection itself (`mid`, x, y, z over a real pad) is untested.

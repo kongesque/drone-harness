@@ -1,132 +1,122 @@
-# Connect this computer directly to the RoboMaster TT
+# Plan: a full automatic feedback mechanism
 
-## Goal
+**Status:** proposed, not started. [Progress](PROGRESS.md) · [Proposal](docs/proposal.md) ·
+[Connecting to the TT](docs/connect-drone.md)
 
-Run Drone Harness on this Linux computer and connect it to the aircraft over
-the aircraft’s own Wi-Fi. The browser stays on this computer and talks to the
-Python backend through Vite. The Python backend sends SDK traffic directly
-from the computer’s Wi-Fi adapter to the aircraft over UDP. The first
-hardware test ends with the drone grounded.
+## Where it stands
 
-## Starting point
+Drone Harness already has automatic feedback while it flies:
 
-- The web UI on `127.0.0.1:5173` and simulator backend on `127.0.0.1:8766`
-  are running as user services. Keep them available while checking the
-  connection to the aircraft.
-- The Wi-Fi interface is `wlp8s0`. The route to `192.168.10.1` currently
-  goes through the regular Wi-Fi gateway. Ethernet currently has no carrier.
-- With the aircraft powered on, a fresh Wi-Fi scan saw `TELLO-616446`.
-  Association and hardware checks are deferred until a local-console session
-  or a separate internet uplink is available.
-- The existing [real-drone CLI](server/README.md#flying-the-real-drone) and
-  [Tello driver](server/src/drone_harness/drone/driver.py) already implement the
-  SDK connection. Test that path before changing the application.
+- **Every step is verified.** The [executor](server/src/drone_harness/flight/executor.py)
+  reads fresh telemetry after each step and compares it with the target (height and
+  heading on the TT). Each step ends `verified`, `unverified`, `deviated`, `failed`, or
+  `cancelled`, with what was expected and what was observed (`StepResult`).
+- **One rule-based correction.** An eligible height or heading error is corrected once
+  automatically.
+- **Replanning before flight.** A plan the flight-area check rejects goes back to the LLM
+  with the reason, for up to 4 attempts.
 
-## 1. Join the aircraft’s Wi-Fi
+The loop is still open in three places:
 
-Power on the grounded aircraft and close any Tello app or SDK client already
-connected to it. Select `TELLO-616446` in Linux Wi-Fi settings. The default is
-`TELLO-xxxxxx` with the expansion module removed or `RMTT-xxxxxx` with the
-factory expansion module attached in Direct Connection Mode. If the goal is
-to run with the expansion controller physically removed, use the
-`TELLO-xxxxxx` configuration. [RoboMaster TT user manual, pp. 15, 19](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf)
+1. **A failure in flight ends the mission.** When a step fails,
+   [the flight session](server/src/drone_harness/mission.py) (`_mission`) stops with
+   "Stopped at step N: …". The failure never goes back to the planner, so the drone does not
+   recover by itself. This is the proposal's main feedback-recovery idea.
+2. **Horizontal moves get no feedback.** The TT cannot measure horizontal distance, so
+   forward, back, left, and right moves rely on the SDK's `ok` and a height check.
+3. **The benefit is unmeasured.** Open-loop, rule-based, and LLM feedback control have not
+   been compared under the same faults.
 
-Switching the only active Wi-Fi adapter may interrupt remote access and
-DeepSeek. You can power on the aircraft and scan for its SSID while staying on
-the current network. When ready to join it, use the local console and note the
-current Wi-Fi network so you can reconnect afterward. For uninterrupted
-remote access, first establish a separate internet uplink over Ethernet or a
-second Wi-Fi adapter. Verify that the uplink provides the internet route while
-the drone interface reaches the aircraft. The localhost UI and the SDK check
-work without internet.
+Until these are closed, describe the harness as "closed-loop LLM control with automatic
+telemetry verification; LLM replanning from execution feedback is in progress."
 
-With a separate uplink, set `ipv4.never-default yes` and
-`ipv4.ignore-auto-dns yes` on the saved aircraft NetworkManager profile
-before activating it. Check that `ip -4 route get 1.1.1.1` uses the uplink.
+## 1. Replan from execution feedback
 
-```sh
-nmcli -t -f DEVICE,TYPE,STATE device status
-nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname wlp8s0 --rescan yes
-ip -4 route get 192.168.10.1
-```
+The core change, in `mission.py`, after `execute(...)` reports a failed step.
 
-Pass when the computer is associated with the verified aircraft SSID and
-`192.168.10.1` routes directly over that adapter with a source address on
-the same subnet, without a `via` gateway.
+- **When to recover:** the step `failed` or `deviated` after its correction, and nothing
+  else has stopped the run: not cancelled, not on Hold, no emergency stop, battery above the
+  landing level, and the drone still answering. Otherwise stop as today.
+- **Feedback to the planner** (structured, not just text): the original request, the steps
+  already done, the failed step with `expected` and `observed`, the steps not yet flown, and
+  the current state (height, heading, position estimate, battery, flying or landed).
+- **Recovery plan:** a new planner call (a `recover` prompt next to the existing planning and
+  review prompts in `planner/prompts/`) asks for a DSL plan that finishes the mission from
+  where the drone is now, or for `ld;` if finishing is not safe.
+- **Same safety path:** the recovery plan is compiled and checked with `check_plan` against
+  the flight limits and the current pose, reviewed like any plan, and needs operator
+  approval on the real drone. The flight limits are never relaxed for a recovery.
+- **Bounded:** at most 2 recovery attempts per run (a setting). After that, hover or land and
+  report why. Hold, Land, and `/kill` interrupt recovery like any flight.
+- **Visible:** new events (for example `recovery.started` with the feedback and
+  `recovery.planned` with the plan) in [the event contract](docs/event-contract.md), the
+  bridge, and `web/app/src/events/types.ts`, shown in the run's thread. The planner history
+  records what failed and what was tried, so a follow-up request knows.
+- **Tests:** simulator plus the stub LLM (`FakeLLM`): a failed step leads to a recovery plan
+  that completes; a second failure stops after the limit; a rejected recovery plan, a Hold,
+  and low battery each stop without flying it.
 
-## 2. Verify the SDK link with the drone grounded
+## 2. Feedback for horizontal moves
 
-With the simulator backend still running, open **New mission**, choose
-**Drone**, and click **Test connection** below the composer. It reports whether the aircraft
-replied and sent telemetry. After it passes, click **Preview camera** in
-the same panel to check the live feed while the aircraft is grounded. The
-preview uses the direct link while the flight backend stays in simulator
-mode. Close the panel or click **Stop preview** before switching backends.
+- **Mission pads:** the TT reports x, y, z relative to a detected mission pad
+  ([hardware notes](docs/hardware-context.md)). With pads on the floor, a horizontal move can
+  be verified against its distance, within the pad's range and accuracy.
+- **Alternatives:** the downward vision positioning, or an external camera as an independent
+  reference (that one is for evaluation truth, not for control).
+- **Simulator:** model the same sensors, with their noise and range, so the controller never
+  gets ground truth the real drone would not have. Ground truth stays for grading only.
+- Until then, a horizontal move stays `unverified`, and the run says so.
 
-You can also run the
-[grounded SDK check](server/scripts/check-drone.py) from the repository root.
-Both connection checks verify the route, then send `command` and `battery?` to
-`192.168.10.1:8889/udp`. The probe waits for two valid state datagrams with `bat`,
-`h`, and `yaw` on local UDP port `8890`. The probe releases its sockets when
-it finishes. [Tello SDK 3.0 guide, pp. 2, 6, 9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)
+## 3. Repeatable faults
 
-```sh
-server/.venv/bin/python server/scripts/check-drone.py wlp8s0
-```
+Labeled, seeded simulator faults, so recovery can be tested and measured:
 
-| Symptom | Check next |
-| --- | --- |
-| Aircraft SSID is missing | Check power, the expansion module’s switch if attached, and whether the SSID was renamed. |
-| Associated but route still goes through a gateway | Check the interface’s IPv4 address and look for an overlapping subnet or VPN route. |
-| SDK handshake times out | Verify the route and that a single client owns local UDP ports `8889` and `8890` with `ss -lunp`. |
-| SDK returns `unactive` | Check aircraft activation using the manufacturer’s Tello app instructions. |
-| Commands reply but state is missing | Check port ownership with `ss -lunp 'sport = :8889 or sport = :8890'` and look for inbound UDP `8890` drops on the aircraft interface. |
+- a lost or delayed command reply;
+- partial completion (for example 0.6 m of a 1 m move, or 60° of a 90° turn);
+- drift during a hover;
+- stale, delayed, or noisy telemetry.
 
-## 3. Verify the existing web UI against the real backend
+Each fault has a unit test, and the benchmark can attach a fault to a scenario.
 
-After the SDK check passes, stop the simulator backend to free port `8766`.
-Keep the web service running so its existing proxy can connect to the real
-backend. Start the real backend from the repository root with approval
-required. The driver sets SDK speed and may set an expansion LED during startup.
+## 4. Measure it
 
-```sh
-systemctl --user stop drone-harness-backend.service
-cd server
-.venv/bin/python -m drone_harness --drone --host 192.168.10.1 --port 8766 --approve
-```
+- **Strategy setting** for the benchmark: `open_loop` (no verification), `rule_based` (today's
+  single correction), and `llm_feedback` (section 1). It is recorded per run like the model
+  and thinking level, and chosen on the Benchmark page or with a CLI option.
+- **Matched runs:** the same scenarios, faults, seeds, initial states, flight limits, model,
+  and thinking level for each strategy.
+- **Metrics:** task success, how many faults were detected (verification accuracy), recovery
+  rate, safety violations prevented, completion time, replanning attempts, and LLM calls.
+- **Across models:** repeat `llm_feedback` with DeepSeek Flash and Pro, thinking off and on
+  (see [Progress](PROGRESS.md#proposal-checklist)).
+- **Real TT:** a small set of approved missions with timestamped telemetry, to see which
+  failures the TT can detect onboard.
 
-- Check that startup reports the aircraft’s battery. Open
-  [the web UI](http://127.0.0.1:5173/) and check that
-  [the proxied event API](http://127.0.0.1:5173/api/ui/events) shows
-  `session.started` with `mode: "real"`, `requiresApproval: true`, and a
-  healthy `pi_drone` link. The UI’s run telemetry is emitted during a run,
-  so use the SDK state check to verify telemetry while idle. The composer’s
-  **Drone** selector chooses the target for the next request and defaults
-  to **Simulator** on a new page load.
-- Run **Test connection** again while grounded. With the real backend active,
-  it checks a battery reply and recent telemetry through the existing SDK session.
-- With the real backend running, **Preview camera** in **Test connection**
-  and the live session panel share the onboard feed. If SDK replies and
-  telemetry work but the preview does not, check for inbound video on UDP
-  `11111`.
-- Validate `/kill` with the simulator before using the real backend.
-  Hold Enter for one second to send the motor-cut
-  command. Reopen the backend after an emergency stop before starting
-  another mission.
-- Confirm the event stream reconnects after a clean backend restart using
-  connection and status checks alone. Reload a tab that first opened while
-  the backend was down. Verify DeepSeek separately if an uplink is available.
-- If the raw SDK check passes and the backend fails, capture the failing
-  stage and fix it in the existing driver or CLI. Exercise the fix with
-  offline simulator or stub-based tests, then repeat the grounded check.
+## Equipment
 
-The connection is proven when the SDK replies, multiple state packets arrive,
-the backend starts in real mode, and the web UI receives its live session and
-camera frames.
-To return to simulation, stop the foreground backend with Ctrl+C. From the
-same `server/` directory, recreate the user service on port `8766`.
+Sections 1, 3, and 4 run in the simulator and need **no new equipment**: this computer, the
+simulator, and a DeepSeek API key with credit. A full benchmark is 375 episodes per run, each
+with several LLM calls, so the four-way model comparison and the three strategies multiply the
+API cost; try each setup with a Quick check first.
 
-```sh
-systemd-run --user --unit=drone-harness-backend --collect \
-  --working-directory="$PWD" "$PWD/.venv/bin/python" -m drone_harness
-```
+Section 2 and the real-TT runs need hardware:
+
+| Item | Why | Needed? |
+| --- | --- | --- |
+| **Mission pads** (the printed TT/Tello EDU pads) | Horizontal position feedback (section 2): the TT reports x, y, z relative to a detected pad. Lay several on the floor, a known distance apart, to cover the flight path. The TT should ship with 4 double-sided pads (8 IDs), so check the box first; otherwise use DJI's 3 × 3 m flight map or print a set at 1:1 on matte paper. | Yes, for section 2 |
+| **Internet while on the drone's Wi-Fi** | Recovery replanning calls the LLM *during* a real flight, so the computer must reach DeepSeek while joined to the TT. Use a USB Wi-Fi adapter or Ethernet as a second uplink ([connection guide](docs/connect-drone.md#1-join-the-aircrafts-wi-fi)), or put the TT in router mode so both are on one network. | Yes, for real-TT recovery |
+| **Spare batteries and a multi-charger** | About 8 minutes per battery with the expansion kit, and the plan calls for repeated trials of each mission. 3–4 batteries keep a session going. | Strongly recommended |
+| **Indoor test space** | A clear area of about 3 × 3 m (the TT suite's flight area is 3 m high and 5 m out), a matte, textured floor and steady lighting (the downward vision positioning and the pads need both), and no people inside it. | Yes |
+| **Propeller guards and spare propellers** | Recovery tests fly partial and failed moves on purpose. | Yes |
+| **Floor markings and a tape measure** | A simple independent check of where the drone really ended up. | Recommended |
+| **A fixed camera** (phone on a tripod, or an overhead webcam) | Video as an independent reference, to measure how accurate the onboard verification is. Evaluation truth only, never fed to the controller. | Optional |
+| **Motion capture** (for example OptiTrack, if your lab has it) | Accurate ground truth for the real-TT results. | Optional |
+
+Not needed: GPS (indoors, and the TT has none), extra sensors on the aircraft (about 20 g of
+payload), or a different drone.
+
+## Order
+
+1 and 3 together first: the recovery loop needs faults to recover from, and its tests need
+both. Then 4, which is what supports calling the harness an automatic feedback mechanism that
+improves reliability. 2 depends on hardware (mission pads) and can run alongside.

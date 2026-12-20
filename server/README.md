@@ -71,7 +71,7 @@ stop. Ctrl+C in Terminal lands before exiting.
 
 Open the right-side live session panel to see the real camera, including
 while the drone is grounded. The backend receives the camera stream on UDP
-`11111`. See the [direct connection plan](../PLAN.md) for a grounded check.
+`11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
 
 **Wi-Fi drops.** In the first real flights (2026-12-20), the drone's Wi-Fi stopped
 answering three times a few seconds into a takeoff, and once on the ground after a
