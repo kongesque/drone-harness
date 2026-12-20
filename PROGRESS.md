@@ -36,15 +36,18 @@ reliability under matched faults is still open.
   Raw telemetry logging is in place, and repeatable physical results remain a
   follow-up to the initial flights. [Hardware flight notes](server/README.md#flying-the-real-drone)
 
-## What remains to answer the proposal
+## Proposal checklist
 
-1. Add the simulator open-loop comparator and bounded LLM replanning from
-   structured execution feedback. Use the same initial states, safety envelope,
-   and repeatable faults across the three strategies.
-2. Measure task success, verification accuracy, recovery rate, safety violation
-   prevention, completion time, and replanning attempts on matched runs. The
-   existing logs capture ground truth, episode duration, and model calls.
-   Aggregate recovery and verification accuracy still need labeled fault cases.
-3. Repeat a small set of approved TT missions with timestamped telemetry and
-   document link stability, sensor discrepancies, and which outcomes the TT can
-   verify onboard. [Experiment plan](docs/proposal.md#d-experimental-results-or-analysis-a-feasible-approach-supported-by-theory-or-published-journal-research)
+- [x] Demonstrate natural-language planning and verified execution in the simulator.
+- [x] Exercise telemetry verification, lost replies, and stop behavior with automated fault tests.
+- [x] Demonstrate basic flight and natural-language missions on the physical TT.
+- [ ] Run the full 75-scenario simulator benchmark and archive its configuration and scores.
+- [ ] Add a simulator-only open-loop comparator and bounded LLM replanning from structured execution feedback.
+- [ ] Create labeled, repeatable simulator cases for command delay, command loss, partial completion, and delayed or noisy telemetry.
+- [ ] Run all three strategies with matched initial states, safety envelopes, and fault cases.
+- [ ] Report task success, verification accuracy, recovery rate, safety violation prevention, completion time, and replanning attempts.
+- [ ] Repeat a small set of approved TT missions with timestamped telemetry and document link stability, sensor discrepancies, and which outcomes the TT can verify onboard.
+
+The existing simulator logs capture ground truth, episode duration, and model
+calls. Aggregate recovery and verification accuracy still need labeled fault
+cases. [Experiment plan](docs/proposal.md#d-experimental-results-or-analysis-a-feasible-approach-supported-by-theory-or-published-journal-research)
