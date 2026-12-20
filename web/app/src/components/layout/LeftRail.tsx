@@ -85,7 +85,10 @@ export function LeftRail() {
           New mission
         </button>
 
-        <nav aria-label="Recent missions" className="mt-6 min-h-0 flex-1 overflow-y-auto">
+        <nav
+          aria-label="Recent missions"
+          className="scrollbar-quiet mt-6 mb-2 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        >
           <button
             type="button"
             aria-expanded={recentOpen}
