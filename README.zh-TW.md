@@ -50,7 +50,7 @@ cd server
 .venv/bin/python -m drone_harness --baseline --limit 3 --repetitions 1   # 快速檢查
 ```
 
-在網頁介面的側邊欄開啟 **Benchmark**，可查看進度、各類別分數，以及每個情境失敗的原因。
+這個伺服器執行時，網頁介面的側邊欄會出現 **Benchmark**，開啟後可查看進度、各類別分數，以及每個情境失敗的原因。
 結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項請見 [server README](server/README.md#baseline-evaluation)。
 
 ## 規則

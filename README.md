@@ -51,8 +51,8 @@ cd server
 .venv/bin/python -m drone_harness --baseline --limit 3 --repetitions 1   # quick check
 ```
 
-Open **Benchmark** in the web UI's sidebar to see progress, scores by category, and why each
-episode failed. Results are saved in `server/runtime/baselines/<timestamp>/`. Options are in the
+While this server runs, **Benchmark** appears in the web UI's sidebar: open it to see progress,
+scores by category, and why each episode failed. Results are saved in `server/runtime/baselines/<timestamp>/`. Options are in the
 [server README](server/README.md#baseline-evaluation).
 
 ## Rules

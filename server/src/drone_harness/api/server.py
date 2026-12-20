@@ -11,10 +11,10 @@ POST /api/ui/connection/camera/stop   Release one grounded camera preview
 GET  /api/ui/drone            The connected drone's latest state packet
 GET  /api/ui/drone/nearby     Whether the computer is on the drone's Wi-Fi (sends nothing)
 GET  /api/ui/limits           The flight limits in force
-GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
+GET  /api/ui/chats            Saved missions (chats), newest first, the open one, and whether this is a benchmark server
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
-GET  /api/ui/benchmarks       Baseline runs, newest first, and the one going
-GET  /api/ui/benchmarks/<id>  One baseline run with its episodes
+GET  /api/ui/benchmarks       Baseline runs, newest first, and the one going (benchmark server only)
+GET  /api/ui/benchmarks/<id>  One baseline run with its episodes (benchmark server only)
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from collections.abc import Callable
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import re
 import threading
 from urllib.parse import parse_qs, urlparse
@@ -98,14 +97,18 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/ui/chats":
             store = self.app.store
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
-                                    "chats": store.list() if store else []})
+                                    "chats": store.list() if store else [],
+                                    "benchmark": self.app.benchmark is not None})
         if url.path.startswith("/api/ui/chats/"):
             chat = self.app.store.get(url.path.removeprefix("/api/ui/chats/")) if self.app.store else None
             if chat is None:
                 return self._json(404, {"error": "No such mission"})
             return self._json(200, chat)
         if url.path == "/api/ui/benchmarks":
-            return self._json(200, self.app.benchmarks())
+            runs = self.app.benchmarks()
+            if runs is None:
+                return self._json(404, {"error": "Not a benchmark server"})
+            return self._json(200, runs)
         if url.path.startswith("/api/ui/benchmarks/"):
             run = self.app.benchmark_run(url.path.removeprefix("/api/ui/benchmarks/"))
             if run is None:
@@ -264,9 +267,8 @@ class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
                  name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None,
                  save_limits: Callable[[Envelope], None] | None = None,
-                 nearby: Callable[[], bool] | None = None, baselines_dir: Path | None = None):
+                 nearby: Callable[[], bool] | None = None):
         self._session = None
-        self.baselines_dir = baselines_dir  # where baseline runs are kept; None: none to list
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
@@ -304,25 +306,21 @@ class WebApp:
         if old is not None:
             old.close()
 
-    def _live_benchmark(self) -> tuple[Path | None, str | None, dict | None]:
-        """Where runs are kept, and the attached run's folder name and snapshot."""
+    def benchmarks(self) -> dict | None:
+        """Baseline runs for the Benchmark page, newest first; `active` is the one still going.
+        None unless a baseline runner is attached (the server was started with --baseline)."""
         runner = self.benchmark
         if runner is None:
-            return self.baselines_dir, None, None
-        return self.baselines_dir or runner.folder.parent, runner.folder.name, runner.snapshot()
-
-    def benchmarks(self) -> dict:
-        """Baseline runs for the Benchmark page, newest first; `active` is the one still going."""
-        root, live_id, live = self._live_benchmark()
-        runs = list_runs(root, live_id, live) if root is not None else []
-        active = live_id if live is not None and live["status"] == "running" else None
-        return {"active": active, "runs": runs}
+            return None
+        live = runner.snapshot()
+        runs = list_runs(runner.folder.parent, runner.folder.name, live)
+        return {"active": runner.folder.name if live["status"] == "running" else None, "runs": runs}
 
     def benchmark_run(self, run_id: str) -> dict | None:
-        root, live_id, live = self._live_benchmark()
-        if root is None:
+        runner = self.benchmark
+        if runner is None:
             return None
-        return load_run(root, run_id, live if run_id == live_id else None)
+        return load_run(runner.folder.parent, run_id, runner.snapshot() if run_id == runner.folder.name else None)
 
     def set_limits(self, message: dict) -> tuple[bool, str | None]:
         """Change the flight limits from the UI, within their ranges, and keep them."""

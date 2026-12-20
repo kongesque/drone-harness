@@ -186,7 +186,7 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
     runner.run()
     (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
     (tmp_path / "baselines" / "notes").mkdir()
-    app = WebApp(FlightSession(sim_drone), port=0, baselines_dir=tmp_path / "baselines")
+    app = WebApp(FlightSession(sim_drone), port=0)
     threading.Thread(target=app.serve_forever, daemon=True).start()
 
     def get(path):
@@ -197,6 +197,12 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
             return error.code, json.loads(error.read())
 
     try:
+        # A flight server started without --baseline is not a benchmark server.
+        assert get("/api/ui/chats")[1]["benchmark"] is False
+        assert get("/api/ui/benchmarks")[0] == 404
+        assert get(f"/api/ui/benchmarks/{runner.folder.name}")[0] == 404
+        app.benchmark = runner
+        assert get("/api/ui/chats")[1]["benchmark"] is True
         status, body = get("/api/ui/benchmarks")
         assert status == 200 and body["active"] is None
         [run] = body["runs"]

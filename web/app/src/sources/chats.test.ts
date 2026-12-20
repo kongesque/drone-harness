@@ -6,8 +6,12 @@ const answer = (status: number, body: unknown) =>
 
 describe('saved missions', () => {
   it('lists them, with safe defaults for missing fields', async () => {
-    expect(await fetchChats(answer(200, { chats: [] }))).toEqual({ saving: false, current: null, chats: [] })
+    expect(await fetchChats(answer(200, { chats: [] }))).toEqual({ saving: false, current: null, chats: [], benchmark: false })
     await expect(fetchChats(answer(502, {}))).rejects.toThrow('502')
+  })
+
+  it('says when the server is a benchmark server', async () => {
+    expect((await fetchChats(answer(200, { saving: false, chats: [], benchmark: true }))).benchmark).toBe(true)
   })
 
   it('opens one, keeping the events this UI knows', async () => {

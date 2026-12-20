@@ -74,10 +74,13 @@ export async function continueMission(id: string, instruction: string): Promise<
   return openChat(id)
 }
 
-/** Opens what the address says. Without a flight server there is nothing saved to open. */
+/**
+ * Opens what the address says. Without a flight server there is nothing saved to open, and the
+ * Benchmark page opens only on a benchmark server.
+ */
 export async function openCurrentRoute(): Promise<void> {
   const route = parseRoute(window.location.pathname)
-  if (route.kind === 'benchmark' && useLiveStore.getState().available) {
+  if (route.kind === 'benchmark' && useLiveStore.getState().available && useChatsStore.getState().benchmark) {
     showPage(route)
     return
   }

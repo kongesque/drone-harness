@@ -26,6 +26,8 @@ export interface ChatList {
   /** The chat new runs go into, or null until the next run opens one. */
   current: string | null
   chats: ChatSummary[]
+  /** True on a benchmark server (started with --baseline): the sidebar offers Benchmark. */
+  benchmark: boolean
 }
 
 export interface SavedChat extends ChatSummary {
@@ -36,7 +38,12 @@ export async function fetchChats(fetcher: typeof fetch = fetch): Promise<ChatLis
   const response = await fetcher(CHATS_PATH)
   if (!response.ok) throw new Error(`The flight server answered ${response.status}.`)
   const body = (await response.json()) as Partial<ChatList>
-  return { saving: body.saving === true, current: body.current ?? null, chats: body.chats ?? [] }
+  return {
+    saving: body.saving === true,
+    current: body.current ?? null,
+    chats: body.chats ?? [],
+    benchmark: body.benchmark === true,
+  }
 }
 
 export async function fetchChat(id: string, fetcher: typeof fetch = fetch): Promise<SavedChat> {

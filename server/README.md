@@ -213,7 +213,7 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
-- The terminal reports progress. In the React UI, **Benchmark** in the sidebar shows the run's
+- The terminal reports progress. In the React UI, **Benchmark** appears in the sidebar (only on this server) and shows the run's
   progress, score and every episode, past runs too; **Watch** follows the current episode.
   Hold or Land in the UI cancels the baseline and lands; Ctrl+C lands and exits.
 - Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
@@ -245,9 +245,9 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `GET /api/ui/limits` | The flight limits in force |
-| `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
+| `GET /api/ui/chats` | Saved missions, newest first, the one new runs go into, and `benchmark`: whether this is a `--baseline` server |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
-| `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going |
+| `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
 | `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
 
 What the bridge adds:

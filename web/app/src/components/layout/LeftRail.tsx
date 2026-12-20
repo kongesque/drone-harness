@@ -21,12 +21,13 @@ const row =
  * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the missions
  * the flight server saved, newest first, each with a ⋯ menu to rename or delete it; the mission
  * still flying opens live, earlier ones open as they finished. The list folds away when its label
- * is clicked. Benchmark, above Settings, opens the baseline runs.
+ * is clicked. Benchmark, above Settings, opens the baseline runs; it shows only on a benchmark server.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
   const available = useLiveStore((state) => state.available)
   const saving = useChatsStore((state) => state.saving)
+  const benchmarkServer = useChatsStore((state) => state.benchmark)
   const loaded = useChatsStore((state) => state.loaded)
   const chats = useChatsStore((state) => state.chats)
   const opening = useChatsStore((state) => state.opening)
@@ -144,19 +145,21 @@ export function LeftRail() {
           </div>
         </nav>
 
-        <button
-          type="button"
-          aria-current={benchmark ? 'page' : undefined}
-          className={cn(row, benchmark && 'bg-accent font-medium')}
-          onClick={() => {
-            goToBenchmark()
-            setRightOpen(false)
-            dismiss()
-          }}
-        >
-          <Gauge className="size-4 shrink-0" aria-hidden />
-          Benchmark
-        </button>
+        {available === true && benchmarkServer && (
+          <button
+            type="button"
+            aria-current={benchmark ? 'page' : undefined}
+            className={cn(row, benchmark && 'bg-accent font-medium')}
+            onClick={() => {
+              goToBenchmark()
+              setRightOpen(false)
+              dismiss()
+            }}
+          >
+            <Gauge className="size-4 shrink-0" aria-hidden />
+            Benchmark
+          </button>
+        )}
         <button type="button" className={row} onClick={() => {
             setSettingsOpen(true)
             dismiss()
