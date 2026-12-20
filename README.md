@@ -1,44 +1,68 @@
 # Drone Harness
 
-Natural-language control for the DJI RoboMaster TT, with a Python flight server,
-a simulator, and a React web UI.
+English | [繁體中文](README.zh-TW.md)
 
-## Development
+Fly a DJI RoboMaster TT by typing plain English.
 
-Requires **Node.js 24**, **pnpm 10.28.2**, **uv**, and **zsh**.
-Run each terminal from the project root.
+You type *"take off and fly a 1 metre square"*. An LLM writes a short flight plan,
+the server checks that it's safe, and the drone flies it step by step, checking
+telemetry after each step. A built-in simulator means you don't need the drone.
 
-### Start the backend
+**Status:** works in the simulator. Not yet flown on a real TT.
+
+## Repo
+
+- `server/`: Python flight server (planner, safety checks, simulator, drone driver, API)
+- `web/app/`: React UI
+- `docs/`: proposal, event contract, hardware and simulator notes
+
+## Run it
+
+Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and zsh (macOS/Linux, or WSL on Windows).
+
+```bash
+# terminal 1: flight server (simulator)
+cd server && ./scripts/start-sim.command
+
+# terminal 2: web UI
+cd web/app && pnpm install && pnpm dev
+```
+
+Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land).
+
+For plain-English commands, run `cp server/.env.example server/.env`, add your
+`DEEPSEEK_API_KEY` to it, and restart the server.
+
+## Test
+
+```bash
+cd server && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/python -m pytest
+cd web/app && pnpm test
+```
+
+## Benchmark
+
+Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
+(simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
 
 ```bash
 cd server
-./scripts/start-sim.command
+.venv/bin/python -m drone_harness --baseline              # full run: 75 scenarios × 5
+.venv/bin/python -m drone_harness --baseline --limit 3 --repetitions 1   # quick check
 ```
 
-The first run installs Python 3.12 and backend dependencies. The simulator API
-runs at `http://127.0.0.1:8766`.
+Open **Benchmark** in the web UI's sidebar to see progress, scores by category, and why each
+episode failed. Results are saved in `server/runtime/baselines/<timestamp>/`. Options are in the
+[server README](server/README.md#baseline-evaluation).
 
-### Start the web UI
+## Rules
 
-In a second terminal:
+- Use the simulator. Fly the real drone only when you've both agreed to.
+- Don't commit `.env` or API keys.
+- Work on a branch and open a PR to `main`.
 
-```bash
-cd web/app
-pnpm install --frozen-lockfile
-pnpm dev --host 127.0.0.1 --port 5173 --strictPort
-```
+## More
 
-Open [localhost:5173](http://127.0.0.1:5173). Try `/dsl tk(1);sq(1);ld;`.
-For natural-language commands, create `server/.env` from `server/.env.example`,
-set `DEEPSEEK_API_KEY`, and restart the backend.
-
-Without the backend, the UI replays recorded flights. Stop both servers with
-**Ctrl+C** in each terminal.
-
-## Documentation
-
-- [Backend setup, flight DSL, and API](server/README.md)
-- [Web UI development](web/app/README.md)
-- [Event contract](docs/event-contract.md)
-- [Design decisions](docs/design-decisions.md)
-- [Hardware reference](docs/hardware-context.md)
+- [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
+- [web/app/README.md](web/app/README.md): UI code structure
+- [docs/proposal.md](docs/proposal.md): what the project is trying to prove
