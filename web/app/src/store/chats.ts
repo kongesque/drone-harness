@@ -14,6 +14,8 @@ export interface ChatsStore {
   loaded: boolean
   /** The server saves missions. */
   saving: boolean
+  /** The server is a benchmark server (started with --baseline). */
+  benchmark: boolean
   /** The mission being opened, until its events have arrived: the chat shows a loading circle. */
   opening: string | null
   /** Why the last mission could not be opened, for the sidebar. */
@@ -50,6 +52,7 @@ function initialOpening(): string | null {
 export const useChatsStore = create<ChatsStore>()((set, get) => ({
   loaded: false,
   saving: false,
+  benchmark: false,
   // Loading `/c/<id>` starts out opening that mission, so the first paint shows the loading circle.
   opening: initialOpening(),
   openError: null,

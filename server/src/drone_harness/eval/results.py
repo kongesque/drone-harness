@@ -40,7 +40,7 @@ def run_summary(folder: Path, live: dict | None = None) -> dict | None:
     repetitions = config.get("repetitions") or 0
     return {
         "id": folder.name, "status": status, "suite": config.get("suite", "tt"), "mode": config.get("mode"),
-        "model": config.get("model"), "started": config.get("started"),
+        "model": config.get("model"), "thinking": config.get("thinking"), "started": config.get("started"),
         "scenarioCount": len(scenarios), "repetitions": repetitions,
         "total": summary.get("total") or len(scenarios) * repetitions,
         "completed": summary.get("completed", 0), "passed": summary.get("passed", 0),

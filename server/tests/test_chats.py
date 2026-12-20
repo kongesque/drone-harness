@@ -154,7 +154,7 @@ def test_chat_endpoints(sim_drone, tmp_path):
             return error.code, json.loads(error.read())
 
     try:
-        assert get("/api/ui/chats") == (200, {"saving": True, "current": None, "chats": []})
+        assert get("/api/ui/chats") == (200, {"saving": True, "current": None, "chats": [], "benchmark": False})
         fly(app.bridge, "/dsl tk(1);ld;", 1)
         status, body = get("/api/ui/chats")
         assert status == 200 and body["current"] == body["chats"][0]["id"]

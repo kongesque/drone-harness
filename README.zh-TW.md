@@ -45,13 +45,32 @@ cd web/app && pnpm test
 （簡單、複合、複雜），並為每次飛行評分。需要 `DEEPSEEK_API_KEY`。
 
 ```bash
+它以基準測試伺服器執行，取代一般伺服器（請先停止一般伺服器：兩者都使用 8766 埠）。
+
+**透過網頁介面**
+
 cd server
-.venv/bin/python -m drone_harness --baseline              # 完整執行：75 個情境 × 5 次
-.venv/bin/python -m drone_harness --baseline --limit 3 --repetitions 1   # 快速檢查
+.venv/bin/python -m drone_harness --baseline
 ```
 
-在網頁介面的側邊欄開啟 **Benchmark**，可查看進度、各類別分數，以及每個情境失敗的原因。
-結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項請見 [server README](server/README.md#baseline-evaluation)。
+網頁介面的側邊欄會出現 **Benchmark**。選擇模型、思考程度與規模（快速檢查：3 個情境；完整：
+75 個情境 × 5 次），按 **Start**，即可觀看 3D 飛行、各類別分數，以及每個情境失敗的原因。
+舊的執行結果可在其頁面刪除。
+
+**透過終端機**
+
+```bash
+cd server
+.venv/bin/python -m drone_harness --baseline --start                            # 完整：75 個情境 × 5 次
+.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # 快速檢查
+DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # 換模型
+DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # 開啟思考
+```
+
+執行結束時終端機會印出分數；按 Ctrl+C 可停止。若開著網頁介面，Benchmark 頁面也會顯示這次執行。
+
+結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項（`--suite full`、`--categories`、
+`--one-shot`、`--regrade`）請見 [server README](server/README.md#baseline-evaluation)。
 
 ## 規則
 

@@ -46,13 +46,33 @@ Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
 (simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
 
 ```bash
+It runs as a benchmark server, in place of the normal one (stop that first: both use port 8766).
+
+**From the web UI**
+
 cd server
-.venv/bin/python -m drone_harness --baseline              # full run: 75 scenarios × 5
-.venv/bin/python -m drone_harness --baseline --limit 3 --repetitions 1   # quick check
+.venv/bin/python -m drone_harness --baseline
 ```
 
-Open **Benchmark** in the web UI's sidebar to see progress, scores by category, and why each
-episode failed. Results are saved in `server/runtime/baselines/<timestamp>/`. Options are in the
+**Benchmark** appears in the web UI's sidebar. Pick a model, thinking level and size (Quick
+check: 3 episodes, or Full: 75 scenarios × 5), press **Start**, and watch the flight in 3D, the
+score by category, and why each episode failed. Delete old runs from their page.
+
+**From the terminal**
+
+```bash
+cd server
+.venv/bin/python -m drone_harness --baseline --start                            # full: 75 scenarios × 5
+.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # quick check
+DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # another model
+DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # with thinking
+```
+
+The terminal prints the score when the run ends; Ctrl+C stops it. The run also shows on the
+Benchmark page if the web UI is open.
+
+Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
+`--categories`, `--one-shot`, `--regrade`) are in the
 [server README](server/README.md#baseline-evaluation).
 
 ## Rules

@@ -541,6 +541,10 @@ export type ClientMessage =
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }
   | { type: 'chat.delete_all' }
+  /** On a benchmark server: start a baseline run, quick (3 episodes) or full (every scenario 5 times). */
+  | { type: 'benchmark.start'; size: 'quick' | 'full'; model?: { id: string }; thinking?: ThinkingEffort }
+  /** On a benchmark server: permanently delete a finished run. */
+  | { type: 'benchmark.delete'; id: string }
 
 /** The Tello SDK state packet fields, in the SDK's own units. */
 export type DroneStateField =

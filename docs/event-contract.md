@@ -72,6 +72,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
+| `benchmark.start` | On a benchmark server (`--baseline`): start a baseline run in the simulator. `size` is `quick` (the first 3 scenarios once) or `full` (every scenario 5 times); optional `model` (`{ id }`) and `thinking` as for `run.start`. Declined while a run is going |
+| `benchmark.delete` | On a benchmark server: permanently delete a finished run (`id`, its folder name) |
 
 `GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
 latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`

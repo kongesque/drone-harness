@@ -36,19 +36,24 @@ def main(argv: list[str] | None = None) -> int:
                         help="Move speed in cm/s, 10–100 (default 50, or as set in Settings, Safety)")
     baseline = parser.add_argument_group("baseline evaluation (simulator only)")
     baseline.add_argument("--baseline", action="store_true",
-                          help="Run the 75-scenario suite in the simulator, graded from ground truth")
+                          help="Benchmark server: start runs of the 75-scenario suite from the web UI's Benchmark "
+                               "page, flown in the simulator and graded from ground truth")
+    baseline.add_argument("--start", action="store_true",
+                          help="With --baseline: start a run right away with the options below (no UI needed)")
     baseline.add_argument("--suite", choices=("tt", "full"), default="tt",
                           help="tt: lengths x0.5 for the TT (default); full: upstream Talk-to-Fly lengths")
-    baseline.add_argument("--repetitions", type=int, default=5, help="Runs of each scenario (default %(default)s)")
+    baseline.add_argument("--repetitions", type=int, default=5, help="With --start: runs of each scenario (default %(default)s)")
     baseline.add_argument("--categories", default="simple,compound,complex",
                           help="Comma-separated scenario categories (default %(default)s)")
-    baseline.add_argument("--limit", type=int, help="Only the first N scenarios (for a quick check)")
+    baseline.add_argument("--limit", type=int, help="With --start: only the first N scenarios (for a quick check)")
     baseline.add_argument("--one-shot", action="store_true", help="No review and no replanning: fly the first plan")
     baseline.add_argument("--regrade", type=Path, metavar="FOLDER",
                           help="Re-grade a finished baseline folder from its stored ground truth, then exit")
     baseline.add_argument("--time-scale", type=float, default=0.1,
                           help="Real seconds per simulated second (default %(default)s = 10x faster)")
     args = parser.parse_args(argv)
+    if args.start and not args.baseline:
+        parser.error("--start needs --baseline")
     if args.baseline and args.drone:
         parser.error("--baseline runs in the simulator only")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
@@ -163,8 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         app = WebApp(session, port=args.port, store=store, name_missions=True,
                      new_session=None if args.baseline else switch_to,
                      nearby=None if args.baseline else drone_nearby,
-                     save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits),
-                     baselines_dir=ROOT / "runtime" / "baselines")
+                     save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits))
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)
@@ -177,27 +181,31 @@ def main(argv: list[str] | None = None) -> int:
             app.shutdown()
             print("--baseline needs DEEPSEEK_API_KEY in .env.", file=sys.stderr)
             return 1
-        from drone_harness.eval import BaselineRunner, load_scenarios
+        from drone_harness.eval import BenchmarkHost
 
-        scenarios = load_scenarios(tuple(c.strip() for c in args.categories.split(",") if c.strip()), args.suite)
-        if args.limit:
-            scenarios = scenarios[: args.limit]
-        runner = BaselineRunner(planner, scenarios, repetitions=args.repetitions, time_scale=args.time_scale,
-                                one_shot=args.one_shot, envelope=envelope, speed_cm_s=envelope.speed_cm_s,
-                                runtime_dir=ROOT / "runtime", on_session=lambda s: setattr(app, "session", s),
-                                suite=args.suite)
-        app.benchmark = runner
-
-        def run_baseline():
-            result = runner.run()
+        def finished(runner, result):
             print(f"Baseline {result['status']}: {result['passed']}/{result['completed']} passed the oracle, "
                   f"{result['strict_passed']} also followed a reference path. "
                   f"Results: {runner.folder}", flush=True)
 
-        print(f"Baseline: {len(scenarios)} scenarios x {args.repetitions} = {len(scenarios) * args.repetitions} "
-              f"episodes ({args.suite} suite, {runner.progress['mode']}, flight area {args.max_height} m high, "
-              f"{args.max_radius} m out). Results: {runner.folder}", flush=True)
-        threading.Thread(target=run_baseline, name="baseline", daemon=True).start()
+        host = BenchmarkHost(planner, runtime_dir=ROOT / "runtime", envelope=envelope, suite=args.suite,
+                             categories=tuple(c.strip() for c in args.categories.split(",") if c.strip()),
+                             time_scale=args.time_scale, one_shot=args.one_shot,
+                             on_session=lambda s: setattr(app, "session", s), on_done=finished)
+        app.benchmark = host
+        print(f"Benchmark server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
+              f"Results go to {host.root}", flush=True)
+        if args.start:
+            try:
+                runner = host.start(limit=args.limit, repetitions=args.repetitions)
+            except ValueError as exc:
+                app.shutdown()
+                print(f"Could not start the baseline: {exc}", file=sys.stderr)
+                return 1
+            print(f"Baseline: {runner.progress['total']} episodes ({runner.progress['mode']}, "
+                  f"{runner.progress['model']}). Results: {runner.folder}", flush=True)
+        else:
+            print("Open Benchmark in the web UI to choose a model and start a run.", flush=True)
     try:
         app.serve_forever()
     except KeyboardInterrupt:
