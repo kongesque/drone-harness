@@ -2,11 +2,78 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-Fly a DJI RoboMaster TT by typing plain English. Ask it to *"take off and fly a
-1 metre square"* and the agent drafts a flight plan. The Python server checks
-the plan against a configured flight area, executes it step by step, and reports
-the results to the React UI. Start with the built-in simulator to try the same
-flight loop without hardware.
+A natural-language flight harness for the DJI RoboMaster TT and its simulator.
+
+## Harness architecture
+
+`FlightSession` owns one active run and its conversation history. It runs a
+planning loop to produce a checked plan, then hands that plan to the executor's
+step loop. A new operator request starts the next run.
+[Session code](server/src/drone_harness/mission.py)
+
+### Planning loop
+
+```mermaid
+flowchart TD
+    Request([Operator request]) -->|Natural language| Budget{Planning attempt remaining?}
+    Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
+    Budget -->|Yes| Draft[Ask DeepSeek for a draft]
+    Budget -->|Exhausted| Stop([End run])
+    Draft -->|DSL plan| Check{Compile and dry-run draft}
+    Draft -->|Question| Reply[Resolve clarification]
+    Draft -->|Model error or cancellation| Stop
+    Check -->|Rejected — carry reason forward| Budget
+    Check -->|Valid| Review[Optional review and revision check]
+    Review -->|Question| Reply
+    Reply -->|Answer — update context| Budget
+    Reply -->|Skipped, timed out, or unavailable| Stop
+    Review -->|Selected DSL plan| Gate
+    Gate -->|Valid and approved when required| Execute([Start executor])
+    Gate -->|Invalid or approval withheld| Stop
+```
+
+On each attempt, the planner gets the current aircraft state, allowed flight
+skills, and conversation history. The compiler expands the DSL into steps. The
+envelope check dry-runs those steps from the current estimated pose. Interactive
+planning allows four planner calls in total, including calls that lead to a
+clarification question. At most two questions are shown to the operator. If the
+review fails or its revision is invalid, the session keeps the valid draft. The
+final check and approval policy also apply to presets and direct DSL. Real flights
+require approval by default.
+[Planning and approval code](server/src/drone_harness/mission.py) ·
+[DSL compiler and envelope](server/src/drone_harness/flight/dsl.py)
+
+### Execution loop
+
+```mermaid
+flowchart TD
+    Start([Approved plan]) --> Ready{Pre-step checks}
+    Ready -->|Clear| Step[Run next step through TelloDriver]
+    Ready -->|Cancellation or low-battery landing| Report([Report run outcome])
+    Step --> Check[Evaluate SDK response and applicable telemetry]
+    Check -->|Correctable height or heading error| Correct[Apply one correction and read telemetry again]
+    Check -->|Correction unnecessary or unavailable| Result{Step result}
+    Correct --> Result
+    Result -->|Accepted and more steps remain| Ready
+    Result -->|Last step finished, failure, or cancellation| Report
+```
+
+The same driver interface serves the simulator and the physical TT. For a
+horizontal move, the executor still verifies height using fresh telemetry. It marks
+horizontal distance as unverified and the driver estimates position from commanded
+motion. Hold, Land, and Emergency can interrupt execution or a wait for model or
+operator input. Hold blocks new runs until released. Land requests a landing,
+and Emergency blocks new runs until restart. [Executor](server/src/drone_harness/flight/executor.py) ·
+[Tello driver](server/src/drone_harness/drone/driver.py)
+
+### Feedback between runs
+
+The bridge streams planning, step results, and telemetry to the React UI. After
+execution, the session adds the accepted steps and the run outcome to its
+conversation history. On a follow-up request, the planner receives the latest
+12 history items and the current aircraft state. SQLite stores the event log for
+replay and the conversation history for resuming a saved mission.
+[Event contract](docs/event-contract.md)
 
 **Status:** works in the simulator. First flown on a real TT on 2026-12-20: takeoff,
 hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans.
@@ -15,77 +82,24 @@ hover, turns, climbs, forward and back moves, the Esc hold and natural-language 
 
 Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and zsh (macOS/Linux, or WSL on Windows).
 
-### Start the flight server
-
-From the project root, start the simulator. The launcher creates a Python 3.12
-environment on the first run. The flight API listens at `127.0.0.1:8766`.
-
 ```bash
+# terminal 1: flight server (simulator)
 cd server && ./scripts/start-sim.command
 ```
 
 ### Start the web UI
 
-Run this from the project root in a second terminal.
-
 ```bash
-cd web/app && pnpm install --frozen-lockfile && pnpm dev
+# terminal 2: web UI
+cd web/app && pnpm install && pnpm dev
 ```
 
-Open <http://localhost:5173> and choose the **Simulator**. Type
-`/dsl tk(1);sq(1);ld;` to take off, fly a square, and land. Direct DSL and the
-built-in presets work without an API key.
+Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land).
 
-For plain-English commands, copy `server/.env.example` to `server/.env`, set
-`DEEPSEEK_API_KEY`, and restart the flight server.
-
-## Agent harness architecture
-
-```mermaid
-flowchart LR
-    UI[React UI] <-->|Commands and event stream via Vite| API[Local flight API]
-    API <--> Bridge[Contract bridge]
-    Bridge <-->|Mission commands and events| Session[FlightSession]
-    Bridge -->|Mission log and history| SQLite[(SQLite)]
-    Session <-->|Draft and review DSL| Planner[DeepSeek planner]
-    Session -->|Checked steps| Executor[Flight executor]
-    Executor <-->|SDK commands and telemetry| Driver[Tello driver]
-    Driver --> Sim[SimTello]
-    Driver --> TT[DJI RoboMaster TT]
-```
-
-1. **Plan.** [`FlightSession`](server/src/drone_harness/mission.py) owns the run
-   and conversation history. The [planner](server/src/drone_harness/planner/llm.py)
-   gets the instruction, current aircraft state, recent history, and allowed
-   flight skills. It returns a plan in the flight domain-specific language
-   (DSL) or a clarification question. Presets and `/dsl` supply a plan directly.
-2. **Check and review.** The [DSL compiler](server/src/drone_harness/flight/dsl.py)
-   expands composite skills and repeats into steps, then the flight-area check
-   dry-runs them from the current pose against limits such as altitude and
-   distance from takeoff. A failed model draft can be retried with the reason.
-   The optional review pass can ask a question or propose a revision, which
-   has to pass the same checks. Direct DSL and presets go through the same
-   preflight check.
-3. **Approve and execute.** Real flights wait for operator approval by default.
-   The [executor](server/src/drone_harness/flight/executor.py) runs each approved
-   step through the same [Tello driver](server/src/drone_harness/drone/driver.py)
-   in both modes. Height and heading use telemetry and can get one rule-based
-   correction when a step misses its target. The driver estimates horizontal
-   position from commanded moves. The executor stops at the first failed step,
-   and the operator can interrupt a run with Hold or Land.
-
-The UI sends commands to `POST /api/ui/command` and follows
-`GET /api/ui/stream` through Vite's `/api` proxy. The
-[bridge](server/src/drone_harness/api/bridge.py) translates session activity into
-the [event contract](docs/event-contract.md), including plan, task, telemetry, and
-simulator ground-truth events for the 3D view. The React UI applies live events
-and saved mission replays through the same [reducer](web/app/src/events/reducer.ts).
-The server saves the event log and planner history in `server/runtime/chats.sqlite3`
-so a mission can be replayed or resumed.
+For plain-English commands, run `cp server/.env.example server/.env`, add your
+`DEEPSEEK_API_KEY` to it, and restart the server.
 
 ## Test
-
-After setup, run the two suites from the project root.
 
 ```bash
 (cd server && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/python -m pytest)
@@ -94,12 +108,8 @@ After setup, run the two suites from the project root.
 
 ## Benchmark
 
-The [benchmark runner](server/src/drone_harness/eval/runner.py) evaluates the
-flight pipeline on 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly)
-scenarios (simple, compound, complex). Each episode starts with a fresh simulator
-and flight session. Grading uses simulator ground truth to check scenario
-requirements, and the strict score also checks the flown path against reference
-plans. Needs `DEEPSEEK_API_KEY`.
+Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
+(simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
 
 It runs as a benchmark server, in place of the normal one (stop that first: both use port 8766).
 
@@ -141,6 +151,4 @@ Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--s
 
 - [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
 - [web/app/README.md](web/app/README.md): UI code structure
-- [web/fixtures/README.md](web/fixtures/README.md): shared event logs for replay tests
-- [docs/simulator.md](docs/simulator.md): simulator motion and assumptions
 - [docs/proposal.md](docs/proposal.md): what the project is trying to prove
