@@ -180,3 +180,26 @@ def test_a_landing_step_still_runs_at_low_battery(drone):
     drone.tello._battery = 14
     report = execute(drone, compile_plan("ld;"))
     assert report.success and not drone.flying
+
+
+def test_timeouts_reach_the_sdk_as_whole_seconds(drone, monkeypatch):
+    """djitellopy refuses a float timeout before sending anything: the first climb on the real
+    drone (`up 40` after takeoff, a 6.3 s timeout) failed that way, as would every move and turn."""
+    with pytest.raises(TypeError, match="timeout"):
+        drone.tello.send_control_command("command", timeout=7.5)
+    drone.set_speed(30)
+    timeouts = []
+    send = drone.tello.send_control_command
+
+    def record(command, timeout=7):
+        timeouts.append((command, timeout))
+        return send(command, timeout=timeout)
+
+    monkeypatch.setattr(drone.tello, "send_control_command", record)
+    drone.takeoff()
+    drone.move("up", 0.4)       # 5 + 2 * 40 / 60 = 6.3 s
+    drone.move("forward", 0.5)  # 5 + 2 * 50 / 30 = 8.3 s
+    drone.rotate(45)            # 5 + 45 / 30 = 6.5 s
+    assert all(type(timeout) is int for _, timeout in timeouts)
+    assert {("up 40", 7), ("forward 50", 9), ("cw 45", 7)} <= set(timeouts)
+

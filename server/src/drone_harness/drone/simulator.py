@@ -44,6 +44,14 @@ def _wrap(deg: float) -> int:
     return int(round((deg + 180) % 360 - 180))
 
 
+def _check_types(command, timeout: int = 7):
+    """Refuse what djitellopy refuses: its Tello checks argument types (`timeout: int`) before
+    sending, so a fractional timeout fails on the drone without reaching it."""
+    for name, value, kind in (("command", command, str), ("timeout", timeout, int)):
+        if not isinstance(value, kind):
+            raise TypeError(f"Unexpected type for '{name}' (expected {kind} but found {type(value)})")
+
+
 class SimTello:
     """Kinematic RoboMaster TT stand-in with the djitellopy call surface."""
 
@@ -89,13 +97,15 @@ class SimTello:
             if self._flying:
                 self._land_now()
 
-    def send_control_command(self, command: str, timeout: float = 7) -> bool:
+    def send_control_command(self, command: str, timeout: int = 7) -> bool:
+        _check_types(command, timeout)
         reply = self._handle(command)
         if "ok" not in reply.lower():
             raise SimTelloError(f"Command '{command}' was unsuccessful. Latest response: '{reply}'")
         return True
 
-    def send_command_with_return(self, command: str, timeout: float = 7) -> str:
+    def send_command_with_return(self, command: str, timeout: int = 7) -> str:
+        _check_types(command, timeout)
         return self._handle(command)
 
     def send_read_command(self, command: str) -> str:
@@ -105,6 +115,7 @@ class SimTello:
         return reply
 
     def send_command_without_return(self, command: str):
+        _check_types(command)
         self._handle(command)
 
     def emergency(self):

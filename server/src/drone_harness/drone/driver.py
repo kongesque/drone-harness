@@ -38,6 +38,12 @@ class DroneError(RuntimeError):
     """A command was rejected, timed out, or is not allowed in the current state."""
 
 
+def _seconds(timeout: float) -> int:
+    """A reply timeout as djitellopy takes it: whole seconds (it refuses a float before sending
+    anything), rounded up so a move is never given less time than it needs."""
+    return math.ceil(timeout)
+
+
 @dataclass
 class _Motion:
     start: tuple[float, float]
@@ -167,7 +173,7 @@ class TelloDriver:
             self._settle_after_halt()
             self._flush()
             try:
-                return str(self.tello.send_command_with_return(command, timeout=timeout))
+                return str(self.tello.send_command_with_return(command, timeout=_seconds(timeout)))
             finally:
                 self._last_command = time.monotonic()
         finally:
@@ -187,7 +193,7 @@ class TelloDriver:
             if self.emergency_requested and command != "land":
                 raise DroneError("Emergency stop was used. Restart the flight server to fly again.")
             try:
-                self.tello.send_control_command(command, timeout=timeout)
+                self.tello.send_control_command(command, timeout=_seconds(timeout))
             except Exception as exc:
                 if self._halt.is_set():
                     raise DroneError(f"{command}: stopped by the operator") from exc
