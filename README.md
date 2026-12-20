@@ -46,11 +46,11 @@ cd web/app && pnpm test
 Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
 (simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
 
-```bash
 It runs as a benchmark server, in place of the normal one (stop that first: both use port 8766).
 
 **From the web UI**
 
+```bash
 cd server
 .venv/bin/python -m drone_harness --baseline
 ```

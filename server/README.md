@@ -205,6 +205,12 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 .venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
 ```
 
+`--baseline` makes this a benchmark server: the React UI's sidebar shows **Benchmark**, where
+you choose a model, a thinking level and a size (Quick check: the first 3 scenarios once; Full:
+every scenario 5 times) and press **Start**. One run goes at a time. `--start` starts a run at
+launch with the options below and the server's default model (`DRONE_HARNESS_MODEL`), for use
+without the UI.
+
 - Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
   - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
     The flight area becomes 3.0 m high (one scenario climbs to 3.0 m) and 5 m out.
@@ -225,12 +231,6 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   speed, so turning in place or climbing counted as hovering. Here it is time spent
   holding position (under 0.3 m/s sideways, 0.15 m/s vertically, 10°/s in yaw),
   airborne, while the plan executes, in stretches of at least 1 s. Shorter stops
-`--baseline` makes this a benchmark server: the React UI's sidebar shows **Benchmark**, where
-you choose a model, a thinking level and a size (Quick check: the first 3 scenarios once; Full:
-every scenario 5 times) and press **Start**. One run goes at a time. `--start` starts a run at
-launch with the options below and the server's default model (`DRONE_HARNESS_MODEL`), for use
-without the UI.
-
   are command overhead. The upstream measure is still recorded as `hover_low_speed_s`.
 - The oracle checks totals, not directions or order, so a plan that flies the
   right distances the wrong way still passes. A **strict** score also requires

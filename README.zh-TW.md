@@ -45,11 +45,11 @@ cd web/app && pnpm test
 在模擬器中執行 75 個 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 情境
 （簡單、複合、複雜），並為每次飛行評分。需要 `DEEPSEEK_API_KEY`。
 
-```bash
 它以基準測試伺服器執行，取代一般伺服器（請先停止一般伺服器：兩者都使用 8766 埠）。
 
 **透過網頁介面**
 
+```bash
 cd server
 .venv/bin/python -m drone_harness --baseline
 ```
