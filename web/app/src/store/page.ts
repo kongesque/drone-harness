@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { parseRoute } from '@/lib/routes'
 
 /**
  * Which page the main column shows: the missions (New mission, or the open mission) or the
@@ -6,7 +7,20 @@ import { create } from 'zustand'
  */
 export type Page = { kind: 'missions' } | { kind: 'benchmark'; id: string | null }
 
-export const usePageStore = create<{ page: Page }>()(() => ({ page: { kind: 'missions' } }))
+/**
+ * Loading `/benchmark` starts on the Benchmark page, so a reload does not flash New mission while
+ * the app checks the server. If the server turns out not to offer it, the app goes home.
+ */
+function initialPage(): Page {
+  try {
+    const route = parseRoute(window.location.pathname)
+    return route.kind === 'benchmark' ? route : { kind: 'missions' }
+  } catch {
+    return { kind: 'missions' }
+  }
+}
+
+export const usePageStore = create<{ page: Page }>()(() => ({ page: initialPage() }))
 
 export function showPage(page: Page): void {
   usePageStore.setState({ page })

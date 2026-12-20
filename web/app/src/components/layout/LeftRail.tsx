@@ -145,7 +145,8 @@ export function LeftRail() {
           </div>
         </nav>
 
-        {available === true && benchmarkServer && (
+        {/* On the Benchmark page it shows at once, before the server has said it offers it. */}
+        {((available === true && benchmarkServer) || benchmark) && (
           <button
             type="button"
             aria-current={benchmark ? 'page' : undefined}

@@ -30,7 +30,7 @@ import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
 import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
-import { useBenchmarkPage } from '@/store/page'
+import { showPage, useBenchmarkPage } from '@/store/page'
 import { startSafetyWatcher } from '@/store/safety'
 import { startThemeSync } from '@/store/theme'
 
@@ -100,8 +100,9 @@ function App() {
             .then(() => openCurrentRoute())
           return
         }
-        // No flight server: there is nothing saved to open, so `/c/<id>` goes to New mission, which
-        // says the server is not running.
+        // No flight server: there is nothing saved to open, so `/c/<id>` and `/benchmark` go to New
+        // mission, which says the server is not running.
+        showPage({ kind: 'missions' })
         useChatsStore.setState({ opening: null })
         useLayoutStore.getState().setRightOpen(false)
         if (window.location.pathname !== '/') window.history.replaceState(null, '', '/')
