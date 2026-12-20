@@ -1,17 +1,18 @@
 import { sendCommand } from '@/commands/channel'
 import { visibleRunIds } from '@/lib/status'
-import { chatPath, parseRoute } from '@/lib/routes'
+import { benchmarkPath, chatPath, parseRoute } from '@/lib/routes'
 import { useChatsStore } from './chats'
 import { modelChoice } from './layout'
 import { newMission, openChat, useLiveStore } from './live'
 import { useMissionStore } from './mission'
+import { showPage } from './page'
 import { usePlayerStore } from './player'
 
 /**
- * The address bar follows the open mission, like a chat app: `/` is New mission and `/c/<id>` is a
- * saved mission. Choosing a mission or New mission changes the address (and Back
- * and Forward work); a new live mission takes its address when the server opens its chat; and
- * loading `/c/<id>` opens that mission.
+ * The address bar follows the open page, like a chat app: `/` is New mission, `/c/<id>` is a
+ * saved mission and `/benchmark` the Benchmark page. Choosing a mission or New mission changes
+ * the address (and Back and Forward work); a new live mission takes its address when the server
+ * opens its chat; and loading `/c/<id>` opens that mission.
  */
 
 function push(path: string, replace = false): void {
@@ -22,12 +23,32 @@ function push(path: string, replace = false): void {
 
 export function goToChat(id: string): Promise<string | null> {
   push(chatPath(id))
+  showPage({ kind: 'missions' })
   return openAndReport(id)
 }
 
 export function goHome(): void {
   push('/')
+  showPage({ kind: 'missions' })
   newMission()
+}
+
+/** The Benchmark page: the list of runs, or one run. */
+export function goToBenchmark(id: string | null = null): void {
+  push(benchmarkPath(id))
+  showPage({ kind: 'benchmark', id })
+}
+
+/**
+ * Watches the baseline's current flight: the live stream, with every run of the session shown.
+ * Each episode is a new session, so the view moves on to the next one by itself.
+ */
+export function watchLive(): void {
+  push('/')
+  showPage({ kind: 'missions' })
+  const live = useLiveStore.getState()
+  if (live.active) useLiveStore.setState({ since: 0 })
+  else live.connect()
 }
 
 /** Opens a saved mission; if it cannot be opened, says why in the sidebar and goes home. */
@@ -56,6 +77,12 @@ export async function continueMission(id: string, instruction: string): Promise<
 /** Opens what the address says. Without a flight server there is nothing saved to open. */
 export async function openCurrentRoute(): Promise<void> {
   const route = parseRoute(window.location.pathname)
+  if (route.kind === 'benchmark' && useLiveStore.getState().available) {
+    showPage(route)
+    return
+  }
+  showPage({ kind: 'missions' })
+  if (route.kind === 'benchmark') push('/', true)
   if (route.kind === 'chat' && useLiveStore.getState().available) {
     const reason = await openAndReport(route.id)
     if (reason === null) return

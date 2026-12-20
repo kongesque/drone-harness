@@ -202,7 +202,8 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--repetitions`, `--categories`, and `--limit` shorten a run.
-- The terminal reports progress and the React UI follows the current episode.
+- The terminal reports progress. In the React UI, **Benchmark** in the sidebar shows the run's
+  progress, score and every episode, past runs too; **Watch** follows the current episode.
   Hold or Land in the UI cancels the baseline and lands; Ctrl+C lands and exits.
 - Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
   `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
@@ -235,6 +236,8 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/limits` | The flight limits in force |
 | `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
+| `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going |
+| `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
 
 What the bridge adds:
 

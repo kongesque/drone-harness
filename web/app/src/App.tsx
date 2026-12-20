@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { setCommandChannel } from '@/commands/channel'
 import { createLiveChannel } from '@/commands/live'
+import { BenchmarkPage } from '@/components/benchmark/BenchmarkPage'
 import { Composer } from '@/components/composer/Composer'
 import { IconButton } from '@/components/layout/IconButton'
 import { LeftRail } from '@/components/layout/LeftRail'
@@ -29,6 +30,7 @@ import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
 import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
+import { useBenchmarkPage } from '@/store/page'
 import { startSafetyWatcher } from '@/store/safety'
 import { startThemeSync } from '@/store/theme'
 
@@ -40,6 +42,9 @@ import { startThemeSync } from '@/store/theme'
  *
  * On start the app looks for a flight server (server/, proxied by Vite). If one answers, the UI
  * goes live; otherwise it stays on New mission, which says the server is not running.
+ *
+ * The Benchmark page (`/benchmark`) takes the main column like New mission does: no top bar and no
+ * live panel.
  */
 
 /** The open mission: the run thread and the message box. Both share one column. */
@@ -74,6 +79,8 @@ function App() {
   const hasMission = useHasMission()
   const detected = useLiveStore((state) => state.available !== null)
   const opening = useChatsStore((state) => state.opening !== null)
+  const benchmark = useBenchmarkPage()
+  const missionOpen = (hasMission || opening) && !benchmark
 
   // Go live if a flight server answers; otherwise stay on New mission. Until the answer
   // (a moment on localhost) the page stays empty rather than flashing a replay.
@@ -144,12 +151,18 @@ function App() {
         {/* The sidebar runs the full height of the window; the top bar sits beside it, not over it. */}
         <LeftRail />
         <div className="flex min-w-0 flex-1 flex-col">
-          {(hasMission || opening) && <TopNav />}
+          {missionOpen && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
             <main className="relative flex min-w-0 flex-1 flex-col">
-              {hasMission || opening ? <MissionView loading={opening} /> : detected ? <NewMissionPage /> : null}
+              {benchmark ? (
+                <BenchmarkPage />
+              ) : missionOpen ? (
+                <MissionView loading={opening} />
+              ) : detected ? (
+                <NewMissionPage />
+              ) : null}
             </main>
-            <RightPanel />
+            {!benchmark && <RightPanel />}
           </div>
         </div>
         <SettingsDialog />

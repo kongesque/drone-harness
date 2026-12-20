@@ -163,7 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         app = WebApp(session, port=args.port, store=store, name_missions=True,
                      new_session=None if args.baseline else switch_to,
                      nearby=None if args.baseline else drone_nearby,
-                     save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits))
+                     save_limits=None if args.baseline else lambda limits: save_limits(limits_file, limits),
+                     baselines_dir=ROOT / "runtime" / "baselines")
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

@@ -169,3 +169,58 @@ def test_short_stops_between_commands_are_not_hover():
     stops = [(0.5, 0, 0, 0), (2, 0.5, 0, 0)] * 4
     assert compute_metrics(timeline(*stops))["hover_s"] == 0
     assert compute_metrics(timeline(*stops, (1.5, 0, 0, 0)))["hover_s"] == pytest.approx(1.5, abs=0.15)
+
+
+def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
+    import threading
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    from drone_harness.api.server import WebApp
+    from drone_harness.mission import FlightSession
+
+    scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
+                 scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
+    runner = BaselineRunner(Planner(FakeLLM("tk(1);ld;", ok_review(), "tk(1);ld;", ok_review()), model="m"),
+                            scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
+    runner.run()
+    (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
+    (tmp_path / "baselines" / "notes").mkdir()
+    app = WebApp(FlightSession(sim_drone), port=0, baselines_dir=tmp_path / "baselines")
+    threading.Thread(target=app.serve_forever, daemon=True).start()
+
+    def get(path):
+        try:
+            with urlopen(Request(app.url + path, headers={"Host": app.url.removeprefix("http://")})) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    try:
+        status, body = get("/api/ui/benchmarks")
+        assert status == 200 and body["active"] is None
+        [run] = body["runs"]
+        assert run["id"] == runner.folder.name and run["status"] == "completed"
+        assert (run["completed"], run["passed"], run["total"]) == (2, 1, 2)
+        assert run["byCategory"]["compound"] == {"total": 1, "passed": 0, "strictPassed": 0}
+        status, detail = get(f"/api/ui/benchmarks/{run['id']}")
+        assert status == 200 and [e["scenario"] for e in detail["episodes"]] == ["up", "high"]
+        assert detail["episodes"][1]["failedChecks"][0]["name"] == "min_alt_m"
+        assert "events" not in detail["episodes"][0]
+        assert get("/api/ui/benchmarks/..%2F..")[0] == 404
+        assert get("/api/ui/benchmarks/20260101_000000")[0] == 404
+    finally:
+        app.shutdown()
+
+
+def test_an_unfinished_run_without_a_runner_reads_as_interrupted(tmp_path):
+    from drone_harness.eval.results import list_runs
+
+    folder = tmp_path / "20260101_120000"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"mode": "agentic", "repetitions": 5, "scenarios": [{}] * 3}))
+    (folder / "summary.json").write_text(json.dumps({"status": "running", "completed": 4, "passed": 3}))
+    [run] = list_runs(tmp_path)
+    assert (run["status"], run["total"], run["completed"]) == ("interrupted", 15, 4)
+    # The same run while its runner is attached is going, not interrupted.
+    assert list_runs(tmp_path, folder.name, {"status": "running"})[0]["status"] == "running"

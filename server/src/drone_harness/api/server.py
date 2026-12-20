@@ -13,6 +13,8 @@ GET  /api/ui/drone/nearby     Whether the computer is on the drone's Wi-Fi (send
 GET  /api/ui/limits           The flight limits in force
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
+GET  /api/ui/benchmarks       Baseline runs, newest first, and the one going
+GET  /api/ui/benchmarks/<id>  One baseline run with its episodes
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from collections.abc import Callable
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import re
 import threading
 from urllib.parse import parse_qs, urlparse
@@ -29,6 +32,7 @@ from drone_harness.chats import ChatStore
 from drone_harness.drone.camera import CameraUnavailable, TelloCamera
 from drone_harness.drone.connection import ConnectionCheckError, check_drone, direct_camera
 from drone_harness.drone.driver import DroneError
+from drone_harness.eval.results import list_runs, load_run
 from drone_harness.flight.dsl import Envelope
 from drone_harness.flight.limits import parse_limits, ui_limits
 from drone_harness.mission import Busy, FlightSession
@@ -100,6 +104,13 @@ class Handler(BaseHTTPRequestHandler):
             if chat is None:
                 return self._json(404, {"error": "No such mission"})
             return self._json(200, chat)
+        if url.path == "/api/ui/benchmarks":
+            return self._json(200, self.app.benchmarks())
+        if url.path.startswith("/api/ui/benchmarks/"):
+            run = self.app.benchmark_run(url.path.removeprefix("/api/ui/benchmarks/"))
+            if run is None:
+                return self._json(404, {"error": "No such run"})
+            return self._json(200, run)
         return self._json(404, {"error": "Not found"})
 
     def _stream(self, query: dict):
@@ -253,8 +264,9 @@ class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
                  name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None,
                  save_limits: Callable[[Envelope], None] | None = None,
-                 nearby: Callable[[], bool] | None = None):
+                 nearby: Callable[[], bool] | None = None, baselines_dir: Path | None = None):
         self._session = None
+        self.baselines_dir = baselines_dir  # where baseline runs are kept; None: none to list
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
@@ -291,6 +303,26 @@ class WebApp:
         self.bridge = ContractBridge(session, saving, titler=titler)
         if old is not None:
             old.close()
+
+    def _live_benchmark(self) -> tuple[Path | None, str | None, dict | None]:
+        """Where runs are kept, and the attached run's folder name and snapshot."""
+        runner = self.benchmark
+        if runner is None:
+            return self.baselines_dir, None, None
+        return self.baselines_dir or runner.folder.parent, runner.folder.name, runner.snapshot()
+
+    def benchmarks(self) -> dict:
+        """Baseline runs for the Benchmark page, newest first; `active` is the one still going."""
+        root, live_id, live = self._live_benchmark()
+        runs = list_runs(root, live_id, live) if root is not None else []
+        active = live_id if live is not None and live["status"] == "running" else None
+        return {"active": active, "runs": runs}
+
+    def benchmark_run(self, run_id: str) -> dict | None:
+        root, live_id, live = self._live_benchmark()
+        if root is None:
+            return None
+        return load_run(root, run_id, live if run_id == live_id else None)
 
     def set_limits(self, message: dict) -> tuple[bool, str | None]:
         """Change the flight limits from the UI, within their ranges, and keep them."""

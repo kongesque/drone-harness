@@ -1,12 +1,13 @@
 import { useId, useState } from 'react'
-import { ChevronRight, Plus, Search, Settings } from 'lucide-react'
+import { ChevronRight, Gauge, Plus, Search, Settings } from 'lucide-react'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
 import { useLiveStore, useShownChatId } from '@/store/live'
-import { goHome, goToChat } from '@/store/navigation'
+import { goHome, goToBenchmark, goToChat } from '@/store/navigation'
+import { useBenchmarkPage } from '@/store/page'
 import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
 
@@ -20,7 +21,7 @@ const row =
  * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the missions
  * the flight server saved, newest first, each with a ⋯ menu to rename or delete it; the mission
  * still flying opens live, earlier ones open as they finished. The list folds away when its label
- * is clicked.
+ * is clicked. Benchmark, above Settings, opens the baseline runs.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
@@ -31,7 +32,9 @@ export function LeftRail() {
   const opening = useChatsStore((state) => state.opening)
   // The mission being opened is the selected one right away, before its events arrive.
   const shownChat = useShownChatId()
-  const selectedChat = opening ?? shownChat
+  const benchmark = useBenchmarkPage()
+  // On the Benchmark page no mission is selected, even with one still open behind it.
+  const selectedChat = benchmark ? undefined : (opening ?? shownChat)
   const showChats = available === true && loaded && saving
   // Until the server has answered, the list is skeleton rows, not the recorded runs it would swap out.
   const listPending = available === null || (available === true && !loaded)
@@ -138,6 +141,19 @@ export function LeftRail() {
           </div>
         </nav>
 
+        <button
+          type="button"
+          aria-current={benchmark ? 'page' : undefined}
+          className={cn(row, benchmark && 'bg-accent font-medium')}
+          onClick={() => {
+            goToBenchmark()
+            setRightOpen(false)
+            dismiss()
+          }}
+        >
+          <Gauge className="size-4 shrink-0" aria-hidden />
+          Benchmark
+        </button>
         <button type="button" className={row} onClick={() => {
             setSettingsOpen(true)
             dismiss()
