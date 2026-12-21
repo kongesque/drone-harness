@@ -88,7 +88,7 @@ export function LeftRail() {
 
         <nav
           aria-label="Recent missions"
-          className="scrollbar-quiet mt-6 mb-2 min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+          className="scrollbar-quiet mt-6 mb-2 min-h-0 flex-1 overflow-y-auto scroll-pb-6 pb-6 mask-b-from-[calc(100%-1.5rem)] mask-b-to-100% [scrollbar-gutter:stable] forced-colors:mask-none"
         >
           <button
             type="button"
