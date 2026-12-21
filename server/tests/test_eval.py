@@ -368,9 +368,11 @@ def test_benchmark_refuses_to_interrupt_an_active_flight_and_restores_idle_sessi
         assert runner.folder.is_dir()
         # After the baseline finishes, app.session is a live interactive simulator session again.
         assert app.session.interactive is True and not app.session._stop.is_set()
+        assert app.session.drone.tello.time_scale == sim_drone.tello.time_scale
         events = get("/api/ui/events?after=0")[1]["events"]
         assert "benchmark" not in events[0]
         assert post({"type": "drone.reset"}) == (202, {"accepted": True})
+        assert app.session.drone.tello.time_scale == sim_drone.tello.time_scale
         assert post({"type": "run.start", "instruction": "/dsl tk(1);ld;"}) == (202, {"accepted": True})
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:

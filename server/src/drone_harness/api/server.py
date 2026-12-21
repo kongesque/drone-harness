@@ -279,7 +279,10 @@ class WebApp:
                  nearby: Callable[[], bool] | None = None):
         self._session = None
         self._benchmark = None          # a BenchmarkHost on a benchmark server (--baseline)
-        self._sim_defaults = (session.drone.time_scale, session.drone.keepalive_s,
+        tello_scale = getattr(session.drone.tello, "time_scale", None)
+        sim_time_scale = (tello_scale if isinstance(tello_scale, (int, float)) and not isinstance(tello_scale, bool)
+                          else session.drone.time_scale)
+        self._sim_defaults = (sim_time_scale, session.drone.keepalive_s,
                               session._approval, session.review_enabled)
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
