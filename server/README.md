@@ -147,28 +147,38 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    |---|---|---|
    | `tk`, `mu`, `md`, `ld` | height (downward ToF) | verified, corrected once if off by >0.2 m |
    | `tcw`, `tccw`, `o` | yaw | verified, corrected once if off by >4°; with no reply, judged by the heading |
-   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold; mission pads when on | **confirmed**, not measured; with a pad in view at both ends, verified, corrected once if off by >0.2 m |
+   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold; mission pads when on | **confirmed**, not measured; with a pad in view at both ends, verified within 0.2 m, corrected once if off by >0.1 m |
 
    The TT has no GPS, so without mission pads horizontal distance cannot be
    measured. The 3D view's horizontal position is dead-reckoned from completed
    moves, and set from the pads when they measure one.
 
-   **Mission pads** (Settings, Safety, off by default). Print pads 1–4 from the
-   TT's set and lay them in a square, every rocket pointing the same way: pad 2
-   one side ahead of pad 1 the way the rocket tips point, 3 to the right of 2, 4 to the right
-   of 1 (`drone/pads.py`); the side is the pad spacing in Settings. Before every
-   takeoff the server sends `mon` and `mdirection 0`; if the drone refuses, the
-   flight goes on without pads. After the takeoff the pad's reading sets the 3D
-   view's position (its centre is the takeoff point), and a drone more than 0.1 m
-   off the centre is flown back over it with the TT's own pad `go`
-   (`go 0 0 <height> <speed> m<pad>`; a plain `go` refuses a move under 0.2 m on
-   every axis), so moves begin where the pad is in view; if the drone refuses it,
-   the flight goes on from where it is. A move with a pad in view at both ends (one pad, or
-   two in the layout) is measured along and across its direction and sets the 3D
-   view's position; a miss over 0.2 m on either is flown back once with `go` and
-   measured again. Not corrected: a miss over 0.5 m (a misread pad or pads laid
-   out differently are likelier: the step deviates and the plan stops with the
-   drone hovering), and a move during which the drone turned more than 8°.
+   **Mission pads** (Settings, Safety, off by default). Print pads 1–4 from the TT's set
+   and lay them in a square, every rocket pointing the same way: pad 2 one side ahead of
+   pad 1 the way the rocket tips point, 3 to the right of 2, 4 to the right of 1
+   (`drone/pads.py`); the side is the pad spacing in Settings. Before every takeoff the
+   server sends `mon` and `mdirection 0`; if the drone refuses, the flight goes on
+   without pads. After the takeoff the pad's reading sets the 3D view's position (its
+   centre is the takeoff point), and a drone more than 0.1 m off the centre, or 0.05 m
+   or more from the height asked (the TT takes off to about 0.8 m, and its smallest `up`
+   is 0.2 m), is flown over the centre at that height with the TT's own pad `go` (`go 0
+   0 <height> <speed> m<pad>`; a plain `go` refuses a move under 0.2 m on every axis),
+   so moves begin where the pad is in view; if the drone refuses it, the flight goes on
+   from where it is. A pad `go` flies by the pad's own height reading, so it is not sent
+   when that is more than 0.2 m from the drone's height (a stale reading, as around a
+   takeoff or landing). A move with a pad in view at both ends (one pad, or two in the
+   layout) is measured along and across its direction and sets the 3D view's position.
+   It is judged from where the plan had the drone as it began (the pad's centre after
+   the takeoff, then each move's end as asked), not where the drone was, so a drift
+   between moves is made up too instead of adding up; each plan starts from where the
+   drone is. A miss over 0.1 m on either is made up once with the pad `go` to where the
+   move should have ended, on the pad in view (`go <x> <y> <height> <speed> m<pad>`, so
+   a miss under 0.2 m can be flown too; a plain `go` if the drone refuses that and the
+   miss is over 0.2 m), and measured again: the step deviates if it is then still more
+   than 0.2 m off, since the drone drifts about 4 cm a second in a hover while the pad
+   is read. Not corrected: a miss over 0.5 m (a misread pad or pads laid out differently
+   are likelier: the step deviates and the plan stops with the drone hovering), and a
+   move during which the drone turned more than 8°.
 
    The drone's heading on the pads comes from the flight's first reading (the pad
    yaw, `mpry`'s second value: 0 with the nose the way the rocket's tip points,

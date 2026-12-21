@@ -32,6 +32,9 @@ MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
 STALE_AFTER_S = 2.0      # state older than this is not used to fly
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
+# A pad `go` flies to the pad's z, so a z this far from the drone's height (a stale reading, as around
+# the first takeoffs and landings over a pad) would climb or drop it: refused (the height tolerance).
+PAD_HEIGHT_M = 0.2
 # The downward ToF sensor, in cm: it reads 10 on the ground, and nothing above TOF_MAX_CM is a real
 # distance (the TT sends 6553 when it has no reading).
 TOF_GROUND_CM, TOF_MAX_CM = 10, 1000
@@ -133,6 +136,9 @@ class TelloDriver:
         self._pad_miss = NO_PAD               # why the latest pad_fix found none
         self._pads = PadTracker()             # this flight's pad heading anchor, and why pads stopped counting
         self._pads.problem = "mission pads are off in Settings"
+        # Where the plan has the drone on the pads: (pad, x, y), metres in that pad's frame. The
+        # executor keeps it, so a correction makes up a drift before the move as well as its miss.
+        self.pad_spot: tuple[int, float, float] | None = None
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
         self._emergency = threading.Event()
@@ -354,6 +360,7 @@ class TelloDriver:
         forward camera on). If the drone refuses, the flight goes on without pads and says so."""
         self._pads.reset()
         self._pads_on = False
+        self.pad_spot = None
         if not self.mission_pads:
             self._pads.problem = "mission pads are off in Settings"
             return
@@ -499,20 +506,28 @@ class TelloDriver:
         self._run_motion(f"go {cm[0]} {-cm[1]} {cm[2]} {self.speed_cm_s}", forward, right,
                          timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
 
-    def go_over_pad(self, pad: int, height_m: float, forward: float, right: float):
-        """Fly over the centre of mission pad `pad`, `height_m` above it, with the TT's own pad
-        positioning (SDK 3.0 `go 0 0 z speed mN`; the pad must be in view). A plain `go` refuses a
-        move with every axis within 0.2 m, which a drift off a pad usually is; here the height is
-        part of the target, so a short move is allowed. `forward` and `right` (metres) are the move
-        the pads expect, for the position estimate."""
-        z = int(round(height_m * 100))
-        if pad not in PAD_IDS or not 30 <= z <= 500:
-            raise DroneError(f"cannot fly over pad {pad} at {z} cm")
+    def go_on_pad(self, pad: int, x: float, y: float, pad_z: float, forward: float, right: float,
+                  up: float = 0.0):
+        """Fly to (x, y) in metres on mission pad `pad` (x the way its rocket points, y to its left)
+        with the TT's own pad positioning (SDK 3.0 `go x y z speed mN`; the pad must be in view), and
+        `up` metres from the height `pad_z`, the pad's z reading now: the TT flies by its own. A plain
+        `go` refuses a move with every axis within 0.2 m, which a drift off a pad or a move's miss
+        usually is, and `up`/`down` one under 0.2 m; here the height is part of the target, so short
+        moves are allowed. A `pad_z` further than PAD_HEIGHT_M from the drone's height is refused, as
+        is a climb past the altitude limit. `forward` and `right` (metres) are the move the pads
+        expect, for the position estimate."""
+        cm = [int(round(v * 100)) for v in (x, y, pad_z + up)]
+        if pad not in PAD_IDS or not all(-500 <= v <= 500 for v in cm[:2]) or not 30 <= cm[2] <= 500:
+            raise DroneError(f"cannot fly to ({cm[0]}, {cm[1]}) cm on pad {pad} at {cm[2]} cm")
         if not self._pads_on:
             raise DroneError("mission-pad detection is off")
         self._require_flying()
-        distance = math.hypot(forward, right) * 100
-        self._run_motion(f"go 0 0 {z} {self.speed_cm_s} m{pad}", forward, right,
+        now = self.fresh_height()
+        if abs(now - pad_z) > PAD_HEIGHT_M:
+            raise DroneError(f"the pad's height {pad_z:.2f} m disagrees with the drone's height {now:.2f} m")
+        self._check_ceiling(up)
+        distance = math.hypot(forward, right, up) * 100
+        self._run_motion(f"go {cm[0]} {cm[1]} {cm[2]} {self.speed_cm_s} m{pad}", forward, right,
                          timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
 
     def flip(self, direction: str):
@@ -700,6 +715,12 @@ class TelloDriver:
     def pad_miss(self) -> str:
         """Why the latest pad_fix gave no fix (NO_PAD when simply none was in view)."""
         return self._pad_miss
+
+    def pad_heading(self) -> float | None:
+        """The heading on the pads now, from the drone's yaw (see PadTracker); None before the
+        flight's first pad reading."""
+        yaw = self.yaw()
+        return None if yaw is None else self._pads.heading(yaw)
 
     @property
     def pads_doubtful(self) -> bool:

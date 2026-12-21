@@ -138,6 +138,14 @@ class PadTracker:
         """Whether this flight's headings are only good to FACING_DEG (the sign was unknown at takeoff)."""
         return self._snapped
 
+    def heading(self, yaw: float) -> float | None:
+        """The heading on the pads at the drone's yaw `yaw`, carried from the first reading; None
+        before it (and so while the pads do not count: only a first reading sets `problem`)."""
+        if self._anchor is None:
+            return None
+        yaw0, start, _ = self._anchor
+        return _wrap(start + yaw - yaw0)
+
     def anchor(self, fix: PadFix) -> PadFix | None:
         """`fix` with its heading on the pads; None if it cannot be trusted (`problem` or `skipped`)."""
         self.skipped = None
@@ -155,7 +163,7 @@ class PadTracker:
                                 "shows which way the pad yaw counts, take off facing the rockets")
                 return None
         yaw0, start, pad_yaw0 = self._anchor
-        heading = _wrap(start + fix.yaw - yaw0)
+        heading = self.heading(fix.yaw)
         if self.sign is None and not _on_axis(heading):
             if fix.pad not in self._aligned:
                 self.skipped = (f"pad {fix.pad} was read {abs(heading):.0f}° off its rocket before it was seen "
@@ -202,8 +210,19 @@ def moved(start: PadFix, end: PadFix, spacing_m: float) -> tuple[float, float] |
             outside = start.pad if a is None else end.pad
             return f"pad {outside} is not in the layout (pads 1-4)"
         dx, dy = b[0] - a[0], b[1] - a[1]
-    heading = math.radians(_mean_angle([start.heading, end.heading]))
-    # Nose at `heading` clockwise from the rockets (+x); y is to the rockets' left.
-    forward = dx * math.cos(heading) - dy * math.sin(heading)
-    right = -dx * math.sin(heading) - dy * math.cos(heading)
-    return forward, right
+    return _turned(dx, dy, _mean_angle([start.heading, end.heading]))
+
+
+def pad_target(start: PadFix, end: PadFix, more: tuple[float, float]) -> tuple[float, float]:
+    """Where `more` (forward, right) in metres from the fix `end` is, as (x, y) in metres on pad
+    end.pad: the TT's pad `go` flies there. At the heading `moved` measured from `start` to `end`, so
+    the miss it reports is flown exactly."""
+    dx, dy = _turned(*more, _mean_angle([start.heading, end.heading]))
+    return end.x + dx, end.y + dy
+
+
+def _turned(a: float, b: float, heading: float) -> tuple[float, float]:
+    """(x, y) on the pads as (forward, right) with the nose at `heading`, clockwise from the rockets
+    (+x; y is to their left); and back, since the conversion is its own inverse."""
+    heading = math.radians(heading)
+    return a * math.cos(heading) - b * math.sin(heading), -a * math.sin(heading) - b * math.cos(heading)

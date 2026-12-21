@@ -5,9 +5,10 @@ import threading
 import pytest
 
 from drone_harness.api.bridge import _failure
-from drone_harness.drone import SimTello, TelloDriver, simulator
+from drone_harness.drone import DroneError, SimTello, TelloDriver, simulator
+from drone_harness.drone.driver import PAD_WAIT_S
 from drone_harness.drone.pads import LAYOUT, PadFix, PadTracker, moved, parse_fix
-from drone_harness.flight import compile_plan, execute
+from drone_harness.flight import compile_plan, execute, executor
 
 SCALE = 0.005
 
@@ -15,20 +16,29 @@ SCALE = 0.005
 class Sim(SimTello):
     """A simulator with faults: horizontal moves cover `reach` of the distance asked, `go` covers
     `go_reach` of its horizontal part, a forward move also turns the drone `spin` degrees, `after_go`
-    runs after each `go`, and the takeoff drifts the drone `drift` cm (forward, right)."""
+    runs after each `go`, the takeoff drifts the drone `drift` cm (forward, right), and every
+    forward or back move slides it `slide` cm (forward, right) as it ends."""
 
-    def __init__(self, *, reach=1.0, go_reach=1.0, spin=0.0, after_go=None, drift=(0, 0), **options):
+    def __init__(self, *, reach=1.0, go_reach=1.0, spin=0.0, after_go=None, drift=(0, 0), slide=(0, 0),
+                 **options):
         super().__init__(time_scale=SCALE, seed=1, **options)
         self.reach, self.go_reach, self.spin, self.after_go, self.drift = reach, go_reach, spin, after_go, drift
+        self.slide = slide
 
     def _handle(self, command: str) -> str:
         words = command.split()
+        pad_go = words[:1] == ["go"] and len(words) == 6  # to a point on a pad: scaled once flown
         if self.reach != 1 and words[:1] in (["forward"], ["back"], ["left"], ["right"]):
             command = f"{words[0]} {max(20, round(int(words[1]) * self.reach))}"
-        if self.go_reach != 1 and words[:1] == ["go"]:
+        if self.go_reach != 1 and words[:1] == ["go"] and not pad_go:
             x, y = (round(int(v) * self.go_reach) for v in words[1:3])
             command = f"go {x} {y} {words[3]} {words[4]}"
+        before = (self._pose.x, self._pose.y)
         reply = super()._handle(command)
+        if pad_go and self.go_reach != 1:
+            with self._lock:
+                self._pose.x = before[0] + (self._pose.x - before[0]) * self.go_reach
+                self._pose.y = before[1] + (self._pose.y - before[1]) * self.go_reach
         if words[:1] == ["forward"] and self.spin:
             with self._lock:
                 self._pose.yaw += self.spin  # knocked round during the move
@@ -38,6 +48,10 @@ class Sim(SimTello):
             with self._lock:
                 self._pose.x += self.drift[0]
                 self._pose.y += self.drift[1]
+        if words[:1] in (["forward"], ["back"]) and any(self.slide):
+            with self._lock:
+                self._pose.x += self.slide[0]
+                self._pose.y += self.slide[1]
         return reply
 
 
@@ -217,6 +231,25 @@ def test_a_takeoff_that_drifts_off_the_pad_is_flown_back_over_its_centre():
         drone.close()
 
 
+def test_a_takeoff_short_of_its_height_is_trimmed_with_the_pad_go(drone):
+    """As on 2026-12-21 (chat a6877d9cb018): 0.82 m of 1 m, 0.18 m short, under the TT's smallest
+    climb (`up 20`). The TT takes off to about 0.8 m, so 0.9 m here: the pad go climbs the 0.1 m."""
+    results = by_command(fly(drone, "tk(0.9);ld;"))
+    takeoff = results["tk(0.9);"]
+    assert takeoff.status == "verified" and "flown up 0.1" in takeoff.reason, takeoff.reason
+    assert takeoff.observed["height_m"] == pytest.approx(0.9, abs=0.04)
+    go = [c.split() for c in drone.tello.log if c.startswith("go ")]
+    assert len(go) == 1 and go[0][5] == "m1" and 85 <= int(go[0][3]) <= 95
+    assert not any(c.startswith("up ") for c in drone.tello.log)
+
+
+def test_without_pads_a_takeoff_short_of_its_height_stays_there(drone):
+    drone.mission_pads = False
+    takeoff = by_command(fly(drone, "tk(0.9);ld;"))["tk(0.9);"]
+    assert takeoff.status == "verified" and takeoff.observed["height_m"] == pytest.approx(0.8, abs=0.06)
+    assert not any(c.startswith(("go ", "up ")) for c in drone.tello.log)
+
+
 def test_a_takeoff_near_the_centre_is_left_there(drone):
     results = by_command(fly(drone, "tk(1);ld;"))
     assert "Over mission pad 1, 0.0" in results["tk(1);"].reason and "flown back" not in results["tk(1);"].reason
@@ -261,10 +294,219 @@ def test_a_short_move_is_made_up_once():
         move = results["mf(1);"]
         assert move.status == "verified" and move.corrected, move.reason
         assert "was flown to make it up" in move.reason
-        go = [c for c in drone.tello.log if c.startswith("go ")]
-        assert len(go) == 1 and 35 <= int(go[0].split()[1]) <= 45  # the 0.4 m it fell short
+        # The 0.4 m it fell short ends over pad 2's centre: flown there with the TT's pad go.
+        go = [c.split() for c in drone.tello.log if c.startswith("go ")]
+        assert len(go) == 1 and go[0][5] == "m2" and go[0][4] == str(drone.speed_cm_s)
+        assert all(abs(int(v)) <= 5 for v in go[0][1:3]) and 90 <= int(go[0][3]) <= 110
+        assert move.observed["forward_m"] == pytest.approx(1.0, abs=0.07)
     finally:
         drone.close()
+
+
+def test_a_miss_under_the_plain_gos_minimum_is_made_up_with_the_pad_go():
+    drone = pad_drone(Sim(reach=0.85), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and move.corrected, move.reason
+        assert "moved 0.8" in move.reason and "was flown to make it up; now 1.0" in move.reason
+        assert [c.split()[5] for c in drone.tello.log if c.startswith("go ")] == ["m2"]
+        assert move.observed["forward_m"] == pytest.approx(1.0, abs=0.07)
+    finally:
+        drone.close()
+
+
+def test_a_correction_at_a_heading_flies_to_the_point_on_the_pad():
+    """Turned 90° clockwise, forward is the pads' -y: 0.35 m forward from pad 1's centre is (0, -0.35)."""
+    drone = pad_drone(Sim(reach=0.5), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);tcw(90);mf(0.35);ld;"))["mf(0.35);"]
+        assert move.status == "verified" and move.corrected, move.reason
+        go = [c.split() for c in drone.tello.log if c.startswith("go ")]
+        assert len(go) == 1 and go[0][5] == "m1", go
+        assert abs(int(go[0][1])) <= 5 and -40 <= int(go[0][2]) <= -30
+        assert move.observed["forward_m"] == pytest.approx(0.35, abs=0.07)
+        truth = drone.tello.truth()
+        assert (truth["x"], truth["y"]) == (pytest.approx(0.0, abs=0.07), pytest.approx(0.35, abs=0.07))
+    finally:
+        drone.close()
+
+
+def refusing_pad_go(**options) -> Sim:
+    """A simulator that refuses every pad `go`, keeping them in `refused`."""
+    sim = Sim(**options)
+    sim.refused = []
+    handle = sim._handle
+
+    def refuse(command):
+        if command.startswith("go ") and len(command.split()) == 6:
+            sim.refused.append(command)
+            return "error"
+        return handle(command)
+
+    sim._handle = refuse
+    return sim
+
+
+def test_a_pad_go_the_drone_refuses_leaves_a_miss_within_the_tolerance():
+    drone = pad_drone(refusing_pad_go(reach=0.85), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and not move.corrected, move.reason
+        assert "within 0.2 m; pad 2's go to make it up was refused" in move.reason
+        assert move.observed["forward_m"] == pytest.approx(0.85, abs=0.07)
+        assert [c.split()[5] for c in drone.tello.refused] == ["m2"]
+        assert not any(c.startswith("go ") for c in drone.tello.log)  # and no plain go
+    finally:
+        drone.close()
+
+
+def test_a_pad_go_the_drone_refuses_is_flown_as_a_plain_go_when_it_can_be():
+    drone = pad_drone(refusing_pad_go(reach=0.6), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and move.corrected, move.reason
+        assert "was flown to make it up with a plain go, since pad 2's was refused" in move.reason
+        assert [c.split()[5] for c in drone.tello.refused] == ["m2"]
+        go = [c.split() for c in drone.tello.log if c.startswith("go ")]
+        assert len(go) == 1 and len(go[0]) == 5 and 35 <= int(go[0][1]) <= 45  # the 0.4 m it fell short
+    finally:
+        drone.close()
+
+
+def test_a_hold_during_a_pad_go_correction_flies_nothing_after_it():
+    """A hold sets the cancel, then `stop` interrupts the pad go: that is no refusal, to be flown
+    round with a plain go."""
+    cancel = threading.Event()
+    sim = Sim(reach=0.6)
+    drone = pad_drone(sim, sign=-1)
+    handle = sim._handle
+
+    def hold_in_pad_go(command):
+        if command.startswith("go ") and len(command.split()) == 6:
+            cancel.set()
+            drone.halt()
+        return handle(command)
+
+    sim._handle = hold_in_pad_go
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+        assert [r.status for r in results] == ["verified", "cancelled"]
+        assert "stopped by the operator" in results[1].reason
+        assert [c.split()[5] for c in drone.tello.log if c.startswith("go ")] == ["m2"]  # and no plain go
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_a_correction_that_ends_within_the_tolerance_passes():
+    """Corrected because 0.4 m short, then 0.12 m over: more than a correction is flown for, but a
+    hover drifts that much while the pad is read, so the move passes."""
+    drone = pad_drone(Sim(reach=0.6, go_reach=1.3), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and move.corrected, move.reason
+        assert move.observed["forward_m"] == pytest.approx(1.12, abs=0.06)
+    finally:
+        drone.close()
+
+
+def test_a_pad_height_that_disagrees_with_the_drones_is_not_flown_to():
+    """A stale pad z, as around a takeoff or landing: a pad go to it would climb or drop the drone."""
+    class HighPad(Sim):
+        def _pad_state(self, pose):
+            state = super()._pad_state(pose)
+            return {**state, "z": state["z"] + 40} if state["mid"] > 0 else state
+
+    drone = pad_drone(HighPad(reach=0.85), sign=-1)
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and not move.corrected, move.reason
+        assert "refused (the pad's height 1.4" in move.reason and "disagrees with the drone's height" in move.reason
+        assert not any(c.startswith("go ") for c in drone.tello.log)
+    finally:
+        drone.close()
+
+
+def test_a_pad_go_out_of_range_is_refused_before_it_is_sent(drone):
+    fly(drone, "tk(1);")
+    sent = len(drone.tello.log)
+    with pytest.raises(DroneError, match=r"cannot fly to \(600, 0\) cm on pad 1"):
+        drone.go_on_pad(1, 6.0, 0.0, 1.0, 0.0, 0.0)
+    assert len(drone.tello.log) == sent
+    drone.land()
+
+
+def test_a_drift_over_several_moves_is_made_up_to_the_plans_path():
+    """As on 2026-12-21 (chat a6877d9cb018): each move 0.06 m off to the right, under what is
+    corrected, while the drone slid 0.27 m off the pad. Judged from the plan's path, the second move
+    ends 0.16 m off it, and is flown back over the pad's centre."""
+    drone = pad_drone(Sim(slide=(0, 8)), sign=-1)
+    try:
+        results = by_command(fly(drone, "tk(1);mf(0.3);mb(0.3);"))
+        out, back = results["mf(0.3);"], results["mb(0.3);"]
+        assert out.status == "verified" and not out.corrected, out.reason
+        assert back.status == "verified" and back.corrected, back.reason
+        assert "from 0.0" in back.reason and "m off the plan's path" in back.reason
+        go = [c.split() for c in drone.tello.log if c.startswith("go ")]
+        assert len(go) == 1 and go[0][5] == "m1" and all(abs(int(v)) <= 5 for v in go[0][1:3]), go
+        assert back.observed["forward_m"] == pytest.approx(-0.3, abs=0.06)
+        assert back.observed["right_m"] == pytest.approx(0.0, abs=0.06)
+        truth = drone.tello.truth()
+        assert (truth["x"], truth["y"]) == (pytest.approx(0.0, abs=0.06), pytest.approx(0.0, abs=0.06))
+        x, y = drone.position()  # from what the drone moved, not where the plan had it
+        assert (x, y) == (pytest.approx(truth["x"], abs=0.04), pytest.approx(truth["y"], abs=0.04))
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_a_takeoff_forgets_the_last_flights_path(drone):
+    drone.pad_spot = (1, 0.5, 0.0)
+    drone.tello.lay_pads(None)  # and no pad under this one to start a path from
+    drone.takeoff()  # the driver's own: a plan would start without a path anyway
+    assert drone.pad_spot is None
+    drone.land()
+
+
+def test_a_pad_go_climb_past_the_altitude_limit_is_refused(drone):
+    fly(drone, "tk(1);")
+    drone.max_height_m = 0.9
+    fix = drone.pad_fix(wait_s=PAD_WAIT_S)
+    with pytest.raises(DroneError, match="altitude limit"):
+        drone.go_on_pad(1, 0.0, 0.0, fix.z, 0.0, 0.0, up=0.15)
+    assert not any(c.startswith("go ") for c in drone.tello.log)
+    drone.land()
+
+
+def test_a_new_plan_starts_from_where_the_drone_is(drone):
+    fly(drone, "tk(1);")
+    truth = drone.tello.truth()
+    drone.tello.teleport(x_m=truth["x"], y_m=truth["y"] + 0.15)  # 0.15 m right of the first plan's spot
+    move = by_command(fly(drone, "mf(0.3);"))["mf(0.3);"]
+    assert move.status == "verified" and not move.corrected, move.reason
+    assert "plan's path" not in move.reason and not any(c.startswith("go ") for c in drone.tello.log)
+    drone.land()
+
+
+def test_moves_with_no_pad_in_view_carry_the_plans_path_on_from_the_yaw(drone):
+    """0.5 m forward ends between pads 1 and 2, out of view of both: the next move begins with no
+    reading, and the plan's path goes on along the heading the yaw gives."""
+    fly(drone, "tk(1);mf(0.5);mf(0.5);")
+    assert drone.pad_spot is not None
+    pad, x, y = drone.pad_spot
+    assert (pad, x, y) == (1, pytest.approx(1.0, abs=0.01), pytest.approx(0.0, abs=0.01))
+    drone.land()
+
+
+def test_the_plans_path_turns_with_the_drone(drone):
+    fly(drone, "tk(1);tcw(90);")
+    ref = executor._plan_ref(drone, None)  # no reading: the heading comes from the yaw
+    assert (ref.pad, ref.x, ref.y) == (1, 0.0, 0.0)
+    assert ref.heading == pytest.approx(90, abs=4)
+    fly(drone, "mf(0.3);")  # a new plan: from the drone's own reading, at the heading on the pads
+    pad, x, y = drone.pad_spot
+    assert pad == 1 and x == pytest.approx(0.0, abs=0.06) and y == pytest.approx(-0.3, abs=0.06)
+    drone.land()
 
 
 def test_with_the_pad_yaw_sign_unknown_a_short_move_is_measured_but_not_corrected():
@@ -276,6 +518,16 @@ def test_with_the_pad_yaw_sign_unknown_a_short_move_is_measured_but_not_correcte
         assert drone.flying
     finally:
         drone.land()
+        drone.close()
+
+
+def test_with_the_pad_yaw_sign_unknown_a_miss_within_the_tolerance_passes():
+    drone = pad_drone(Sim(reach=0.85))
+    try:
+        move = by_command(fly(drone, "tk(1);mf(1);ld;"))["mf(1);"]
+        assert move.status == "verified" and not move.corrected, move.reason
+        assert move.observed["forward_m"] == pytest.approx(0.85, abs=0.07) and corrections(drone) == 0
+    finally:
         drone.close()
 
 
@@ -493,8 +745,9 @@ def test_a_hold_while_the_takeoff_pad_is_awaited_is_a_stop(drone, monkeypatch):
     cancel = hold_at_pad_fix(drone, monkeypatch, 1)
     results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
     assert [r.status for r in results] == ["cancelled"]
-    assert results[0].reason.startswith("Stopped by the operator")
+    assert results[0].reason.startswith("Took off. Stopped by the operator")
     assert drone._pads._anchor is None  # nothing anchored on a reading cut short
+    assert not any(c.startswith("go ") for c in drone.tello.log)  # nor centred
     drone.land()
 
 

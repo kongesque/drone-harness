@@ -68,8 +68,13 @@ The core change, in `mission.py`, after `execute(...)` reports a failed step.
   counterclockwise; the pad fields change only 2-3 times a second; and the camera loses
   the pad 0.2-0.3 m off centre at 0.8 m, so only moves that end close over a pad are
   measured. So after the takeoff the drone flies back over the pad's centre, with the TT's
-  own pad `go` (`go 0 0 z speed m1`), if it drifted more than 0.1 m. Neither that nor a
-  correction has been flown yet.
+  own pad `go` (`go 0 0 z speed m1`), if it drifted more than 0.1 m: flown once, it brought
+  the drone from 0.23 m to 0.09 m off the centre (chat 4a8a55bf0488). A move that misses by
+  more than 0.1 m is made up with the pad `go` to where it should have ended (it passes
+  within 0.2 m). In chat a6877d9cb018 each move was only 0.06 m off, but the drone slid
+  0.27 m off the pad over the flight, so a move is now judged from where the plan had the
+  drone, not where it began; and the takeoff's last 0.05-0.2 m of height, under the TT's
+  smallest climb, is flown with the pad `go` too. Neither has been flown yet.
 - **Alternatives:** the downward vision positioning, or an external camera as an independent
   reference (that one is for evaluation truth, not for control).
 - **Simulator:** model the same sensors, with their noise and range, so the controller never

@@ -299,7 +299,7 @@ function Safety() {
         label="Mission pads"
         note={
           pads
-            ? 'Lay pads 1–4 in a square, every rocket pointing the same way: pad 2 ahead of pad 1 the way the rocket tips point, 3 right of 2, 4 right of 1. Take off over a pad: if the takeoff drifts it more than 10 cm off the centre, it flies back over it. A move that starts and ends over a pad (within about 20 cm of its centre) is measured, and corrected once if it is more than 20 cm off.'
+            ? 'Lay pads 1–4 in a square, every rocket pointing the same way: pad 2 ahead of pad 1 the way the rocket tips point, 3 right of 2, 4 right of 1. Take off over a pad: if the takeoff drifts it more than 10 cm off the centre, or short of the height asked, it flies back over the centre at that height. A move that starts and ends over a pad (within about 20 cm of its centre) is measured from where the plan had the drone, and corrected once if it is more than 10 cm off, so drift does not add up.'
             : 'Off: the drone confirms horizontal moves, but nothing measures them.'
         }
       >
