@@ -24,7 +24,7 @@ import time
 
 from .camera import TelloCamera
 from .connection import battery_reply
-from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, parse_fix
+from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, pad_fields, parse_fix
 
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
@@ -40,10 +40,10 @@ TOF_POLL_S = 0.05        # state packets come about ten times a second
 # waited for this long when the ToF read in the last TOF_RECENT_S (so a dead ToF costs no waits).
 TOF_GAP_S, TOF_RECENT_S = 1.0, 2.0
 MAX_H_OFFSET_M = 0.6     # `h` read 0.2-0.5 m below the ToF after the first takeoffs; more is not trusted
-# A pad position is the median of up to PAD_SAMPLES readings in a row of one pad (detection runs at
-# 20 Hz, state packets at about 10 Hz); a pad not in view is waited for up to PAD_WAIT_S when the
-# caller expects one, for instance at the end of a move from one pad to another.
-PAD_SAMPLES, PAD_WAIT_S = 3, 1.0
+# A pad position is the median of up to PAD_SAMPLES readings in a row of one pad, gathered for up to
+# PAD_WAIT_S. State packets come at about 10 Hz, but the TT's pad fields change only two or three
+# times a second in flight and repeat in between (December 21, 2026), so three readings take 1-1.5 s.
+PAD_SAMPLES, PAD_WAIT_S = 3, 1.5
 LAND_S_PER_M = 3.0       # the TT lands at about 0.4 m/s: 2.7-3.8 s from 0.8 m on the first flights
 DESCENT_M = 0.15         # lower than this since `land` was sent: the drone got it and is coming down
 # The SDK state packet fields the UI shows, in the SDK's own units.
@@ -499,6 +499,22 @@ class TelloDriver:
         self._run_motion(f"go {cm[0]} {-cm[1]} {cm[2]} {self.speed_cm_s}", forward, right,
                          timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
 
+    def go_over_pad(self, pad: int, height_m: float, forward: float, right: float):
+        """Fly over the centre of mission pad `pad`, `height_m` above it, with the TT's own pad
+        positioning (SDK 3.0 `go 0 0 z speed mN`; the pad must be in view). A plain `go` refuses a
+        move with every axis within 0.2 m, which a drift off a pad usually is; here the height is
+        part of the target, so a short move is allowed. `forward` and `right` (metres) are the move
+        the pads expect, for the position estimate."""
+        z = int(round(height_m * 100))
+        if pad not in PAD_IDS or not 30 <= z <= 500:
+            raise DroneError(f"cannot fly over pad {pad} at {z} cm")
+        if not self._pads_on:
+            raise DroneError("mission-pad detection is off")
+        self._require_flying()
+        distance = math.hypot(forward, right) * 100
+        self._run_motion(f"go 0 0 {z} {self.speed_cm_s} m{pad}", forward, right,
+                         timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
+
     def flip(self, direction: str):
         if direction not in FLIPS:
             raise DroneError("Flip direction must be f, b, l, or r")
@@ -694,16 +710,18 @@ class TelloDriver:
         """Where the drone is over a mission pad now: the median of up to PAD_SAMPLES readings in a
         row of one pad, from state packets that arrive after the call (one already in hand may be
         from before the last move ended), gathered for up to `wait_s` (scaled like the simulator's
-        time); the readings so far when that runs out. A packet without a pad starts the count
-        again. None without pads this flight, without a pad in view, when `cancel` is set (a hold
-        or a landing), or for a reading PadTracker does not trust: `pad_miss` says why."""
+        time); the readings so far when that runs out. A reading is a change in the pad fields: the
+        TT repeats its last pad reading between detections, and for seconds after losing the pad,
+        so a repeat is no new reading. A packet without a pad starts the count again. None without
+        pads this flight, without a pad in view, when `cancel` is set (a hold or a landing), or for
+        a reading PadTracker does not trust: `pad_miss` says why."""
         if not self._pads_on or self._pads.problem is not None:
             self._pad_miss = self._pads.problem or NO_PAD
             return None
         deadline = time.monotonic() + wait_s * self.time_scale
         fixes: list[PadFix] = []
         with self._state_lock:
-            self._state()
+            last = pad_fields(self._state())
             seen = self._last_state_change
         while True:
             left = deadline - time.monotonic()
@@ -717,8 +735,8 @@ class TelloDriver:
             with self._state_lock:
                 state, stamp = self._state(), self._last_state_change
             self.require_fresh_telemetry(read=False)
-            if stamp != seen:  # a new packet
-                seen = stamp
+            if stamp != seen and pad_fields(state) != last:  # a new packet, with a new pad reading
+                seen, last = stamp, pad_fields(state)
                 fix = parse_fix(state, self._yaw_of(state))
                 if fix is None or (fixes and fix.pad != fixes[-1].pad):
                     fixes = []  # out of view, or over another pad now: only readings in a row count
@@ -767,13 +785,14 @@ class TelloDriver:
         with self._state_lock:
             return self._interpolated(self._motion)
 
-    def reading(self) -> dict:
-        """The drone's latest state packet, for display. It sends no command, so it is safe to
-        call in flight. Without a recent packet the fields are left out rather than shown stale."""
+    def reading(self, fields: tuple[str, ...] = STATE_FIELDS) -> dict:
+        """The drone's latest state packet, for display: its `fields` (the ones the UI shows by
+        default). It sends no command, so it is safe to call in flight. Without a recent packet
+        the fields are left out rather than shown stale."""
         state = self._state()
         fresh = self._fresh()
         return {"source": self.kind, "fresh": fresh,
-                "state": {key: state[key] for key in STATE_FIELDS if key in state} if fresh else {}}
+                "state": {key: state[key] for key in fields if key in state} if fresh else {}}
 
     def telemetry(self) -> dict:
         state = self._state()

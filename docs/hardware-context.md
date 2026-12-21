@@ -154,7 +154,20 @@ December 21, 2026, same setup: pad 1 printed from our own PDF on A4 at 100% scal
 | Motors off | Detection works on the ground with the motors off, so pads can be checked without flying. |
 | Position (`x`, `y`) | Followed the hand, from −19 to 12 cm and −17 to 11 cm about the pad's centre. |
 | Height (`z`) | 18–77 cm, within about 1 cm of `tof` on average. A wrong print scale would have broken that agreement, so the print is the right size. Detected at 18 cm, below the 30 cm DJI states. |
-| Yaw (`mpry`, third value) | Followed slow turns. It read about ±180° with the nose pointing away from the rocket, so 0° is nose toward the rocket. |
-| Not tested | Heights above 77 cm, detection in flight, and which way the yaw counts (`check-pad.py` now reports it when the drone is turned by hand over a pad). |
+| Yaw (`mpry`) | Read wrongly at first: the third value stays near 180° whatever the heading (see below). |
+
+Later that day, three flights taking off from pad 1 and a guided hand test gave:
+
+| Measured | Result |
+|---|---|
+| Detection in flight | Pad 1 seen at 0.8–1.0 m after every take-off; in the logged flight, in every packet from 0.5 m up on the climb to the landing. |
+| Yaw | The second `mpry` value, not the third. It reads 0 with the nose the way the rocket's tip points and counts counterclockwise, against the drone's own yaw: −42 at a drone yaw of +39, −178 at +176, within about 5° at six held headings and through `tcw(45)` in flight. The third value read 169–178 throughout. The hand test's yaw direction came from the third value, so it was noise. |
+| Frame | With the nose the way of the rocket's tip, moving the drone forward moved the reading along +x and moving it right along −y, as DJI's guide has it (x toward the rocket's tip, y to its left). |
+| Update rate | The pad fields change two or three times a second in flight; the state packets in between repeat them. They stayed the same for 2.1 s while the drone flew `mb(0.2)`, and for 5 s after it landed 38 cm off the pad's centre, still with `mid` 1. |
+| Lag | During a turn the pad yaw lagged the drone's yaw by about half a second. |
+| View | Held 70–80 cm up, the camera lost the pad 20–30 cm off its centre to the front and to the side, less than DJI's stated range. |
+| Position | After a flight the pad read 38 cm off its centre; the drone stood 33 cm from the pad's edge. Readings jumped up to about 10 cm between updates in a hover at 1 m. |
+
+The data are in `server/runtime/runs/20261221_203943/state.csv` (pad fields from that flight on) and the chats `c53046419f09` and `3eebef0ef4c8`. `check-pad.py --guided` repeats the hand test.
 
 The TT answers only the UDP port that first sent it `command`. A second program, or the same one on a new port, gets no replies until the aircraft is restarted, although state packets keep coming. The script therefore always uses port 8889. The flight server holds ports 8889 and 8890, so stop it before running the script.

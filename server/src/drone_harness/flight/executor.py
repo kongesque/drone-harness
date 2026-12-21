@@ -16,7 +16,9 @@ over MAX_PAD_CORRECTION_M is not corrected (a misread pad, or pads laid out
 differently from Settings, is likelier): the step deviates and the plan stops.
 Nor is one corrected while the heading on the pads is only approximate (the pad
 yaw's direction is not known yet; see `drone/pads.py`), or when the drone turned
-during the move.
+during the move. After a takeoff over a pad, its reading sets the position estimate
+(the pad's centre is the takeoff point), and a drone over CENTRE_M off the centre is
+flown back over it with the TT's own pad `go`, so moves begin where the pad is in view.
 One small correction is attempted when a height or yaw residual
 is out of tolerance. A height is not corrected when the ToF and `h` changed
 differently during the step (a table under the drone, or a sensor fault): the
@@ -45,6 +47,10 @@ SURFACE_STEP_M = 0.3  # the ToF and `h` changing this differently during a step:
 YAW_TOLERANCE_DEG = 8.0
 PAD_TOLERANCE_M = 0.2       # along and across a move; the TT's smallest move is 0.2 m, so no finer correction
 MAX_PAD_CORRECTION_M = 0.5  # pads showing a larger miss are not trusted to correct it
+# After a takeoff over a pad, a drone further than this off its centre is flown back over it: the
+# takeoff drifted it 0.1-0.2 m, and at 0.8 m the camera lost a pad 0.2-0.3 m off its centre
+# (December 21, 2026), so a move begun off centre soon left the pad's view.
+CENTRE_M = 0.1
 
 Emit = Callable[..., None]
 
@@ -301,6 +307,30 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
     return StepResult(step, status, f"{reason}. {result.reason}", expected, observed, corrected or result.corrected)
 
 
+def _centre(drone: TelloDriver, fix: PadFix, cancel: threading.Event) -> str:
+    """After a takeoff over a pad: the reading `fix` sets the position estimate, taking the pad's
+    centre as the takeoff point (the drone is set down on it), and a drone more than CENTRE_M off
+    the centre (but no further than a correction goes) is flown back over it. The words for the
+    takeoff's reason."""
+    centre = PadFix(fix.pad, 0.0, 0.0, fix.z, fix.pad_yaw, fix.yaw, fix.heading)
+    here = moved(centre, fix, drone.pad_spacing_m)  # (forward, right) of the drone from the centre
+    _set_position(drone, (0.0, 0.0), fix.yaw, here)
+    off = math.hypot(*here)
+    said = f". Over mission pad {fix.pad}, {off:.2f} m off its centre"
+    if off <= CENTRE_M or off > MAX_PAD_CORRECTION_M or cancel.is_set():
+        return said
+    try:
+        drone.go_over_pad(fix.pad, fix.z, -here[0], -here[1])
+    except NoReply:
+        raise
+    except DroneError as exc:  # refused: it did not move
+        return f"{said}; it could not fly back over it: {exc}"
+    after = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+    if after is None:
+        return f"{said}; flown back over it, then not read: {_pad_miss(drone, '').strip()}"
+    return f"{said}; flown back over it, now {math.hypot(after.x, after.y):.2f} m off"
+
+
 def _held(drone: TelloDriver, step: Step, what: str) -> StepResult:
     height = drone.height()
     where = f" at {height:.2f} m" if height is not None else ""
@@ -330,7 +360,10 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
                               result.observed, result.corrected)
         if fix is not None:
-            result.reason += f". Over mission pad {fix.pad}"
+            result.reason += _centre(drone, fix, cancel)
+            if cancel.is_set():
+                return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
+                                  result.observed, result.corrected)
         return result
     if n in ("ld", "rtl"):
         if n == "rtl":

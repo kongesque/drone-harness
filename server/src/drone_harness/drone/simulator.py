@@ -11,7 +11,8 @@ It is a kinematic stand-in, not a physics model: no wind, drift, or collisions.
 Mission pads (`lay_pads`) lie on its floor as `drone/pads.py` describes them, pad 1 at the
 power-on point with the rockets along the power-on heading. With detection on (`mon`), the
 state reports the nearest pad within the downward camera's view, as DJI gives its range
-(0.3-1.2 m high, about 0.4 m across at 0.3 m and 1 m at 1.2 m), with a little noise.
+(0.3-1.2 m high, about 0.4 m across at 0.3 m and 1 m at 1.2 m), with a little noise. Our TT's
+camera saw less: at 0.8 m it lost the pad 0.2-0.3 m off its centre (docs/hardware-context.md).
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ import time
 from drone_harness.drone.motion import MotionProfile
 from drone_harness.drone.pads import LAYOUT
 
-PAD_YAW_SIGN = 1  # which way the simulated firmware's pad yaw counts (+1 clockwise); the driver does not know
+PAD_YAW_SIGN = -1  # which way the simulated pad yaw counts: -1 counterclockwise, as our TT's (+1 clockwise)
 
 
 class SimTelloError(Exception):
@@ -198,7 +199,8 @@ class SimTello:
         x = dx * math.cos(r) + dy * math.sin(r)
         y = dx * math.sin(r) - dy * math.cos(r)
         return {"mid": pad, "x": int(round(x + noise())), "y": int(round(y + noise())), "z": int(round(pose.z)),
-                "mpry": f"0,0,{_wrap(PAD_YAW_SIGN * (pose.yaw - rocket))}"}
+                # As our TT sends it: the yaw second, the third near 180 whatever the heading.
+                "mpry": f"0,{_wrap(PAD_YAW_SIGN * (pose.yaw - rocket))},180"}
 
     def teleport(self, *, x_m: float = 0.0, y_m: float = 0.0, z_m: float | None = None, yaw_deg: float | None = None):
         """Place the drone instantly (evaluation setup). Does not change flying state."""
@@ -403,6 +405,23 @@ class SimTello:
                 end = _Pose(p.x, p.y, p.z, p.yaw + sign * degrees + self._jitter(1))
             profile = MotionProfile(abs(end.yaw - p.yaw), self.ROTATE_DEG_S, self.YAW_ACCEL_DEG_S2)
             return "ok" if self._move_to(end, profile) else "error Motion stopped"
+        if name == "go" and len(words) == 6:  # go x y z speed mN: to (x, y, z) on mission pad N
+            values = [self._number(words, i) for i in range(1, 5)]
+            pad = int(words[5][1:]) if words[5][:1] == "m" and words[5][1:].isdigit() else None
+            if None in values or pad is None:
+                return "error Invalid parameters"
+            x, y, z, speed = values
+            if not all(-500 <= v <= 500 for v in (x, y, z)) or not 10 <= speed <= 100 \
+                    or all(-20 <= v <= 20 for v in (x, y, z)) or z < 10:
+                return "error Out of range"
+            with self._lock:
+                if self._pad_state(self._pose)["mid"] != pad:
+                    return "error Mission pad not found"
+                px, py, rocket = self._pads[pad]
+                r = math.radians(rocket)  # pad x along the rocket, y to its left (see _pad_state)
+                end = _Pose(px + x * math.cos(r) + y * math.sin(r) + self._jitter(3),
+                            py + x * math.sin(r) - y * math.cos(r) + self._jitter(3), z, self._pose.yaw)
+            return "ok" if self._translation(end, speed) else "error Motion stopped"
         if name == "go":
             values = [self._number(words, i) for i in range(1, 5)]
             if None in values:

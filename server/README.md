@@ -155,27 +155,32 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 
    **Mission pads** (Settings, Safety, off by default). Print pads 1–4 from the
    TT's set and lay them in a square, every rocket pointing the same way: pad 2
-   one side ahead of pad 1 toward the rockets, 3 to the right of 2, 4 to the right
+   one side ahead of pad 1 the way the rocket tips point, 3 to the right of 2, 4 to the right
    of 1 (`drone/pads.py`); the side is the pad spacing in Settings. Before every
    takeoff the server sends `mon` and `mdirection 0`; if the drone refuses, the
-   flight goes on without pads. A move with a pad in view at both ends (one pad, or
+   flight goes on without pads. After the takeoff the pad's reading sets the 3D
+   view's position (its centre is the takeoff point), and a drone more than 0.1 m
+   off the centre is flown back over it with the TT's own pad `go`
+   (`go 0 0 <height> <speed> m<pad>`; a plain `go` refuses a move under 0.2 m on
+   every axis), so moves begin where the pad is in view; if the drone refuses it,
+   the flight goes on from where it is. A move with a pad in view at both ends (one pad, or
    two in the layout) is measured along and across its direction and sets the 3D
    view's position; a miss over 0.2 m on either is flown back once with `go` and
    measured again. Not corrected: a miss over 0.5 m (a misread pad or pads laid
    out differently are likelier: the step deviates and the plan stops with the
    drone hovering), and a move during which the drone turned more than 8°.
 
-   The drone's heading on the pads is anchored at the flight's first reading and
-   then follows its own yaw. Which way the pad yaw counts is not documented. Until
-   the first turn of 30° or more over a pad shows it (kept for the session), the
-   first reading must face the rockets or directly away within 8°, and moves are
-   measured but not corrected, since the heading is known only that closely. A pad
-   reading that disagrees with the yaw by more than 20° (a pad laid turned, say)
-   stops the pads for the flight. Pad detection was checked
-   by hand, 18–77 cm up; in flight and at 1 m it is untested
-   ([hardware notes](../docs/hardware-context.md#mission-pad-detection)).
-   `scripts/check-pad.py` checks a grounded drone over a pad, and says which way
-   the pad yaw counts when the drone is turned by hand.
+   The drone's heading on the pads comes from the flight's first reading (the pad
+   yaw, `mpry`'s second value: 0 with the nose the way the rocket's tip points,
+   counting counterclockwise) and then follows its own yaw; a reading that
+   disagrees with that by more than 20° (a pad laid turned, a misread, or one that
+   lags a turn) is not used. The TT changes its pad fields only two or three times
+   a second and repeats them in between, and for seconds after losing the pad, so
+   only a change counts as a reading. Its camera lost the pad 0.2–0.3 m off centre
+   at 0.8 m up, so a move is measured only if it starts and ends close over a pad
+   ([hardware notes](../docs/hardware-context.md#mission-pad-detection), flown
+   December 21, 2026). `scripts/check-pad.py` checks a grounded drone over a pad;
+   `--guided` walks through holding it in six ways and works out the pad's frame.
 
    Height is the downward ToF sensor's distance to the surface below. The SDK's
    `h` counts from the takeoff point but settles 0.2–0.5 m low during the takeoff,
@@ -191,9 +196,10 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    packet let a plan fly on over a box), so a missing reading is waited for, up to
    1 s, after the takeoff and at both ends of a step if the ToF read just before;
    Esc or `/land` ends the wait. The drone counts as on the ground only when both
-   readings say so. During a TT run the raw state packets
-   (`h`, `tof`, `baro`, …) are written to `runtime/runs/<session>/state.csv`, about
-   ten rows a second, from the ground before the takeoff to the ground after the landing.
+   readings say so. During a TT run the raw state packets (`h`, `tof`, `baro`, …,
+   and the mission pad: `mid`, `x`, `y`, `z`, `mpry`) are written to
+   `runtime/runs/<session>/state.csv`, about ten rows a second, from the ground
+   before the takeoff to the ground after the landing.
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its

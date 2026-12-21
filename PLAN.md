@@ -63,9 +63,13 @@ The core change, in `mission.py`, after `execute(...)` reports a failed step.
   be verified against its distance, within the pad's range and accuracy.
   **Built, simulator only (2026-12-21):** Settings, Safety turns pads on; pads 1–4 lie in a
   square ([server README](server/README.md)); a move with a pad in view at both ends is
-  measured, and corrected once after a turn over a pad has shown which way the pad yaw
-  counts. The simulator models the pads' range and noise. Not yet flown: detection in
-  flight and at 1 m, and the yaw direction, are untested.
+  measured and corrected once. The simulator models the pads' range and noise. Flown over
+  pad 1 (2026-12-21): detection works at 1 m; the pad yaw is `mpry`'s second value,
+  counterclockwise; the pad fields change only 2-3 times a second; and the camera loses
+  the pad 0.2-0.3 m off centre at 0.8 m, so only moves that end close over a pad are
+  measured. So after the takeoff the drone flies back over the pad's centre, with the TT's
+  own pad `go` (`go 0 0 z speed m1`), if it drifted more than 0.1 m. Neither that nor a
+  correction has been flown yet.
 - **Alternatives:** the downward vision positioning, or an external camera as an independent
   reference (that one is for evaluation truth, not for control).
 - **Simulator:** model the same sensors, with their noise and range, so the controller never

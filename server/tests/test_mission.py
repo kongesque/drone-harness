@@ -355,6 +355,8 @@ def test_a_tt_flight_records_its_raw_state(tmp_path):
         rows = list(csv.DictReader(file))
     assert len(header) == len(set(header))  # no column hides another
     assert {"clock", "h", "tof", "baro", "vgx", "vgy", "height_m", "h_offset_m", "step"} <= set(header)
+    assert {"mid", "x", "y", "z", "mpry"} <= set(header)  # the mission pad, here with detection off
+    assert all(r["mid"] == "-2" and r["mpry"].count(",") == 2 for r in rows)
     assert rows[0]["step"] == "tk(1);" and rows[0]["flying"] == "0"  # the takeoff, from the ground
     assert rows[0]["clock"].count(":") == 2
     hovering = [r for r in rows if r["step"] == "hv(0.5);"]

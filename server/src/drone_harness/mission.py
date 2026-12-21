@@ -31,9 +31,11 @@ PROMPT_TIMEOUT_S = 120
 MAX_QUESTIONS = 2
 NOTHING_FLOWN = "Nothing was flown."
 # Raw state packet fields written to state.csv during a TT flight, in the SDK's units: `h` and `tof` in
-# cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight.
+# cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight. Then the
+# mission pad: `mid` the pad in view (-1 none, -2 detection off), `x`, `y`, `z` in cm on it, `mpry` its
+# "pitch,roll,yaw" in degrees.
 STATE_LOG_FIELDS = ("h", "tof", "baro", "vgx", "vgy", "vgz", "pitch", "roll", "yaw", "bat", "templ", "temph",
-                    "time")
+                    "time", "mid", "x", "y", "z", "mpry")
 STATE_LOG_HEADER = ("clock", "run", "step", "flying", "height_m", "h_offset_m", *STATE_LOG_FIELDS)
 STATE_LOG_TAIL_S = 3.0  # recording goes on this long after a run or flight ends, to catch the landing
 
@@ -351,7 +353,7 @@ class FlightSession:
             self._state_log_until = now + STATE_LOG_TAIL_S
         elif now > self._state_log_until:
             return
-        reading = self.drone.reading()
+        reading = self.drone.reading(STATE_LOG_FIELDS)
         if not reading["fresh"]:
             return
         state = reading["state"]
