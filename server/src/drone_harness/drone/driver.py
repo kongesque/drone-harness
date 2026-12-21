@@ -10,7 +10,9 @@ All flight commands go through `TelloDriver`, which:
 - refuses a climb past the altitude limit, judged from fresh telemetry only,
 - tracks a pose estimate. The TT has no GPS: height (from the downward ToF
   sensor) and yaw come from its live state packets, while horizontal position
-  is dead-reckoned from completed moves and is interpolated during a move for display.
+  is dead-reckoned from completed moves and is interpolated during a move for display,
+- reads mission pads when Settings turns them on (see `pads`): detection is switched on
+  before each takeoff, and the executor measures horizontal moves with them.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ import time
 
 from .camera import TelloCamera
 from .connection import battery_reply
+from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, parse_fix
 
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
@@ -37,6 +40,10 @@ TOF_POLL_S = 0.05        # state packets come about ten times a second
 # waited for this long when the ToF read in the last TOF_RECENT_S (so a dead ToF costs no waits).
 TOF_GAP_S, TOF_RECENT_S = 1.0, 2.0
 MAX_H_OFFSET_M = 0.6     # `h` read 0.2-0.5 m below the ToF after the first takeoffs; more is not trusted
+# A pad position is the median of up to PAD_SAMPLES readings in a row of one pad (detection runs at
+# 20 Hz, state packets at about 10 Hz); a pad not in view is waited for up to PAD_WAIT_S when the
+# caller expects one, for instance at the end of a move from one pad to another.
+PAD_SAMPLES, PAD_WAIT_S = 3, 1.0
 LAND_S_PER_M = 3.0       # the TT lands at about 0.4 m/s: 2.7-3.8 s from 0.8 m on the first flights
 DESCENT_M = 0.15         # lower than this since `land` was sent: the drone got it and is coming down
 # The SDK state packet fields the UI shows, in the SDK's own units.
@@ -104,6 +111,8 @@ class TelloDriver:
         self.land_battery = land_battery
         self.min_takeoff_battery = 20         # the session sets it from its flight limits
         self.max_height_m: float | None = None  # likewise; climbs past it are refused in flight
+        self.mission_pads = False             # likewise (Settings): measure horizontal moves with pads
+        self.pad_spacing_m = 1.0              # likewise: the side of the pad square (see `pads`)
         self.time_scale = time_scale          # <1 only for an accelerated simulator
         self.expansion = False
         self._lock = threading.Lock()
@@ -119,6 +128,11 @@ class TelloDriver:
         self._last_state_packet: dict | None = None
         self._last_state_change = 0.0
         self._tof_read_at = -math.inf         # when a new state packet last had a ToF reading above the ground
+        self._pads_on = False                 # detection was confirmed on for this flight
+        self._pad_read_at = -math.inf         # when a new state packet last had a pad in view
+        self._pad_miss = NO_PAD               # why the latest pad_fix found none
+        self._pads = PadTracker()             # this flight's pad heading anchor, and why pads stopped counting
+        self._pads.problem = "mission pads are off in Settings"
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
         self._emergency = threading.Event()
@@ -293,7 +307,9 @@ class TelloDriver:
     def emergency_requested(self) -> bool:
         return self._emergency.is_set()
 
-    def takeoff(self):
+    def takeoff(self, cancel: threading.Event | None = None):
+        """Take off. `cancel` (a hold or a landing) set while mission-pad detection is turned on
+        stops it before the takeoff command."""
         if self._flying:
             raise DroneError("Already flying")
         battery = self.battery()
@@ -303,6 +319,9 @@ class TelloDriver:
             self._x = self._y = 0.0
             self.trail.clear()
         self._yaw_ref = float(self.tello.get_yaw())
+        self._start_pads()
+        if cancel is not None and cancel.is_set():
+            raise DroneError("Stopped by the operator before the takeoff")
         try:
             self._command("takeoff", timeout=20)
         except DroneError as exc:
@@ -328,6 +347,26 @@ class TelloDriver:
             self._h_offset = offset
             self._flying = True
         self.led(0, 255, 0)
+
+    def _start_pads(self):
+        """Before a takeoff: a new pad heading anchor, and detection on with the downward camera
+        if Settings asks for pads (`mon`, then `mdirection 0`: another program may have left the
+        forward camera on). If the drone refuses, the flight goes on without pads and says so."""
+        self._pads.reset()
+        self._pads_on = False
+        if not self.mission_pads:
+            self._pads.problem = "mission pads are off in Settings"
+            return
+        try:
+            self._command("mon", timeout=3)
+            self._command("mdirection 0", timeout=3)
+        except DroneError as exc:
+            if self.emergency_requested:
+                raise
+            self._pads.problem = f"mission-pad detection could not be turned on ({exc})"
+            self.notices.append(f"Flying without mission pads: {self._pads.problem}.")
+            return
+        self._pads_on = True
 
     def _takeoff_offset(self) -> float:
         """How far `h` reads below the ToF just after takeoff, while the drone is still over the
@@ -551,6 +590,8 @@ class TelloDriver:
                 tof = _tof_cm(state)
                 if tof is not None and tof > TOF_GROUND_CM:
                     self._tof_read_at = self._last_state_change
+                if state.get("mid") in PAD_IDS:
+                    self._pad_read_at = self._last_state_change
             return state
 
     def battery(self) -> int | None:
@@ -590,9 +631,10 @@ class TelloDriver:
         """telemetry_fresh, for a caller that has just read the state."""
         return self._connected and time.monotonic() - self._last_state_change < STALE_AFTER_S
 
-    def require_fresh_telemetry(self):
-        """DroneError if the telemetry stopped, so nothing is flown from an old reading."""
-        if not self.telemetry_fresh:
+    def require_fresh_telemetry(self, *, read: bool = True):
+        """DroneError if the telemetry stopped, so nothing is flown from an old reading.
+        `read=False` for a caller that has just read the state."""
+        if not (self.telemetry_fresh if read else self._fresh()):
             raise DroneError(f"No telemetry from the drone in the last {STALE_AFTER_S:g} s, so it "
                              "does not move on old readings")
 
@@ -629,13 +671,86 @@ class TelloDriver:
         return self.fresh_heights().best
 
     @property
+    def pad_recent(self) -> bool:
+        """Whether a state packet in the last TOF_RECENT_S had a mission pad in view."""
+        return time.monotonic() - self._pad_read_at < TOF_RECENT_S
+
+    @property
+    def pads_problem(self) -> str | None:
+        """Why mission pads do not measure this flight's moves, or None while they do."""
+        return self._pads.problem
+
+    @property
+    def pad_miss(self) -> str:
+        """Why the latest pad_fix gave no fix (NO_PAD when simply none was in view)."""
+        return self._pad_miss
+
+    @property
+    def pads_doubtful(self) -> bool:
+        """Whether this flight's heading on the pads is only approximate, so not for corrections."""
+        return self._pads.doubtful
+
+    def pad_fix(self, *, wait_s: float = 0.0, cancel: threading.Event | None = None) -> PadFix | None:
+        """Where the drone is over a mission pad now: the median of up to PAD_SAMPLES readings in a
+        row of one pad, from state packets that arrive after the call (one already in hand may be
+        from before the last move ended), gathered for up to `wait_s` (scaled like the simulator's
+        time); the readings so far when that runs out. A packet without a pad starts the count
+        again. None without pads this flight, without a pad in view, when `cancel` is set (a hold
+        or a landing), or for a reading PadTracker does not trust: `pad_miss` says why."""
+        if not self._pads_on or self._pads.problem is not None:
+            self._pad_miss = self._pads.problem or NO_PAD
+            return None
+        deadline = time.monotonic() + wait_s * self.time_scale
+        fixes: list[PadFix] = []
+        with self._state_lock:
+            self._state()
+            seen = self._last_state_change
+        while True:
+            left = deadline - time.monotonic()
+            if len(fixes) >= PAD_SAMPLES or left <= 0 or (cancel is not None and cancel.is_set()):
+                break
+            pause = min(left, TOF_POLL_S * self.time_scale)
+            if cancel is not None:
+                cancel.wait(pause)
+            else:
+                time.sleep(pause)
+            with self._state_lock:
+                state, stamp = self._state(), self._last_state_change
+            self.require_fresh_telemetry(read=False)
+            if stamp != seen:  # a new packet
+                seen = stamp
+                fix = parse_fix(state, self._yaw_of(state))
+                if fix is None or (fixes and fix.pad != fixes[-1].pad):
+                    fixes = []  # out of view, or over another pad now: only readings in a row count
+                if fix is not None:
+                    fixes.append(fix)
+        if cancel is not None and cancel.is_set():
+            self._pad_miss = "stopped by the operator"
+            return None
+        if not fixes:
+            self._pad_miss = NO_PAD
+            return None
+        known = self._pads.sign
+        fix = self._pads.anchor(combine(fixes))
+        if fix is None:
+            self._pad_miss = self._pads.problem or self._pads.skipped or NO_PAD
+            if self._pads.problem is not None:
+                self.notices.append(f"Mission pads do not measure moves this flight: {self._pads.problem}.")
+        elif known is None and self._pads.sign is not None:
+            self.notices.append(f"Mission pads: {self._pads.learned}, as the first turn over a pad showed.")
+        return fix
+
+    @property
     def yaw_reference(self) -> float | None:
         """The raw yaw reading at takeoff: the takeoff heading in the drone's own frame."""
         return self._yaw_ref
 
     def yaw(self) -> float | None:
         """Heading in degrees clockwise from the takeoff heading, -180..180."""
-        value = self._state().get("yaw")
+        return self._yaw_of(self._state())
+
+    def _yaw_of(self, state: dict) -> float | None:
+        value = state.get("yaw")
         if value is None or self._yaw_ref is None:
             return None
         return (float(value) - self._yaw_ref + 180) % 360 - 180

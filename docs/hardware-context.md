@@ -155,6 +155,6 @@ December 21, 2026, same setup: pad 1 printed from our own PDF on A4 at 100% scal
 | Position (`x`, `y`) | Followed the hand, from −19 to 12 cm and −17 to 11 cm about the pad's centre. |
 | Height (`z`) | 18–77 cm, within about 1 cm of `tof` on average. A wrong print scale would have broken that agreement, so the print is the right size. Detected at 18 cm, below the 30 cm DJI states. |
 | Yaw (`mpry`, third value) | Followed slow turns. It read about ±180° with the nose pointing away from the rocket, so 0° is nose toward the rocket. |
-| Not tested | Heights above 77 cm, and detection in flight. |
+| Not tested | Heights above 77 cm, detection in flight, and which way the yaw counts (`check-pad.py` now reports it when the drone is turned by hand over a pad). |
 
 The TT answers only the UDP port that first sent it `command`. A second program, or the same one on a new port, gets no replies until the aircraft is restarted, although state packets keep coming. The script therefore always uses port 8889. The flight server holds ports 8889 and 8890, so stop it before running the script.

@@ -147,10 +147,35 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    |---|---|---|
    | `tk`, `mu`, `md`, `ld` | height (downward ToF) | verified, corrected once if off by >0.2 m |
    | `tcw`, `tccw`, `o` | yaw | verified, corrected once if off by >4°; with no reply, judged by the heading |
-   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold | **confirmed**, not measured |
+   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold; mission pads when on | **confirmed**, not measured; with a pad in view at both ends, verified, corrected once if off by >0.2 m |
 
-   The TT has no GPS, so horizontal distance cannot be measured. The 3D view's
-   horizontal position is dead-reckoned from completed moves.
+   The TT has no GPS, so without mission pads horizontal distance cannot be
+   measured. The 3D view's horizontal position is dead-reckoned from completed
+   moves, and set from the pads when they measure one.
+
+   **Mission pads** (Settings, Safety, off by default). Print pads 1–4 from the
+   TT's set and lay them in a square, every rocket pointing the same way: pad 2
+   one side ahead of pad 1 toward the rockets, 3 to the right of 2, 4 to the right
+   of 1 (`drone/pads.py`); the side is the pad spacing in Settings. Before every
+   takeoff the server sends `mon` and `mdirection 0`; if the drone refuses, the
+   flight goes on without pads. A move with a pad in view at both ends (one pad, or
+   two in the layout) is measured along and across its direction and sets the 3D
+   view's position; a miss over 0.2 m on either is flown back once with `go` and
+   measured again. Not corrected: a miss over 0.5 m (a misread pad or pads laid
+   out differently are likelier: the step deviates and the plan stops with the
+   drone hovering), and a move during which the drone turned more than 8°.
+
+   The drone's heading on the pads is anchored at the flight's first reading and
+   then follows its own yaw. Which way the pad yaw counts is not documented. Until
+   the first turn of 30° or more over a pad shows it (kept for the session), the
+   first reading must face the rockets or directly away within 8°, and moves are
+   measured but not corrected, since the heading is known only that closely. A pad
+   reading that disagrees with the yaw by more than 20° (a pad laid turned, say)
+   stops the pads for the flight. Pad detection was checked
+   by hand, 18–77 cm up; in flight and at 1 m it is untested
+   ([hardware notes](../docs/hardware-context.md#mission-pad-detection)).
+   `scripts/check-pad.py` checks a grounded drone over a pad, and says which way
+   the pad yaw counts when the drone is turned by hand.
 
    Height is the downward ToF sensor's distance to the surface below. The SDK's
    `h` counts from the takeoff point but settles 0.2–0.5 m low during the takeoff,

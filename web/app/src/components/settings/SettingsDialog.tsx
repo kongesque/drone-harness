@@ -202,7 +202,7 @@ function DronePage() {
   )
 }
 
-type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips' | 'approvePlans'>
+type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips' | 'approvePlans' | 'missionPads'>
 
 /** Each limit and the values offered for it, all inside the server's ranges. */
 const PLAN_LIMITS: { key: NumericLimit; label: string; values: number[]; unit: string }[] = [
@@ -214,6 +214,12 @@ const FLIGHT_SETTINGS: typeof PLAN_LIMITS = [
   { key: 'speedCmS', label: 'Speed', values: [10, 20, 30, 50, 70, 100], unit: ' cm/s' },
   { key: 'landBatteryPct', label: 'Land at battery', values: [10, 15, 20, 25, 30], unit: '%' },
 ]
+const PAD_SPACING: (typeof PLAN_LIMITS)[number] = {
+  key: 'padSpacingCm',
+  label: 'Pad spacing',
+  values: [50, 75, 100, 150, 200],
+  unit: ' cm',
+}
 
 /** A numeric limit as a menu of the offered values. Disabled until the server says what it is. */
 function LimitRow({
@@ -245,6 +251,7 @@ function Safety() {
   const { limits, problem, change } = useLimits()
   const flips = limits?.allowFlips
   const approve = limits?.approvePlans
+  const pads = limits?.missionPads
   return (
     <>
       <Group
@@ -287,6 +294,24 @@ function Safety() {
         {FLIGHT_SETTINGS.map((limit) => (
           <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
         ))}
+      </Group>
+      <Group
+        label="Mission pads"
+        note={
+          pads
+            ? 'Lay pads 1–4 in a square, every rocket pointing the same way: pad 2 ahead of pad 1 toward the rockets, 3 right of 2, 4 right of 1. Take off over a pad, facing the rockets. A move with a pad in view at both ends is measured. Once a turn over a pad has shown which way the pad yaw counts, a move more than 20 cm off is corrected once.'
+            : 'Off: the drone confirms horizontal moves, but nothing measures them.'
+        }
+      >
+        <Row label="Measure moves with pads">
+          <Switch
+            checked={pads === true}
+            disabled={pads === undefined}
+            onCheckedChange={(checked) => void change({ missionPads: checked })}
+            aria-label="Measure moves with pads"
+          />
+        </Row>
+        {pads && <LimitRow limit={PAD_SPACING} limits={limits} change={change} />}
       </Group>
       {problem && (
         <p role="status" className="px-1 text-xs text-warn">

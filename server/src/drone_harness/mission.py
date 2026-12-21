@@ -178,6 +178,11 @@ class FlightSession:
         self.drone.min_takeoff_battery = self.envelope.min_battery_pct
         self.drone.land_battery = self.envelope.land_battery_pct
         self.drone.max_height_m = self.envelope.max_height_m
+        self.drone.mission_pads = self.envelope.mission_pads
+        self.drone.pad_spacing_m = self.envelope.pad_spacing_m
+        lay_pads = getattr(self.drone.tello, "lay_pads", None)
+        if lay_pads is not None:  # the simulator: pads on its floor as Settings describes them
+            lay_pads(self.envelope.pad_spacing_m if self.envelope.mission_pads else None)
 
     def submit(self, text: str, *, effort: str | None = None, model: str | None = None):
         """`effort` is the model's thinking level for this run and `model`
@@ -664,8 +669,9 @@ class FlightSession:
             unverified = sum(r.status == "unverified" for r in report.results)
             # The outcome is shown on its own, so the summary says only what it adds.
             moves = f"{unverified} horizontal move{'s' if unverified > 1 else ''}"
-            note = (f" {moves} could not be verified: the TT cannot measure horizontal distance."
-                    if unverified else "")
+            why = (f"no mission pad measured {'them' if unverified > 1 else 'it'}" if self.drone.mission_pads
+                   else "the TT cannot measure horizontal distance")
+            note = f" {moves} could not be verified: {why}." if unverified else ""
             summary = ("The drone is hovering, ready for your next command." if self.drone.flying
                        else "The drone has landed.") + note
             self._finish(run, "completed", summary)

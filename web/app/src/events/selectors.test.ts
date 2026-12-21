@@ -106,4 +106,12 @@ describe('liveObservation', () => {
     const run = selectRuns(reduceAll(loadFixture('partial-rotation.open-loop')))[0]
     expect(liveObservation(run, selectTasks(run)[0])).toBeNull()
   })
+
+  it('returns null for a distance, which only mission pads measure, once the move is over', () => {
+    const stop = indexOf((e) => e.type === 'verify.result' && e.taskId === 't3')
+    const run = selectRuns(reduceAll(events.slice(0, stop)))[0]
+    const task = run.tasks['t3']
+    const distance = { ...task, expected: { metric: 'distance_cm' as const, target: 100, tolerance: 20 } }
+    expect(liveObservation(run, distance)).toBeNull()
+  })
 })

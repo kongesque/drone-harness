@@ -40,6 +40,10 @@ export interface SafetyLimits {
   landBatteryPct?: number
   /** On the drone, each plan waits for `plan.approve`. Off, checked plans fly at once. */
   approvePlans?: boolean
+  /** Horizontal moves are measured by mission pads, and corrected once, when a pad is in view at both ends. */
+  missionPads?: boolean
+  /** The side of the square the mission pads are laid in, 30–300 cm. */
+  padSpacingCm?: number
 }
 
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'
@@ -90,12 +94,15 @@ export type ActionSpec =
   | { kind: 'hover'; seconds: number }
   | { kind: 'abort' }
 
-export type Metric = 'altitude_cm' | 'yaw_delta_deg'
+export type Metric = 'altitude_cm' | 'yaw_delta_deg' | 'distance_cm'
 
 /**
  * What the deterministic verifier expects after a task. Derived by code from the requested
  * action, never supplied by the LLM. For `yaw_delta_deg`, `target` is relative and `baseline`
  * is the absolute yaw at task start, so the UI can compute the live delta from telemetry.
+ * `distance_cm` is a horizontal move measured by mission pads: `target` is the distance asked
+ * and the observation how far it went that way. It arrives only with `verify.result`, since
+ * telemetry has no measured position to show while the move flies.
  */
 export interface Expectation {
   metric: Metric

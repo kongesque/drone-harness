@@ -20,9 +20,10 @@ FIELDS = {
     "minBatteryPct": ("min_battery_pct", 1, 10, 90),
     "speedCmS": ("speed_cm_s", 1, 10, 100),          # the SDK `speed` range
     "landBatteryPct": ("land_battery_pct", 1, 10, 50),
+    "padSpacingCm": ("pad_spacing_m", 100, 30, 300),  # the pads must not overlap (19.5 cm each)
 }
 # UI field: Envelope field, for limits that are on or off.
-SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans"}
+SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans", "missionPads": "mission_pads"}
 
 
 def check_limits(envelope: Envelope):

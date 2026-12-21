@@ -100,7 +100,8 @@ def expectation(step: Step, height_m: float | None, yaw_deg: float | None) -> di
     """What the verifier expects after `step`, from the drone state when it starts.
 
     Mirrors `flight/executor.py`: height for takeoff, climbs, and landing; yaw for
-    turns. Horizontal moves are not measurable on the TT, so they have none.
+    turns. Horizontal moves have none here: only mission pads measure them, and only
+    once the move is over (see `_task_finished`).
     """
     n, a = step.name, step.args
     height_tol = round(HEIGHT_TOLERANCE_M * 100)
@@ -135,6 +136,13 @@ def _failure(status: str, reason: str, expected: dict | None, observed: float | 
         if abs(observed) <= expected["tolerance"]:
             return "no_change"
         return "partial" if abs(observed) < abs(target) else "overshoot"
+    if expected["metric"] == "distance_cm":
+        target, tolerance = expected["target"], expected["tolerance"]
+        if observed < -tolerance:
+            return "wrong_direction"
+        if abs(target - observed) <= tolerance:
+            return "unknown"  # the right distance, off to one side of the move
+        return "partial" if observed < target else "overshoot"
     return "partial"
 
 
@@ -486,7 +494,10 @@ class ContractBridge:
         tasks = []
         for task in run.tasks:
             action, label = describe_step(task.step)
-            verifiable = task.step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o")
+            step = task.step
+            sideways = step.name in ("mf", "mb", "ml", "mr") or (step.name == "go" and step.args[:2] != (0, 0))
+            verifiable = step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o") or (
+                self.session.envelope.mission_pads and sideways)
             tasks.append({"id": task.id, "action": action, "label": label, "verifiable": verifiable})
         requires = self.session.require_approval
         self._emit("plan.created", runId=run.id, plan={
@@ -524,13 +535,27 @@ class ContractBridge:
             # The executor's target, from the same sensor as the observed height (the ToF, or `h`
             # when the ToF had no reading), rather than the one guessed at the step's start.
             expected = {**expected, "target": round(e["expected"]["height_m"] * 100)}
-        if expected is None and status == "deviated" and "height_m" in (e.get("expected") or {}):
+        if expected is None and "forward_m" in observed_raw and "forward_m" in (e.get("expected") or {}):
+            # Measured by mission pads: how far the move went along its own direction.
+            want = (e["expected"]["forward_m"], e["expected"]["right_m"])
+            distance = math.hypot(*want)
+            along = (observed_raw["forward_m"] * want[0] + observed_raw["right_m"] * want[1]) / distance \
+                if distance else 0.0
+            target = round(distance * 100)
+            expected = {"metric": "distance_cm", "target": target,
+                        "tolerance": round(e["expected"]["position_tolerance_m"] * 100)}
+            observed_raw = {"distance_m": along}
+        if expected is None and status == "deviated" and "height_m" in (e.get("expected") or {}) \
+                and "forward_m" not in e["expected"]:
             # A horizontal move that lost height: report the height it should have held.
             expected = {"metric": "altitude_cm", "target": round(e["expected"]["height_m"] * 100),
                         "tolerance": round(HEIGHT_TOLERANCE_M * 100)}
         observed = residual = None
         if expected and expected["metric"] == "altitude_cm" and "height_m" in observed_raw:
             observed = round(observed_raw["height_m"] * 100)
+            residual = expected["target"] - observed
+        elif expected and expected["metric"] == "distance_cm" and "distance_m" in observed_raw:
+            observed = round(observed_raw["distance_m"] * 100)
             residual = expected["target"] - observed
         elif expected and expected["metric"] == "yaw_delta_deg" and "yaw_deg" in observed_raw:
             observed = round(_wrap(observed_raw["yaw_deg"] - expected["baseline"]), 1)

@@ -24,9 +24,11 @@ describe('formatMs', () => {
 })
 
 describe('formatValue and formatSigned', () => {
-  it('uses cm for altitude and degrees for yaw', () => {
+  it('uses cm for altitude and distance, and degrees for yaw', () => {
     expect(formatValue('altitude_cm', 81.6)).toBe('82 cm')
     expect(formatValue('yaw_delta_deg', 57.9)).toBe('58°')
+    expect(formatValue('distance_cm', 98.4)).toBe('98 cm')
+    expect(formatSigned('distance_cm', 2)).toBe('+2 cm')
   })
 
   it('shows an explicit sign, with a real minus', () => {

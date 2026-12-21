@@ -1,0 +1,438 @@
+"""Mission pads: horizontal moves measured and corrected once (drone/pads.py, flight/executor.py)."""
+import math
+import threading
+
+import pytest
+
+from drone_harness.api.bridge import _failure
+from drone_harness.drone import SimTello, TelloDriver, simulator
+from drone_harness.drone.pads import LAYOUT, PadFix, PadTracker, moved, parse_fix
+from drone_harness.flight import compile_plan, execute
+
+SCALE = 0.005
+
+
+class Sim(SimTello):
+    """A simulator with faults: horizontal moves cover `reach` of the distance asked, `go` covers
+    `go_reach` of its horizontal part, a forward move also turns the drone `spin` degrees, and
+    `after_go` runs after each `go`."""
+
+    def __init__(self, *, reach=1.0, go_reach=1.0, spin=0.0, after_go=None, **options):
+        super().__init__(time_scale=SCALE, seed=1, **options)
+        self.reach, self.go_reach, self.spin, self.after_go = reach, go_reach, spin, after_go
+
+    def _handle(self, command: str) -> str:
+        words = command.split()
+        if self.reach != 1 and words[:1] in (["forward"], ["back"], ["left"], ["right"]):
+            command = f"{words[0]} {max(20, round(int(words[1]) * self.reach))}"
+        if self.go_reach != 1 and words[:1] == ["go"]:
+            x, y = (round(int(v) * self.go_reach) for v in words[1:3])
+            command = f"go {x} {y} {words[3]} {words[4]}"
+        reply = super()._handle(command)
+        if words[:1] == ["forward"] and self.spin:
+            with self._lock:
+                self._pose.yaw += self.spin  # knocked round during the move
+        if words[:1] == ["go"] and self.after_go:
+            self.after_go(self)
+        return reply
+
+
+def pad_drone(sim: SimTello | None = None, *, spacing=1.0, sim_spacing=None, sign=None, turned=None):
+    sim = sim or Sim()
+    sim.lay_pads(spacing if sim_spacing is None else sim_spacing, turned=turned)
+    driver = TelloDriver(sim, kind="sim", time_scale=SCALE)
+    driver.connect()
+    driver.mission_pads, driver.pad_spacing_m = True, spacing
+    driver._pads.sign = sign  # which way the pad yaw counts, as if a turn over a pad had shown it
+    return driver
+
+
+@pytest.fixture
+def drone():
+    driver = pad_drone()
+    yield driver
+    driver.close()
+
+
+def fly(drone, code, **options):
+    return execute(drone, compile_plan(code), **options).results
+
+
+def by_command(results):
+    return {r.step.rendered: r for r in results}
+
+
+def corrections(drone, plan_gos=0):
+    return sum(c.startswith("go ") for c in drone.tello.log) - plan_gos
+
+
+def hold_at_pad_fix(drone, monkeypatch, call: int) -> threading.Event:
+    """A hold that starts during the `call`th pad reading: 1 after takeoff, 2 as the first move
+    begins, 3 as it ends, 4 after its correction."""
+    cancel = threading.Event()
+    fix = drone.pad_fix
+    calls = []
+
+    def hold_now(**options):
+        calls.append(options)
+        if len(calls) == call:
+            cancel.set()
+        return fix(**options)
+
+    monkeypatch.setattr(drone, "pad_fix", hold_now)
+    return cancel
+
+
+# ---- pads.py --------------------------------------------------------------------------------------
+def test_a_state_packet_with_a_pad_is_read_in_metres_and_degrees():
+    state = {"mid": 2, "x": 12, "y": -5, "z": 80, "mpry": "1,2,-30"}
+    assert parse_fix(state, 10.0) == PadFix(2, 0.12, -0.05, 0.8, -30.0, 10.0)
+    assert parse_fix({**state, "mid": -1}, 10.0) is None    # no pad in view
+    assert parse_fix({**state, "mid": -2}, 10.0) is None    # detection off
+    assert parse_fix({**state, "mpry": "1,2"}, 10.0) is None
+    assert parse_fix({**state, "x": -100, "y": -100, "z": -100}, 10.0) is None  # "none" with a stale ID
+    assert parse_fix(state, None) is None                   # no yaw, no heading to anchor
+
+
+@pytest.mark.parametrize("heading", [0.0, 37.0, 90.0, 180.0, -90.0])
+def test_a_move_is_measured_at_the_drone_heading(heading):
+    """A move 1 m forward and 0.3 m right of the nose, seen on one pad, at any heading on it."""
+    h = math.radians(heading)
+    nose, right = (math.cos(h), -math.sin(h)), (-math.sin(h), -math.cos(h))  # y is to the rocket's left
+    end = (nose[0] + 0.3 * right[0], nose[1] + 0.3 * right[1])
+    start_fix = PadFix(5, 0.0, 0.0, 1.0, heading, 0.0, heading)
+    end_fix = PadFix(5, end[0], end[1], 1.0, heading, 0.0, heading)
+    assert moved(start_fix, end_fix, 1.0) == (pytest.approx(1.0), pytest.approx(0.3))
+
+
+def test_a_move_between_two_pads_uses_the_layout():
+    start = PadFix(1, 0.02, 0.0, 1.0, 0.0, 0.0, 0.0)
+    assert moved(start, PadFix(2, 0.0, 0.03, 1.0, 0.0, 0.0, 0.0), 1.0) == (pytest.approx(0.98), pytest.approx(-0.03))
+    assert moved(start, PadFix(4, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0), 0.5) == (pytest.approx(-0.02), pytest.approx(0.5))
+    assert "pad 6" in moved(start, PadFix(6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0), 1.0)
+    assert set(LAYOUT) == {1, 2, 3, 4}
+
+
+def test_a_turn_over_a_pad_seen_lying_right_shows_the_pad_yaw_sign():
+    tracker = PadTracker()
+    assert tracker.sign is None
+    assert tracker.anchor(PadFix(1, 0, 0, 1, 5.0, 0.0)).heading == 0.0   # facing the rockets, near enough
+    assert tracker.doubtful
+    # Pad 2 was never read near the rockets' line: lying turned, it would read the same.
+    assert tracker.anchor(PadFix(2, 0, 0, 1, -88.0, 90.0)) is None and "pad 2" in tracker.skipped
+    assert tracker.sign is None and tracker.problem is None
+    fix = tracker.anchor(PadFix(1, 0, 0, 1, -85.0, 90.0))               # pad 1 was: it shows the sign
+    assert tracker.sign == -1 and "counterclockwise" in tracker.learned
+    assert fix.heading == 85.0 and not tracker.doubtful                 # and the first reading is exact now
+    assert tracker.anchor(PadFix(2, 0, 0, 1, -85.0, 90.0)).heading == 85.0
+    assert tracker.anchor(PadFix(3, 0, 0, 1, 95.0, 90.0)) is None        # a pad the wrong way round
+    assert "heading" in tracker.problem
+    assert tracker.anchor(PadFix(1, 0, 0, 1, -85.0, 90.0)) is None       # and untrusted for this flight
+    tracker.reset()
+    assert tracker.problem is None and tracker.sign == -1                 # the sign is the firmware's
+    assert tracker.anchor(PadFix(1, 0, 0, 1, 30.0, 0.0)).heading == -30.0  # known: any heading will do
+
+
+def test_with_the_sign_unknown_the_first_reading_must_face_the_rockets():
+    tracker = PadTracker()
+    assert tracker.anchor(PadFix(1, 0, 0, 1, 30.0, 0.0)) is None
+    assert "30° off" in tracker.problem
+    tracker.reset()
+    assert abs(tracker.anchor(PadFix(1, 0, 0, 1, -175.0, 0.0)).heading) == 180.0  # facing away is as good
+
+
+def test_a_distance_miss_is_classified_for_the_ui():
+    expected = {"metric": "distance_cm", "target": 100, "tolerance": 20}
+    assert _failure("deviated", "", expected, -30) == "wrong_direction"
+    assert _failure("deviated", "", expected, 60) == "partial"
+    assert _failure("deviated", "", expected, 140) == "overshoot"
+    assert _failure("deviated", "", expected, 95) == "unknown"  # the right distance, off to one side
+
+
+# ---- flights --------------------------------------------------------------------------------------
+def test_a_square_over_the_pads_is_measured(drone):
+    results = fly(drone, "tk(1);sq(1);ld;")
+    assert all(r.ok for r in results), [r.reason for r in results]
+    moves = [r for r in results if r.step.name == "mf"]
+    assert [r.status for r in moves] == ["verified"] * 4
+    assert [r.reason.split(":")[0] for r in moves] == \
+        ["Mission pads 1→2", "Mission pads 2→3", "Mission pads 3→4", "Mission pads 4→1"]
+    assert all(abs(r.observed["forward_m"] - 1) <= 0.2 and abs(r.observed["right_m"]) <= 0.2 for r in moves)
+    assert "Over mission pad 1" in results[0].reason
+    log = drone.tello.log
+    assert log.index("mon") < log.index("mdirection 0") < log.index("takeoff")
+
+
+def test_side_and_diagonal_moves_are_measured(drone):
+    results = by_command(fly(drone, "tk(1);mr(1);ml(1);go(1,1,0);ld;"))
+    assert [results[c].status for c in ("mr(1);", "ml(1);", "go(1,1,0);")] == ["verified"] * 3
+    assert results["go(1,1,0);"].reason.startswith("Mission pads 1→3")
+
+
+def test_a_go_straight_up_is_not_a_horizontal_move(drone):
+    results = by_command(fly(drone, "tk(0.6);go(0,0,0.4);ld;"))
+    assert "forward_m" not in results["go(0,0,0.4);"].expected
+    assert results["go(0,0,0.4);"].reason.startswith("Drone confirmed the move; horizontal distance is not measured")
+
+
+def test_pads_off_send_nothing_and_moves_stay_unconfirmed(drone):
+    drone.mission_pads = False
+    results = by_command(fly(drone, "tk(1);mf(1);ld;"))
+    assert results["mf(1);"].status == "unverified"
+    assert results["mf(1);"].reason.startswith("Drone confirmed the move; horizontal distance is not measured on the TT")
+    assert "mon" not in drone.tello.log and "forward_m" not in results["mf(1);"].observed
+
+
+@pytest.mark.parametrize("sign, way", [(1, "clockwise"), (-1, "counterclockwise")])
+def test_the_first_turn_over_a_pad_shows_which_way_the_pad_yaw_counts(drone, monkeypatch, sign, way):
+    monkeypatch.setattr(simulator, "PAD_YAW_SIGN", sign)
+    results = fly(drone, "tk(1);sq(1);ld;")
+    assert [r.status for r in results if r.step.name == "mf"] == ["verified"] * 4, [r.reason for r in results]
+    assert any(n == f"Mission pads: the pad yaw counts {way}, as the first turn over a pad showed." for n in drone.notices)
+    assert drone._pads.sign == sign
+
+
+def test_a_short_move_is_made_up_once():
+    drone = pad_drone(Sim(reach=0.6), sign=1)
+    try:
+        results = by_command(fly(drone, "tk(1);mf(1);ld;"))
+        move = results["mf(1);"]
+        assert move.status == "verified" and move.corrected, move.reason
+        assert "was flown to make it up" in move.reason
+        go = [c for c in drone.tello.log if c.startswith("go ")]
+        assert len(go) == 1 and 35 <= int(go[0].split()[1]) <= 45  # the 0.4 m it fell short
+    finally:
+        drone.close()
+
+
+def test_with_the_pad_yaw_sign_unknown_a_short_move_is_measured_but_not_corrected():
+    drone = pad_drone(Sim(reach=0.6))
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;")
+        assert [r.status for r in results] == ["verified", "deviated"]
+        assert "not known yet" in results[1].reason and corrections(drone) == 0
+        assert drone.flying
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_the_position_estimate_follows_the_pads():
+    drone = pad_drone(Sim(reach=0.6), sign=1)
+    try:
+        fly(drone, "tk(1);mf(1);")
+        truth = drone.tello.truth()
+        x, y = drone.position()
+        assert (x, y) == (pytest.approx(truth["x"], abs=0.05), pytest.approx(truth["y"], abs=0.05))
+    finally:
+        drone.close()
+
+
+def test_a_correction_that_overshoots_still_deviates():
+    drone = pad_drone(Sim(reach=0.6, go_reach=1.8), sign=1)
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;")
+        assert [r.status for r in results] == ["verified", "deviated"]
+        assert results[1].corrected and "from the target" in results[1].reason
+        assert results[1].observed["forward_m"] == pytest.approx(1.32, abs=0.08)  # after the correction
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_a_correction_with_no_pad_in_view_after_it_reports_no_stale_reading():
+    drone = pad_drone(Sim(reach=0.6, after_go=lambda sim: sim.lay_pads(None)), sign=1)
+    try:
+        results = by_command(fly(drone, "tk(1);mf(1);ld;"))
+        move = results["mf(1);"]
+        assert move.status == "unverified" and move.corrected
+        assert "not measured after that: no mission pad was in view" in move.reason
+        assert "forward_m" not in move.observed  # the reading from before the correction is not shown
+    finally:
+        drone.close()
+
+
+def test_a_miss_too_large_to_trust_is_not_corrected_and_stops_the_plan():
+    # Settings say the pads are 1.5 m apart; on the floor they are 0.5 m apart.
+    drone = pad_drone(spacing=1.5, sim_spacing=0.5, sign=1)
+    try:
+        results = fly(drone, "tk(1);mf(0.5);mf(0.5);ld;")
+        assert [r.status for r in results] == ["verified", "deviated"]
+        assert "not corrected" in results[1].reason
+        assert corrections(drone) == 0
+        assert drone.flying  # it hovers where it is
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_a_drone_knocked_round_during_a_move_is_not_corrected():
+    drone = pad_drone(Sim(reach=0.6, spin=40), sign=1)
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;")
+        assert [r.status for r in results] == ["verified", "deviated"]
+        assert "turned 40° during the move" in results[1].reason and corrections(drone) == 0
+        assert "forward_m" not in results[1].observed
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_no_pad_at_the_end_leaves_the_move_unverified(drone):
+    results = by_command(fly(drone, "tk(1);mf(1.5);mb(1.5);ld;"))
+    assert results["mf(1.5);"].status == "unverified"
+    assert "no mission pad was in view at the end" in results["mf(1.5);"].reason
+    assert results["mb(1.5);"].status == "unverified"
+    assert "no mission pad was in view at the start" in results["mb(1.5);"].reason
+    assert results["ld;"].status == "verified"
+
+
+@pytest.mark.parametrize("packets", ["cached", "one"])
+def test_a_pad_packet_that_is_not_a_reading_now_is_not_used(monkeypatch, packets):
+    """Pad 1 in a packet 0.35 m behind the drone, which is 0.6 m on and over no pad. "cached": the
+    packet was in hand before the end of the move was read, and no newer one comes (the TT's latest
+    can be from the move, over the pad it is leaving). "one": it comes after, but the packets after
+    it show no pad, so it is no reading in a row. Either way it must not count, or a correction
+    flies that is not needed."""
+    drone = pad_drone(spacing=2.0, sign=1)  # nothing in view 0.6 m out
+    state = drone.tello.get_current_state
+    script = []  # the packets the end-of-move reading gets, then the simulator's own
+
+    def packet():
+        return script.pop(0) if script else state()
+
+    fix = drone.pad_fix
+    calls = []
+
+    def end_fix_gets_the_script(**options):
+        calls.append(options)
+        if len(calls) != 3:  # takeoff, start, end of the move
+            return fix(**options)
+        now = state()
+        leaving = {**now, "mid": 1, "x": 35, "y": 0, "z": 100, "mpry": "0,0,0"}
+        script[:] = [leaving] * 10_000 if packets == "cached" else [now, leaving]
+        try:
+            return fix(**options)
+        finally:
+            script.clear()
+
+    monkeypatch.setattr(drone.tello, "get_current_state", packet)
+    monkeypatch.setattr(drone, "pad_fix", end_fix_gets_the_script)
+    try:
+        results = by_command(fly(drone, "tk(1);mf(0.6);ld;"))
+        assert results["mf(0.6);"].status == "unverified", results["mf(0.6);"].reason
+        assert "no mission pad was in view at the end" in results["mf(0.6);"].reason
+        assert corrections(drone) == 0
+    finally:
+        drone.close()
+
+
+def test_a_pad_heading_that_disagrees_with_the_yaw_stops_the_pads(drone, monkeypatch):
+    """Pads whose yaw counts the other way from the one learned: as if pad 2 lay turned."""
+    drone._pads.sign = 1
+    monkeypatch.setattr(simulator, "PAD_YAW_SIGN", -1)
+    results = fly(drone, "tk(1);mf(1);tcw(90);mf(1);ld;")
+    assert [r.status for r in results] == ["verified", "verified", "verified", "unverified", "verified"]
+    assert "heading" in results[3].reason
+    assert any("do not measure moves this flight" in n for n in drone.notices)
+    assert corrections(drone) == 0
+
+
+def test_a_pad_laid_turned_is_caught_after_the_sign_is_learned_from_one_lying_right():
+    drone = pad_drone(Sim(), turned={3: 180})
+    try:
+        # Facing right from pad 1, the move ends over pad 3, which lies the wrong way round.
+        results = by_command(fly(drone, "tk(1);tcw(90);go(1,-1,0);ld;"))
+        assert drone._pads.sign == 1  # learned over pad 1, which lay right
+        assert results["go(1,-1,0);"].status == "unverified" and "pad 3" in results["go(1,-1,0);"].reason
+        assert corrections(drone, plan_gos=1) == 0
+    finally:
+        drone.close()
+
+
+def test_a_takeoff_off_the_rockets_waits_for_the_sign(drone):
+    """With the pad yaw's sign unknown, a heading 30° off the rockets cannot be told from -30°."""
+    drone.tello.teleport(yaw_deg=30)
+    results = by_command(fly(drone, "tk(1);mf(0.3);ld;"))
+    assert results["mf(0.3);"].status == "unverified" and "30° off" in results["mf(0.3);"].reason
+    assert corrections(drone) == 0
+    drone._pads.sign = 1  # once known, any heading will do
+    drone.tello.teleport(yaw_deg=30)  # back over pad 1
+    results = by_command(fly(drone, "tk(1);mf(0.3);ld;"))
+    assert results["mf(0.3);"].status == "verified", results["mf(0.3);"].reason
+
+
+def test_detection_the_drone_refuses_flies_without_pads(drone, monkeypatch):
+    handle = drone.tello._handle
+    monkeypatch.setattr(drone.tello, "_handle", lambda c: "error" if c == "mon" else handle(c))
+    results = by_command(fly(drone, "tk(1);mf(1);ld;"))
+    assert all(r.ok for r in results.values())
+    assert "could not be turned on" in results["mf(1);"].reason
+    assert any(n.startswith("Flying without mission pads") for n in drone.notices)
+
+
+def test_detection_is_set_to_the_downward_camera_before_every_takeoff(drone):
+    fly(drone, "tk(1);ld;")
+    fly(drone, "tk(1);ld;")
+    log = drone.tello.log
+    assert log.count("mon") == log.count("mdirection 0") == log.count("takeoff") == 2
+
+
+def test_a_hold_while_detection_is_turned_on_keeps_the_drone_on_the_ground(drone, monkeypatch):
+    cancel = threading.Event()
+    handle = drone.tello._handle
+
+    def hold_during_mon(command):
+        if command == "mon":
+            cancel.set()
+        return handle(command)
+
+    monkeypatch.setattr(drone.tello, "_handle", hold_during_mon)
+    results = fly(drone, "tk(1);ld;", cancel=cancel)
+    assert [r.status for r in results] == ["cancelled"]
+    assert "takeoff" not in drone.tello.log and not drone.flying
+
+
+def test_a_hold_while_the_takeoff_pad_is_awaited_is_a_stop(drone, monkeypatch):
+    cancel = hold_at_pad_fix(drone, monkeypatch, 1)
+    results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+    assert [r.status for r in results] == ["cancelled"]
+    assert results[0].reason.startswith("Stopped by the operator")
+    assert drone._pads._anchor is None  # nothing anchored on a reading cut short
+    drone.land()
+
+
+def test_a_hold_while_a_move_waits_to_begin_flies_nothing(drone, monkeypatch):
+    cancel = hold_at_pad_fix(drone, monkeypatch, 2)
+    results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+    assert [r.status for r in results] == ["verified", "cancelled"]
+    assert not any(c.startswith("forward") for c in drone.tello.log)
+    drone.land()
+
+
+def test_a_hold_while_the_end_pad_is_awaited_corrects_nothing(monkeypatch):
+    drone = pad_drone(Sim(reach=0.6), sign=1)
+    cancel = hold_at_pad_fix(drone, monkeypatch, 3)
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+        assert [r.status for r in results] == ["verified", "cancelled"]
+        assert results[1].reason.startswith("Stopped by the operator")
+        assert corrections(drone) == 0
+    finally:
+        drone.land()
+        drone.close()
+
+
+def test_a_hold_while_a_correction_is_checked_is_a_stop(monkeypatch):
+    drone = pad_drone(Sim(reach=0.6), sign=1)
+    cancel = hold_at_pad_fix(drone, monkeypatch, 4)
+    try:
+        results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+        assert [r.status for r in results] == ["verified", "cancelled"]
+        assert results[1].corrected and results[1].reason.startswith("Stopped by the operator")
+        assert "forward_m" not in results[1].observed
+        truth = drone.tello.truth()
+        assert drone.position() == (pytest.approx(truth["x"], abs=0.08), pytest.approx(truth["y"], abs=0.08))
+    finally:
+        drone.land()
+        drone.close()

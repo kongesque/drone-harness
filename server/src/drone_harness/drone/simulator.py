@@ -7,6 +7,11 @@ and acceleration, with startup and settling time (scaled by `time_scale`).
 These are conservative timing estimates, not a calibrated physical model.
 
 It is a kinematic stand-in, not a physics model: no wind, drift, or collisions.
+
+Mission pads (`lay_pads`) lie on its floor as `drone/pads.py` describes them, pad 1 at the
+power-on point with the rockets along the power-on heading. With detection on (`mon`), the
+state reports the nearest pad within the downward camera's view, as DJI gives its range
+(0.3-1.2 m high, about 0.4 m across at 0.3 m and 1 m at 1.2 m), with a little noise.
 """
 from __future__ import annotations
 
@@ -17,6 +22,9 @@ import threading
 import time
 
 from drone_harness.drone.motion import MotionProfile
+from drone_harness.drone.pads import LAYOUT
+
+PAD_YAW_SIGN = 1  # which way the simulated firmware's pad yaw counts (+1 clockwise); the driver does not know
 
 
 class SimTelloError(Exception):
@@ -85,6 +93,9 @@ class SimTello:
         self._last_tick = time.monotonic()
         self._last_command = time.monotonic()
         self.log: list[str] = []     # every command received, for tests and diagnostics
+        self._pads: dict[int, tuple[float, float, float]] = {}  # pad ID: centre (cm) and rocket heading (lay_pads)
+        self._pad_detection = False  # `mon`
+        self._pad_random = random.Random(seed)  # its own, so pads leave the moves' jitter as it was
         self.is_flying = False
         self.stream_on = False
 
@@ -131,7 +142,8 @@ class SimTello:
                     "h": int(round(pose.z)), "bat": int(self._battery), "baro": 0.0,
                     "time": int(self._flight_s),
                     # Real state packets always differ slightly; the driver uses that for freshness.
-                    "agx": float(int(time.monotonic() * 10) % 7), "agy": 0.0, "agz": -1000.0}
+                    "agx": float(int(time.monotonic() * 10) % 7), "agy": 0.0, "agz": -1000.0,
+                    **self._pad_state(pose)}
 
     def get_height(self) -> int:
         return self.get_current_state()["h"]
@@ -158,6 +170,36 @@ class SimTello:
         return self.get_current_state()["time"]
 
     # ---- ground truth and scenario setup (simulator only) --------------------
+    def lay_pads(self, spacing_m: float | None, *, turned: dict[int, float] | None = None):
+        """Lay mission pads 1-4 as `drone/pads.py` describes, `spacing_m` apart, pad 1 at the
+        power-on point and the rockets along the power-on heading; None takes them away. `turned`
+        lays some pads turned clockwise by so many degrees, a mistake the driver should catch."""
+        turned = turned or {}
+        with self._lock:
+            self._pads = {} if spacing_m is None else {
+                pad: (mx * spacing_m * 100, -my * spacing_m * 100, turned.get(pad, 0.0))
+                for pad, (mx, my) in LAYOUT.items()}
+
+    def _pad_state(self, pose: _Pose) -> dict:
+        """The state packet's mission-pad fields, as the TT sends them (SDK 3.0)."""
+        if not self._pad_detection:
+            return {"mid": -2, "x": -200, "y": -200, "z": -200, "mpry": "0,0,0"}
+        # DJI's recognition area: about 40 cm across at 30 cm high and 100 cm at 120 cm.
+        half = max(10.0, (40 + (pose.z - 30) * 60 / 90) / 2)
+        in_view = [(math.hypot(pose.x - px, pose.y - py), pad, px, py, rocket)
+                   for pad, (px, py, rocket) in self._pads.items() if abs(pose.x - px) <= half and abs(pose.y - py) <= half]
+        if not self._flying or not 20 <= pose.z <= 120 or not in_view:
+            return {"mid": -1, "x": -100, "y": -100, "z": -100, "mpry": "0,0,0"}
+        _, pad, px, py, rocket = min(in_view)
+        noise = (lambda: self._pad_random.uniform(-2, 2)) if self.noise else (lambda: 0.0)
+        # Pad frame: x toward the rocket, y to its left. The world has x forward, y right, and
+        # headings clockwise, so the rocket points along (cos, sin) and its left is (sin, -cos).
+        dx, dy, r = pose.x - px, pose.y - py, math.radians(rocket)
+        x = dx * math.cos(r) + dy * math.sin(r)
+        y = dx * math.sin(r) - dy * math.cos(r)
+        return {"mid": pad, "x": int(round(x + noise())), "y": int(round(y + noise())), "z": int(round(pose.z)),
+                "mpry": f"0,0,{_wrap(PAD_YAW_SIGN * (pose.yaw - rocket))}"}
+
     def teleport(self, *, x_m: float = 0.0, y_m: float = 0.0, z_m: float | None = None, yaw_deg: float | None = None):
         """Place the drone instantly (evaluation setup). Does not change flying state."""
         with self._lock:
@@ -310,6 +352,12 @@ class SimTello:
             return "ok"
         if name == "stop":
             return "ok"
+        if name in ("mon", "moff"):
+            self._pad_detection = name == "mon"
+            return "ok"
+        if name == "mdirection":
+            value = self._number(words, 1)
+            return "ok" if self._pad_detection and value in (0, 1, 2) else "error"
         if name == "takeoff":
             if self._flying:
                 return "error Already flying"

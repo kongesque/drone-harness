@@ -145,7 +145,7 @@ export function formatElapsed(ms: number): string {
 /** "82 cm" or "58°". */
 export function formatValue(metric: Metric, value: number): string {
   const rounded = Math.round(value)
-  return metric === 'altitude_cm' ? `${rounded} cm` : `${rounded}°`
+  return metric === 'yaw_delta_deg' ? `${rounded}°` : `${rounded} cm`
 }
 
 /** Like formatValue but with an explicit sign, for residuals: "+32°". */

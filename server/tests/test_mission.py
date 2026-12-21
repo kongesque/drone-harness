@@ -368,3 +368,17 @@ def test_a_simulated_flight_records_no_raw_state(sim_drone, tmp_path):
     wait_idle(session)
     session.close()
     assert not (session.folder / "state.csv").exists()
+
+
+@pytest.mark.parametrize("pads, says", [(False, "1 horizontal move could not be verified: the TT cannot measure"),
+                                        (True, "1 horizontal move could not be verified: no mission pad measured it")])
+def test_the_summary_says_why_moves_were_not_measured(sim_drone, monkeypatch, pads, says):
+    monkeypatch.setattr(sim_drone, "time_scale", sim_drone.tello.time_scale)  # the pad waits at its pace
+    session = FlightSession(sim_drone)
+    try:
+        session.set_limits({"mission_pads": pads})
+        session.submit("/dsl tk(1);mf(1.5);ld;")  # no pad 1.5 m out
+        wait_idle(session)
+        assert session.run.result == "completed" and says in session.run.summary, session.run.summary
+    finally:
+        session.close()

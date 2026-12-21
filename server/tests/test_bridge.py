@@ -150,6 +150,21 @@ def test_dsl_run_maps_to_contract_events(bridge):
     assert all(e["runId"] == run_id for e in events if e["type"] in RUN_EVENTS)
 
 
+def test_a_move_measured_by_mission_pads_is_reported_as_a_distance(bridge, sim_drone, monkeypatch):
+    monkeypatch.setattr(sim_drone, "time_scale", sim_drone.tello.time_scale)  # the pad waits at its pace
+    bridge.session.set_limits({"mission_pads": True})
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);mf(1);mr(1.5);ld;"}) == (True, None)
+    events = wait_for(bridge, finished)
+    plan = next(e for e in events if e["type"] == "plan.created")["plan"]
+    assert [t["verifiable"] for t in plan["tasks"]] == [True, True, True, True]
+    verdicts = {e["taskId"]: e for e in events if e["type"] == "verify.result"}
+    assert verdicts["t2"]["verdict"] == "verified", verdicts["t2"]
+    assert verdicts["t2"]["expected"] == {"metric": "distance_cm", "target": 100, "tolerance": 20}
+    assert verdicts["t2"]["observed"] == pytest.approx(100, abs=20)
+    assert verdicts["t2"]["residual"] == 100 - verdicts["t2"]["observed"]
+    assert verdicts["t3"]["verdict"] == "unverified" and verdicts["t3"]["expected"] is None  # no pad there
+
+
 def test_a_run_for_the_other_mode_is_declined(bridge):
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "mode": "real"})
     assert not accepted and "Choose Simulator" in reason and not bridge.session.busy

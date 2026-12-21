@@ -251,8 +251,8 @@ def test_a_hold_during_takeoff_skips_the_climb(drone, monkeypatch):
     cancel = threading.Event()
     takeoff = drone.takeoff
 
-    def takeoff_then_hold():
-        takeoff()
+    def takeoff_then_hold(cancel_=None):
+        takeoff(cancel_)
         cancel.set()  # pressed while the takeoff was under way
 
     monkeypatch.setattr(drone, "takeoff", takeoff_then_hold)

@@ -70,7 +70,8 @@ export interface LiveObservation {
 export function liveObservation(run: RunState, task: TaskState): LiveObservation | null {
   const expected = task.expected
   const latest = run.telemetry.at(-1)
-  if (!expected || !latest) return null
+  // A pad-measured distance has no live reading: telemetry's position is dead-reckoned.
+  if (!expected || !latest || expected.metric === 'distance_cm') return null
 
   const observed =
     expected.metric === 'altitude_cm'
