@@ -142,10 +142,12 @@ export function LiveDroneCamera({
               alt="Live view from the RoboMaster TT"
               className={cn('size-full object-contain transition-opacity duration-200', stalled && 'opacity-50')}
             />
-            <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-0.5 text-xs text-foreground backdrop-blur-sm">
-              <span className={cn('size-1.5 rounded-full', stalled ? 'bg-warn' : 'bg-ok')} aria-hidden />
-              {stalled ? 'Signal lost' : 'Live'}
-            </span>
+            {stalled && (
+              <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-0.5 text-xs text-foreground backdrop-blur-sm">
+                <span className="size-1.5 rounded-full bg-warn" aria-hidden />
+                Signal lost
+              </span>
+            )}
           </>
         ) : unavailable ? (
           <div className="flex flex-col items-center gap-3 px-4 text-center">
