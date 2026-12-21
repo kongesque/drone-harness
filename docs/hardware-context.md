@@ -118,7 +118,7 @@ Use the TT for short demonstrations of **plan → execute → observe → verify
 
 Before claiming physical reliability, measure:
 
-1. Exact aircraft/controller firmware, SDK version, expansion configuration and Wi-Fi band; confirm activation and update tooling works on the available computer/phone. **Partly measured** (section 8): SDK 3.0, activated, expansion controller not attached, 2.4 GHz channel 7, mission-pad detection available. The firmware build number and update tooling are still unchecked.
+1. Exact aircraft/controller firmware, SDK version, expansion configuration and Wi-Fi band; confirm activation and update tooling works on the available computer/phone. **Partly measured** (section 8): SDK 3.0, activated, expansion controller not attached, 2.4 GHz channel 7, mission-pad detection working with a printed pad. The firmware build number and update tooling are still unchecked.
 2. State packet intervals, gaps, command response latency and observation freshness under the intended network load, both with and without video.
 3. Yaw sign/wrap/drift, height noise and settling, and the smallest useful correction. Derive verifier tolerances from these measurements.
 4. Usable equipped flight time and battery reserve across repeated trials; include planning latency and setup time in the budget.
@@ -142,4 +142,19 @@ December 21, 2026: a grounded, read-only check, with the motors off and nothing 
 | `mon`, `mdirection 0` | `ok`, `ok` | Mission-pad detection is supported and was enabled with the downward camera; `moff` turned it off again afterwards. |
 | State packet | `mid:-1;x:-100;y:-100;z:-100;mpry:0,0,0;…` | The pad fields are present. `mid:-1` and `-100` mean no pad in view; no pad was under the aircraft. |
 
-There is no SDK query for the firmware build number, so it still needs the Tello app or DJI tooling. Pad detection itself (`mid`, x, y, z over a real pad) is untested.
+There is no SDK query for the firmware build number, so it still needs the Tello app or DJI tooling.
+
+### Mission-pad detection
+
+December 21, 2026, same setup: pad 1 printed from our own PDF on A4 at 100% scale, laid flat on the floor. The aircraft was held by hand over it with the motors off, for 100 s, using [check-pad.py](../server/scripts/check-pad.py). The battery read 81% at the start.
+
+| Measured | Result |
+|---|---|
+| Detection | Pad 1 in 188 of 198 state packets. The 10 misses were the first 4.5 s, while the aircraft still lay on the table; once lifted it never lost the pad. |
+| Motors off | Detection works on the ground with the motors off, so pads can be checked without flying. |
+| Position (`x`, `y`) | Followed the hand, from −19 to 12 cm and −17 to 11 cm about the pad's centre. |
+| Height (`z`) | 18–77 cm, within about 1 cm of `tof` on average. A wrong print scale would have broken that agreement, so the print is the right size. Detected at 18 cm, below the 30 cm DJI states. |
+| Yaw (`mpry`, third value) | Followed slow turns. It read about ±180° with the nose pointing away from the rocket, so 0° is nose toward the rocket. |
+| Not tested | Heights above 77 cm, and detection in flight. |
+
+The TT answers only the UDP port that first sent it `command`. A second program, or the same one on a new port, gets no replies until the aircraft is restarted, although state packets keep coming. The script therefore always uses port 8889. The flight server holds ports 8889 and 8890, so stop it before running the script.
