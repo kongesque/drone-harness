@@ -160,8 +160,13 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    reading (6553, or its 10 cm ground reading while in the air), and the altitude
    limit takes the higher of the two. A step whose ToF and `h` changed more than
    0.3 m apart (a table under the drone, or a sensor fault) is not corrected: it
-   deviates, and the plan stops with the drone hovering. The drone counts as on the
-   ground only when both readings say so. During a TT run the raw state packets
+   deviates, and the plan stops with the drone hovering. A step compares its start
+   and end heights from one sensor: the ToF when both ends have a reading, else
+   `h`. The ToF misses a packet or two over an edge (on 2026-12-21 one missing
+   packet let a plan fly on over a box), so a missing reading is waited for, up to
+   1 s, after the takeoff and at both ends of a step if the ToF read just before;
+   Esc or `/land` ends the wait. The drone counts as on the ground only when both
+   readings say so. During a TT run the raw state packets
    (`h`, `tof`, `baro`, …) are written to `runtime/runs/<session>/state.csv`, about
    ten rows a second, from the ground before the takeoff to the ground after the landing.
 

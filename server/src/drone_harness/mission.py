@@ -128,6 +128,7 @@ class FlightSession:
         self._cancel = threading.Event()
         self._stop = threading.Event()
         self._busy = False
+        self._halting: threading.Thread | None = None  # a hold's or landing's `stop`, sent off the worker
         self._run_ids = itertools.count(1)
         self._prompt_ids = itertools.count(1)
         self._call_ids = itertools.count(1)
@@ -212,16 +213,18 @@ class FlightSession:
 
     def land(self):
         """Cancel the current run and land. Safe to call at any time."""
-        self._land_requested = True
-        self._holding = False
-        self._landing_failed = False
-        self._cancel.set()
+        with self._lock:
+            self._land_requested = True
+            self._holding = False
+            self._landing_failed = False
+            self._cancel.set()
+            busy = self._busy
+            if busy:
+                # Interrupt the move in flight (SDK `stop`) instead of waiting for it to finish.
+                self._halt_in_flight()
         self._wake_prompt()
         self.events.emit("safety.state", state="landing", source="ui", summary="Landing requested")
-        if self._busy:
-            # Interrupt the move in flight (SDK `stop`) instead of waiting for it to finish.
-            threading.Thread(target=self.drone.halt, name="halt", daemon=True).start()
-        else:
+        if not busy:
             try:
                 self._enqueue_internal(("land",))
             except Busy:
@@ -232,12 +235,19 @@ class FlightSession:
         with self._lock:
             self._holding = True
             self._landing_failed = False  # this hold is the operator's: only release() ends it
-        self._cancel.set()
+            self._cancel.set()
+            if self._busy:
+                # Interrupt the move in flight (SDK `stop`): the drone hovers where it is.
+                self._halt_in_flight()
         self._wake_prompt()
         self.events.emit("safety.state", state="holding", source="ui", summary="Holding position")
-        if self._busy:
-            # Interrupt the move in flight (SDK `stop`): the drone hovers where it is.
-            threading.Thread(target=self.drone.halt, name="halt", daemon=True).start()
+
+    def _halt_in_flight(self):
+        """Send `stop` for the command in flight, off this thread (the caller holds the lock). The
+        worker waits for it before its own next command: a `stop` sent late would cut that short
+        (the `land` it sends at once when a wait ends on the cancel, for one)."""
+        self._halting = threading.Thread(target=self.drone.halt, name="halt", daemon=True)
+        self._halting.start()
 
     def release(self):
         """End a hold. The cancelled run does not resume; the next request flies."""
@@ -383,6 +393,9 @@ class FlightSession:
             finally:
                 with self._lock:
                     self.prompt = None
+                    halting, self._halting = self._halting, None
+                if halting is not None:
+                    halting.join(timeout=5)  # its `stop` goes before the `land` below, not into it
                 if self._land_requested or job[0] == "land":
                     self._land_requested = False
                     self._land()

@@ -77,6 +77,43 @@ def test_real_drone_link_updates_while_grounded(sim_drone, monkeypatch):
         bridge.close()
 
 
+def test_a_height_judged_from_h_is_reported_against_the_h_target(bridge, sim_drone, monkeypatch):
+    """Over a 40 cm box the ToF reads 0.4 m less than `h`. A climb that loses the ToF is judged from
+    `h`: the UI must show that target, not the one 0.4 m lower guessed from the ToF at the start."""
+    monkeypatch.setattr(sim_drone, "time_scale", sim_drone.tello.time_scale)  # the ToF wait at its pace
+    lost = threading.Event()
+    state = sim_drone.tello.get_current_state
+
+    def packet():
+        p = dict(state())
+        truth = sim_drone.tello.truth()
+        if truth["flying"] and truth["x"] > 0.5:
+            p["tof"] -= 40
+        if lost.is_set():
+            p["tof"] = 6553
+        return p
+
+    monkeypatch.setattr(sim_drone.tello, "get_current_state", packet)
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);mf(1);"}) == (True, None)
+    wait_for(bridge, finished)  # the plan stops over the box
+    while bridge.session.busy:
+        time.sleep(0.02)
+    move = sim_drone.move
+
+    def move_then_lose_the_tof(direction, distance):
+        move(direction, distance)
+        lost.set()
+
+    monkeypatch.setattr(sim_drone, "move", move_then_lose_the_tof)
+    assert bridge.handle({"type": "run.start", "instruction": "/dsl mu(0.5);"}) == (True, None)
+    events = wait_for(bridge, lambda es: sum(e["type"] == "run.finished" for e in es) == 2)
+    guessed = [e for e in events if e["type"] == "task.started"][-1]["expected"]["target"]
+    result = [e for e in events if e["type"] == "verify.result"][-1]
+    assert result["verdict"] == "verified", result
+    assert result["expected"]["target"] == pytest.approx(guessed + 40, abs=5)  # in `h`: the box's 40 cm higher
+    assert abs(result["residual"]) <= result["expected"]["tolerance"]
+
+
 def test_dsl_run_maps_to_contract_events(bridge):
     assert bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);mu(0.5);tcw(90);mf(1);ld;",
                           "strategy": "llm_replan"}) == (True, None)

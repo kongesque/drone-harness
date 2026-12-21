@@ -106,6 +106,42 @@ def test_land_cancels_and_lands(sim_drone):
     session.close()
 
 
+def test_land_while_a_step_waits_for_the_tof_is_not_cut_short_by_its_own_stop(sim_drone, monkeypatch):
+    """/land while a move's end waits for a ToF reading ends the wait at once, and the worker lands.
+    The `stop` the landing sends for the move in flight must go before that `land`, not cut it
+    short (it did in 4 of 5 simulator runs: "Landing failed", the drone left hovering)."""
+    monkeypatch.setattr("drone_harness.flight.executor.TOF_GAP_S", 10.0)  # 10 s, unless cut short
+    lost, waiting = threading.Event(), threading.Event()
+    state = sim_drone.tello.get_current_state
+
+    def packet():
+        p = dict(state())
+        if lost.is_set() and sim_drone.tello.truth()["flying"]:
+            p["tof"] = 6553
+        return p
+
+    monkeypatch.setattr(sim_drone.tello, "get_current_state", packet)
+    move = sim_drone.move
+
+    def move_then_lose_the_tof(direction, distance):
+        move(direction, distance)
+        lost.set()
+        waiting.set()
+
+    monkeypatch.setattr(sim_drone, "move", move_then_lose_the_tof)
+    session = FlightSession(sim_drone)
+    session.submit("/dsl tk(1);mf(1);hv(30);")
+    assert waiting.wait(10)
+    time.sleep(0.05)  # in the wait
+    session.land()
+    wait_idle(session)
+    assert not sim_drone.flying
+    assert not any("Landing failed" in str(event) for event in session.events_after(0))
+    log = sim_drone.tello.log
+    assert "stop" not in log[max(i for i, command in enumerate(log) if command == "land"):]
+    session.close()
+
+
 @pytest.mark.parametrize("stop, says", [("land", "told to land"), ("hold", "left hovering"),
                                         ("emergency", "Emergency stop sent.")])
 def test_a_stopped_run_says_how_it_left_the_drone(sim_drone, stop, says):

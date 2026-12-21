@@ -12,7 +12,9 @@ measured (there is no GPS), so they are reported as `unverified` rather than
 `verified`. One small correction is attempted when a height or yaw residual
 is out of tolerance. A height is not corrected when the ToF and `h` changed
 differently during the step (a table under the drone, or a sensor fault): the
-step deviates and the plan stops with the drone hovering.
+step deviates and the plan stops with the drone hovering. A step judges its
+start and end heights from one sensor: the ToF when both ends have a reading
+(a missing one is waited for up to TOF_GAP_S), else `h`.
 
 Steps read only fresh telemetry: if the state packets stop, the step fails and
 the drone hovers rather than fly from an old height. A flying step that starts
@@ -25,7 +27,8 @@ import math
 import threading
 from typing import Callable
 
-from drone_harness.drone.driver import MAX_MOVE_M, MIN_MOVE_M, DroneError, Heights, NoReply, TelloDriver
+from drone_harness.drone.driver import (MAX_MOVE_M, MIN_MOVE_M, TOF_GAP_S, DroneError, Heights, NoReply,
+                                        TelloDriver)
 from drone_harness.flight.dsl import Step
 
 HEIGHT_TOLERANCE_M = 0.2
@@ -76,9 +79,27 @@ def _deg(value: float) -> int:
     return whole - 360 if whole > 180 else whole
 
 
-def _height(drone: TelloDriver) -> float:
-    # Corrections fly the difference from this reading, so an old one could climb into the ceiling.
-    return drone.fresh_height()
+def _start_heights(drone: TelloDriver, cancel: threading.Event) -> Heights:
+    """The readings as a step begins. The surface check needs a ToF reading at both ends, so a
+    missing one is waited for briefly if the ToF read just before (see TOF_GAP_S)."""
+    return drone.fresh_heights(tof_wait_s=TOF_GAP_S if drone.tof_recent else 0.0, cancel=cancel)
+
+
+def _end_heights(drone: TelloDriver, since: Heights, cancel: threading.Event) -> Heights:
+    """The readings as a step ends; never old ones, since corrections fly the difference from them.
+    If the ToF had a reading `since`, a missing one now is waited for briefly (see TOF_GAP_S)."""
+    return drone.fresh_heights(tof_wait_s=TOF_GAP_S if since.tof is not None else 0.0, cancel=cancel)
+
+
+def _in_one_frame(since: Heights, now: Heights, target: float) -> tuple[float, float, bool]:
+    """`target` (set from `since.best`) and the height now, both from the ToF when both ends have a
+    reading, else both from `h`; and whether `h` was used. The ToF at one end against `h` at the
+    other would differ by the height of whatever is under the drone, and correct by that much."""
+    if since.tof is not None and now.tof is not None:
+        return target, now.tof, False
+    if since.h is None or now.h is None:
+        raise DroneError("No height reading from the same sensor at both ends of the step")
+    return target - since.best + since.h, now.h, True
 
 
 def _surface_change(before: Heights, after: Heights) -> float | None:
@@ -107,28 +128,41 @@ def _climb(drone: TelloDriver, delta: float):
         delta -= piece
 
 
-def _check_height(drone: TelloDriver, step: Step, target: float, since: Heights) -> StepResult:
+def _check_height(drone: TelloDriver, step: Step, target: float, since: Heights,
+                  cancel: threading.Event) -> StepResult:
     """Compare the height with `target`, set from the readings `since` the step began, and correct
     it once. If the ToF and `h` disagree about the change, neither is trusted: no correction, and
-    the step deviates so the plan stops."""
-    now = drone.fresh_heights()
-    observed = now.best
-    residual = target - observed
+    the step deviates so the plan stops. A hold or landing asked for meanwhile skips the correction."""
+    now = _end_heights(drone, since, cancel)
+    goal, observed, by_h = _in_one_frame(since, now, target)
+    residual = goal - observed
     surface = _surface_change(since, now)
     corrected = False
-    if surface is None and abs(residual) > HEIGHT_TOLERANCE_M and abs(residual) >= MIN_MOVE_M:
+    if not cancel.is_set() and surface is None and abs(residual) > HEIGHT_TOLERANCE_M \
+            and abs(residual) >= MIN_MOVE_M:
         _climb(drone, residual)
         corrected = True
-        observed = _height(drone)
-        residual = target - observed
+        # Judged from the latest readings that had the step's frame, so drift between the two
+        # sensors before the climb does not count against it; then the surface check again.
+        ref = since if by_h else now
+        after = _end_heights(drone, ref, cancel)
+        goal, observed, by_h = _in_one_frame(ref, after, target)
+        residual = goal - observed
+        surface = _surface_change(since, after)
+    expected = {"height_m": round(goal, 2), "tolerance_m": HEIGHT_TOLERANCE_M}
+    seen = {"height_m": round(observed, 2), "residual_m": round(residual, 2)}
+    if cancel.is_set():  # a hold or landing cut a wait short: judged from what it had, and not corrected
+        return StepResult(step, "cancelled", f"Stopped by the operator at {observed:.2f} m (target {goal:.2f} m)",
+                          expected, seen, corrected)
     status = "verified" if abs(residual) <= HEIGHT_TOLERANCE_M and surface is None else "deviated"
-    reason = f"Height {observed:.2f} m (target {target:.2f} m)"
+    reason = f"Height {observed:.2f} m (target {goal:.2f} m)"
+    if by_h:
+        reason += " by `h`: the ToF had no reading"
     if surface is not None:
+        so = "by the end of the correction" if corrected else "so it was not corrected"
         reason = (f"The ToF and `h` heights changed {abs(surface):.2f} m apart: the surface under the drone "
-                  f"{'rose' if surface > 0 else 'fell'}, or a sensor is wrong, so it was not corrected. {reason}")
-    return StepResult(step, status, reason,
-                      {"height_m": round(target, 2), "tolerance_m": HEIGHT_TOLERANCE_M},
-                      {"height_m": round(observed, 2), "residual_m": round(residual, 2)}, corrected)
+                  f"{'rose' if surface > 0 else 'fell'}, or a sensor is wrong, {so}. {reason}")
+    return StepResult(step, status, reason, expected, seen, corrected)
 
 
 def _turn(drone: TelloDriver, step: Step, signed: float) -> StepResult:
@@ -160,6 +194,12 @@ def _turn(drone: TelloDriver, step: Step, signed: float) -> StepResult:
                       {"yaw_deg": round(observed, 1), "residual_deg": round(residual, 1)}, corrected)
 
 
+def _held(drone: TelloDriver, step: Step, what: str) -> StepResult:
+    height = drone.height()
+    where = f" at {height:.2f} m" if height is not None else ""
+    return StepResult(step, "cancelled", f"{what}: hovering{where}")
+
+
 def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit) -> StepResult:
     n, a = step.name, step.args
     if n == "l":
@@ -169,15 +209,13 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         took_off = not drone.flying
         if took_off:
             drone.takeoff()
-            if cancel.is_set():
-                # Held while taking off: the TT cannot abort a takeoff, but nothing more is flown,
-                # not even the climb to the asked height. It hovers where the takeoff left it.
-                height = drone.height()
-                where = f" at {height:.2f} m" if height is not None else ""
-                return StepResult(step, "cancelled", f"Took off, then stopped: hovering{where}")
-        before = drone.fresh_heights()
+        before = None if cancel.is_set() else _start_heights(drone, cancel)
+        if cancel.is_set():
+            # Held while taking off (the TT cannot abort a takeoff) or while waiting for the ToF:
+            # nothing more is flown, not even the climb to the asked height.
+            return _held(drone, step, "Took off, then stopped" if took_off else "Stopped before the climb")
         _climb(drone, a[0] - before.best)  # the TT takes off to about 0.8 m
-        result = _check_height(drone, step, a[0], before)
+        result = _check_height(drone, step, a[0], before, cancel)
         result.reason = ("Took off. " if took_off else "Already flying. ") + result.reason
         return result
     if n in ("ld", "rtl"):
@@ -198,19 +236,23 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         return StepResult(step, status, f"Landed. Height {height:.2f} m",
                           {"flying": False}, {"flying": drone.flying, "height_m": round(height, 2)})
     if n in ("mu", "md"):
-        before = drone.fresh_heights()
+        before = _start_heights(drone, cancel)
+        if cancel.is_set():
+            return _held(drone, step, "Stopped before the move")
         drone.move("up" if n == "mu" else "down", a[0])
-        return _check_height(drone, step, before.best + (a[0] if n == "mu" else -a[0]), before)
+        return _check_height(drone, step, before.best + (a[0] if n == "mu" else -a[0]), before, cancel)
     if n in ("mf", "mb", "ml", "mr", "go"):
         # Over a table the ToF height drops: climbing back up would put the drone that much higher.
-        before = drone.fresh_heights()
+        before = _start_heights(drone, cancel)
+        if cancel.is_set():
+            return _held(drone, step, "Stopped before the move")
         if n == "go":
             drone.go(*a)
             target = before.best + a[2]
         else:
             drone.move({"mf": "forward", "mb": "back", "ml": "left", "mr": "right"}[n], a[0])
             target = before.best
-        result = _check_height(drone, step, target, before)
+        result = _check_height(drone, step, target, before, cancel)
         if result.status == "verified":
             result.status = "unverified"
             result.reason = "Drone confirmed the move; horizontal distance is not measured on the TT. " + result.reason

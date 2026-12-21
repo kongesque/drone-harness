@@ -52,7 +52,7 @@ def test_envelope_tracks_heading():
 
 @pytest.fixture
 def drone():
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=1), kind="sim")
+    driver = TelloDriver(SimTello(time_scale=0.005, seed=1), kind="sim", time_scale=0.005)
     driver.connect()
     yield driver
     driver.close()
@@ -342,6 +342,241 @@ def test_a_table_under_the_drone_is_not_climbed_over(drone, monkeypatch):
     assert result.status == "deviated" and "the surface under the drone rose" in result.reason
     assert not result.corrected and len(report.results) == 1  # it stops there and hovers
     assert not any(command.startswith("up") for command in drone.tello.log)
+    assert drone.tello.truth()["z"] == pytest.approx(1.0, abs=0.15)
+
+
+def _after_each_move(drone, monkeypatch, then):
+    """Call `then` as each move ends."""
+    move = drone.move
+
+    def move_then(direction, distance):
+        move(direction, distance)
+        then()
+
+    monkeypatch.setattr(drone, "move", move_then)
+
+
+def _gappy_tof(drone, monkeypatch, **surfaces):
+    """`_surfaces`, and `gap(n)`: the next n state reads in this thread have no ToF reading. The
+    waits for the ToF get 1 s here: a few reads take far less, even on a slow machine."""
+    main, left = threading.current_thread(), [0]
+
+    def tof(packet):
+        if left[0] and threading.current_thread() is main:
+            left[0] -= 1
+            return 6553
+        return packet["tof"]
+
+    _surfaces(drone, monkeypatch, tof=tof, **surfaces)
+    monkeypatch.setattr("drone_harness.drone.driver.TOF_GAP_S", 200.0)
+    monkeypatch.setattr("drone_harness.flight.executor.TOF_GAP_S", 200.0)
+    return lambda n: left.__setitem__(0, n)
+
+
+def test_a_tof_gap_as_a_move_ends_over_a_table_still_stops_the_plan(drone, monkeypatch):
+    """Over an edge the ToF misses a packet or two. Judged from the first packet after the move,
+    the step looked level and the plan flew on over the table (a real TT, 2026-12-21)."""
+    gap = _gappy_tof(drone, monkeypatch, table_cm=40)
+    assert execute(drone, compile_plan("tk(1);")).success
+    _after_each_move(drone, monkeypatch, lambda: gap(4))
+    report = execute(drone, compile_plan("mf(1);hv(1);"))
+    result = report.results[0]
+    assert result.status == "deviated" and "the surface under the drone rose" in result.reason
+    assert len(report.results) == 1  # it stops there and hovers
+
+
+def test_a_tof_gap_as_a_move_begins_still_finds_the_table(drone, monkeypatch):
+    """Without a ToF reading as the move begins the surface check cannot run, and the plan would
+    fly on over the table."""
+    gap = _gappy_tof(drone, monkeypatch, table_cm=40)
+    assert execute(drone, compile_plan("tk(1);")).success
+    gap(6)  # the battery check, then the first readings of the move
+    report = execute(drone, compile_plan("mf(1);hv(1);"))
+    result = report.results[0]
+    assert result.status == "deviated" and "the surface under the drone rose" in result.reason
+    assert len(report.results) == 1
+
+
+def test_a_tof_gap_just_after_takeoff_still_measures_the_h_offset(drone, monkeypatch):
+    """Without it the offset was 0, so whenever the ToF missed later `h` stood in 0.4 m low, and a
+    climb judged from it would end 0.4 m high."""
+    gap = _gappy_tof(drone, monkeypatch)
+    send = drone.tello.send_control_command
+
+    def takeoff_then_gap(command, timeout=7):
+        reply = send(command, timeout)
+        if command == "takeoff":
+            gap(3)
+        return reply
+
+    monkeypatch.setattr(drone.tello, "send_control_command", takeoff_then_gap)
+    drone.takeoff()
+    assert drone.h_offset == pytest.approx(0.4, abs=0.05)
+
+
+def test_a_hold_while_waiting_for_the_tof_stops_without_a_correction(drone, monkeypatch):
+    """Esc or /land while a step's end waits for the ToF: the step stops there, rather than finish
+    the wait and then fly the correction `h` calls for (0.3 m up here)."""
+    lost, cancel = threading.Event(), threading.Event()
+    _surfaces(drone, monkeypatch, tof=lambda p: 6553 if lost.is_set() else p["tof"])
+    state = drone.tello.get_current_state
+
+    def sagging():
+        packet = state()
+        if lost.is_set():
+            packet["h"] -= 30
+        return packet
+
+    monkeypatch.setattr(drone.tello, "get_current_state", sagging)
+    assert execute(drone, compile_plan("tk(1);")).success
+    _after_each_move(drone, monkeypatch, lambda: (lost.set(), cancel.set()))
+    monkeypatch.setattr("drone_harness.flight.executor.TOF_GAP_S", 2000.0)  # 10 s here, unless cut short
+    drone.tello.log.clear()
+    started = time.monotonic()
+    result = execute(drone, compile_plan("mf(1);"), cancel=cancel).results[0]
+    assert result.status == "cancelled" and "Stopped by the operator" in result.reason
+    assert time.monotonic() - started < 2
+    assert not any(command.startswith(("up", "down")) for command in drone.tello.log)
+
+
+def test_a_hold_while_a_step_waits_to_begin_flies_nothing(drone, monkeypatch):
+    """Esc or /land while a step's start waits for the ToF: the wait ends, and the move is not sent
+    (the `stop` the hold sends finds no command in flight to interrupt)."""
+    lost, cancel = threading.Event(), threading.Event()
+
+    def tof(packet):
+        if lost.is_set():
+            cancel.set()  # pressed during the wait
+            return 6553
+        return packet["tof"]
+
+    _surfaces(drone, monkeypatch, tof=tof)
+    assert execute(drone, compile_plan("tk(1);")).success
+    monkeypatch.setattr("drone_harness.flight.executor.TOF_GAP_S", 2000.0)  # 10 s here, unless cut short
+    lost.set()
+    drone.tello.log.clear()
+    started = time.monotonic()
+    result = execute(drone, compile_plan("mf(1);"), cancel=cancel).results[0]
+    assert result.status == "cancelled" and "Stopped before the move" in result.reason
+    assert time.monotonic() - started < 2
+    assert not any(command.startswith("forward") for command in drone.tello.log)
+
+
+def test_a_hold_while_a_correction_is_checked_is_a_stop(drone, monkeypatch):
+    """Esc or /land while the end of a correction waits for the ToF: the step is reported stopped,
+    not finished (which would let the run count as completed)."""
+    phase, cancel = ["level"], threading.Event()
+    _surfaces(drone, monkeypatch, tof=lambda p: {"level": p["tof"], "low": p["tof"] - 25, "lost": 6553}[phase[0]])
+    assert execute(drone, compile_plan("tk(1);")).success
+
+    def after_move():
+        phase[0] = "low" if phase[0] == "level" else "lost"
+        if phase[0] == "lost":  # the correction's climb is done: pressed during its check
+            cancel.set()
+
+    _after_each_move(drone, monkeypatch, after_move)
+    result = execute(drone, compile_plan("mf(1);"), cancel=cancel).results[0]
+    assert result.corrected and result.status == "cancelled", result.reason
+
+
+def test_an_emergency_stop_after_a_lost_takeoff_reply_is_not_undone(drone, monkeypatch):
+    """The takeoff reply is lost and the ToF has no reading, so the takeoff waits for one. An
+    emergency stop meanwhile must leave the drone not flying: as flying, it would get keepalives,
+    and a `land` at shutdown."""
+    lost = threading.Event()
+
+    def tof(packet):
+        if lost.is_set() and not drone.emergency_requested:
+            drone.emergency()
+        return 6553 if lost.is_set() else packet["tof"]
+
+    _surfaces(drone, monkeypatch, tof=tof)
+    send = drone.tello.send_control_command
+
+    def lose_the_takeoff_reply(command, timeout=7):
+        reply = send(command, timeout)
+        if command == "takeoff":
+            lost.set()
+            raise Exception("Aborting command 'takeoff'. Did not receive a response after 20 seconds")
+        return reply
+
+    monkeypatch.setattr(drone.tello, "send_control_command", lose_the_takeoff_reply)
+    monkeypatch.setattr(drone, "_on_the_ground", lambda: False)  # in the air: the emergency comes in the wait
+    with pytest.raises(DroneError, match="emergency stop"):
+        drone.takeoff()
+    assert not drone.flying
+
+
+def test_old_state_packets_do_not_count_as_recent_tof_readings(drone, monkeypatch):
+    """When the packets stop, the last one (with a ToF reading) is read again and again: that must
+    not keep the ToF counted as reading, or steps would wait for it."""
+    assert execute(drone, compile_plan("tk(1);")).success
+    monkeypatch.setattr("drone_harness.drone.driver.TOF_RECENT_S", 0.05)
+    frozen = drone.tello.get_current_state()
+    monkeypatch.setattr(drone.tello, "get_current_state", lambda: frozen)
+    deadline = time.monotonic() + 0.2
+    while time.monotonic() < deadline:
+        drone.heights()
+        time.sleep(0.01)
+    assert not drone.tof_recent
+
+
+def test_a_correction_is_judged_from_the_readings_just_before_it(drone, monkeypatch):
+    """After a move the ToF reads 0.27 m low (something under the 0.3 m surface step) and the climb
+    that corrects it loses the ToF. Judged from `h` at the start of the move instead of just before
+    the climb, the climb that went right would read 0.27 m off."""
+    phase = ["level"]
+    _surfaces(drone, monkeypatch, tof=lambda p: {"level": p["tof"], "low": p["tof"] - 27, "lost": 6553}[phase[0]])
+    assert execute(drone, compile_plan("tk(1);")).success
+    phases = iter(["low", "lost"])
+    _after_each_move(drone, monkeypatch, lambda: phase.__setitem__(0, next(phases)))
+    drone.tello.log.clear()
+    result = execute(drone, compile_plan("mf(1);")).results[0]
+    assert result.corrected and result.status == "unverified" and "by `h`" in result.reason, result.reason
+    assert len([command for command in drone.tello.log if command.startswith(("up", "down"))]) == 1
+
+
+def test_the_surface_is_checked_again_after_a_correction(drone, monkeypatch):
+    """The ToF reads 0.25 m low after a move, and only 0.15 m higher after the 0.25 m climb that
+    corrects it (`h` rose 0.25 m): within the height tolerance, but the two disagree by 0.35 m."""
+    phase = ["level"]
+    _surfaces(drone, monkeypatch, tof=lambda p: p["tof"] - {"level": 0, "low": 25, "lagging": 35}[phase[0]])
+    assert execute(drone, compile_plan("tk(1);")).success
+    phases = iter(["low", "lagging"])
+    _after_each_move(drone, monkeypatch, lambda: phase.__setitem__(0, next(phases)))
+    report = execute(drone, compile_plan("mf(1);hv(1);"))
+    result = report.results[0]
+    assert result.corrected and result.status == "deviated", result.reason
+    assert "by the end of the correction" in result.reason and len(report.results) == 1
+
+
+def test_a_lasting_tof_gap_is_judged_from_h_at_both_ends(drone, monkeypatch):
+    """A move that begins over a table (ToF 0.6 m) and ends with no ToF reading: the end's `h`
+    (1.0 m) against the ToF target would descend by the table's height."""
+    lost = threading.Event()
+    _surfaces(drone, monkeypatch, table_cm=40, tof=lambda p: 6553 if lost.is_set() else p["tof"])
+    assert execute(drone, compile_plan("tk(1);")).success
+    execute(drone, compile_plan("mf(1);"))  # stops over the table
+    _after_each_move(drone, monkeypatch, lost.set)
+    drone.tello.log.clear()
+    result = execute(drone, compile_plan("mb(1);")).results[0]
+    assert result.status == "unverified" and "by `h`" in result.reason and not result.corrected
+    assert not any(command.startswith(("up", "down")) for command in drone.tello.log)
+    assert drone.tello.truth()["z"] == pytest.approx(1.0, abs=0.15)
+
+
+def test_a_lasting_tof_gap_as_a_move_begins_does_not_climb_over_a_table(drone, monkeypatch):
+    """No ToF reading at the start, even after the wait (so the target is `h`, 1.0 m), and the ToF
+    over a table at the end (0.6 m): compared, they would climb by the table's height."""
+    lost = threading.Event()
+    _surfaces(drone, monkeypatch, table_cm=40, tof=lambda p: 6553 if lost.is_set() else p["tof"])
+    assert execute(drone, compile_plan("tk(1);")).success
+    lost.set()
+    _after_each_move(drone, monkeypatch, lost.clear)
+    drone.tello.log.clear()
+    result = execute(drone, compile_plan("mf(1);")).results[0]
+    assert result.status == "unverified" and "by `h`" in result.reason and not result.corrected
+    assert not any(command.startswith(("up", "down")) for command in drone.tello.log)
     assert drone.tello.truth()["z"] == pytest.approx(1.0, abs=0.15)
 
 

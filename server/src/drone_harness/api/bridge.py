@@ -520,6 +520,10 @@ class ContractBridge:
                    outcome="error" if status == "failed" else "ok", response=reason)
         expected = task.expected
         observed_raw = e.get("observed") or {}
+        if expected and expected["metric"] == "altitude_cm" and "height_m" in (e.get("expected") or {}):
+            # The executor's target, from the same sensor as the observed height (the ToF, or `h`
+            # when the ToF had no reading), rather than the one guessed at the step's start.
+            expected = {**expected, "target": round(e["expected"]["height_m"] * 100)}
         if expected is None and status == "deviated" and "height_m" in (e.get("expected") or {}):
             # A horizontal move that lost height: report the height it should have held.
             expected = {"metric": "altitude_cm", "target": round(e["expected"]["height_m"] * 100),
