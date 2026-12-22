@@ -182,6 +182,8 @@ class FlightSession:
         self.drone.max_height_m = self.envelope.max_height_m
         self.drone.mission_pads = self.envelope.mission_pads
         self.drone.pad_spacing_m = self.envelope.pad_spacing_m
+        if self.drone.camera is not None:  # the bottom one reads the pads
+            self.drone.camera.offer_bottom(self.envelope.mission_pads)
         lay_pads = getattr(self.drone.tello, "lay_pads", None)
         if lay_pads is not None:  # the simulator: pads on its floor as Settings describes them
             lay_pads(self.envelope.pad_spacing_m if self.envelope.mission_pads else None)

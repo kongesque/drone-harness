@@ -1,4 +1,4 @@
-"""The flight limits the web UI may change (Settings, Safety), and the file that keeps them.
+"""The flight limits the web UI may change (Settings, Safety; mission pads in General), and the file that keeps them.
 
 Values travel in the UI contract's units. The ranges bound only the web UI; the command line can
 still set any flight area with --max-height and --max-radius, and any speed with --speed.

@@ -164,7 +164,7 @@ def direct_camera(sdk_lock: LockType, tested_route: Callable[[], tuple[str, str]
     def stream_command(command: str, *, timeout: float) -> str:
         nonlocal stream_route
         try:
-            if command == "streamon":
+            if command in ("streamon", "downvision 0"):  # only the front camera is previewed here
                 if not sdk_lock.acquire(blocking=False):
                     raise CameraUnavailable("The aircraft SDK is busy.")
                 try:
@@ -173,9 +173,10 @@ def direct_camera(sdk_lock: LockType, tested_route: Callable[[], tuple[str, str]
                         raise CameraUnavailable("Test the aircraft connection before previewing its camera.")
                     with _sdk_client(route[1], timeout) as client:
                         _enter_sdk(client)
-                        # Attempt streamoff even if the streamon acknowledgement is lost.
-                        stream_route = route
-                        return _exchange(client, b"streamon").decode("ascii", errors="replace")
+                        if command == "streamon":
+                            # Attempt streamoff even if the streamon acknowledgement is lost.
+                            stream_route = route
+                        return _exchange(client, command.encode("ascii")).decode("ascii", errors="replace")
                 finally:
                     sdk_lock.release()
             if command == "streamoff":

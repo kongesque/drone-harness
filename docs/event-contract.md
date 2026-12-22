@@ -64,6 +64,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
 | `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90), `allowFlips` (true or false), `speedCmS` (10–100), `landBatteryPct` (10–50, below `minBatteryPct`), `approvePlans` (true or false: whether plans on the drone wait for `plan.approve`), `missionPads` (true or false: whether mission pads measure horizontal moves), `padSpacingCm` (30–300: the side of the square the pads are laid in). Declined outside those ranges, when the drone refuses the speed, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
+| `camera.show` | Show the drone's `front` or `bottom` camera (`camera`) to every viewer; the latest choice wins. Allowed in flight. `bottom` is declined while `missionPads` is off: turning pads on shows the bottom camera, turning them off the front one |
 | `drone.switch` | Fly the simulator or the real drone from now on (`mode`: `sim` or `real`). An accepted switch starts a new session, so a new `session.started`; asking for the real drone when it is already flown and has gone quiet reconnects it. Declined, with the reason, when the drone cannot be reached, a run is going or the drone is airborne, or an emergency stop was used on it (restart the server) |
 | `drone.reset` | Start the simulator over: a new session, full battery, on the ground. Declined, with the reason, while the real drone is flown, a run is going or the drone is airborne |
 | `preflight.confirm` | Human confirmation of "area clear" |
@@ -87,7 +88,9 @@ move the Drone | Simulator switch by itself (`hooks/useAutoFlightMode.ts`).
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
-simulator, or 503 when temporarily unavailable. Camera frames are transient
+simulator, or 503 when temporarily unavailable. All but the 404 name the camera
+shown now in an `X-Drone-Camera` header (`front` or `bottom`). `camera.show`
+changes it for every viewer, and the next response already names the new one. Camera frames are transient
 and do not enter mission logs.
 
 `POST /api/ui/connection/test` verifies the grounded aircraft's SDK reply

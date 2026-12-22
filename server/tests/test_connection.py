@@ -69,6 +69,20 @@ def test_direct_camera_starts_and_stops_video_without_owning_the_sdk_port(monkey
     assert sockets.call_count == 2
 
 
+def test_direct_camera_can_put_the_drone_back_on_its_front_camera(monkeypatch):
+    monkeypatch.setattr(connection, "_direct_route", lambda interface: ("wlan0", "192.168.10.2"))
+    monkeypatch.setattr(connection, "select", Mock(return_value=([], [], [])))
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.recv.side_effect = [b"ok", b"ok"]
+    monkeypatch.setattr(connection.socket, "socket", Mock(return_value=client))
+    camera = connection.direct_camera(threading.Lock(), lambda: ("wlan0", "192.168.10.2"))
+    assert camera._send("downvision 0", timeout=2) == "ok"
+    assert client.send.call_args_list == [call(b"command"), call(b"downvision 0")]
+    with pytest.raises(ValueError, match="only accepts video"):
+        camera._send("downvision 1", timeout=2)
+
+
 def test_direct_camera_skips_streamoff_when_the_drone_route_changed(monkeypatch):
     route = Mock(side_effect=[("wlan0", "192.168.10.2"), ("wlan0", "192.168.10.3")])
     monkeypatch.setattr(connection, "_direct_route", route)

@@ -6,7 +6,7 @@ Status: **live with the flight server**. The UI includes mission threads, teleme
 
 The address bar follows the open mission, like a chat app: `/` is New mission, `/c/<id>` is a saved mission, and `/benchmark` (or `/benchmark/<id>` for one run) is the Benchmark page, offered only by a benchmark server started with `--baseline` (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
 
-The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too); Settings, General, deletes them all. Settings, Drone, switches between the drone and the simulator and shows the telemetry of the one that answers. Settings, Safety, changes the flight limits.
+The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too); Settings, General, deletes them all. Settings, Drone, switches between the drone and the simulator and shows the telemetry of the one that answers. Settings, Safety, changes the flight limits. Settings, General, turns mission pads on and sets their spacing.
 
 ## Stack
 
@@ -37,7 +37,9 @@ the popover or clicking **Stop preview** pauses the feed. Choose **Simulator** t
 switch back.
 
 The real-drone backend also displays the onboard camera in the live session
-panel during a mission.
+panel during a mission. With mission pads on (Settings, General), a Front | Bottom
+switch replaces the caption under it, starting on Bottom. The choice is the server's
+and every tab's: each frame response names its camera, and the box shows that one.
 
 Type `/kill` in the composer and hold Enter for one second to send the
 motor-cut command. Use `/land` for a controlled landing.
@@ -87,7 +89,7 @@ src/
                   live.ts (live or a saved log, and which live runs the thread shows),
                   chats.ts (the saved missions listed in the sidebar)
   components/
-    ui/           shadcn components (generated; add with the CLI)
+    ui/           shadcn components (generated; add with the CLI), and segmented.tsx, the two-way switch
     layout/       top bar, left rail (New mission, recent missions, Settings), right panel shell
     composer/     the message box: starts a run or follows one up, and the / drone commands menu
     mission/      the New mission page (instruction box and scenarios)

@@ -95,9 +95,15 @@ export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
   // A saved mission's log says nothing about the link now, so only the live stream counts.
   const live = useLiveStore((state) => state.active)
   const droneGone = useMissionStore((state) => live && state.mission.links.pi_drone?.state === 'down')
+  // The bottom camera is there to choose while mission pads are on.
+  const bothCameras = useMissionStore((state) => live && currentLimits(state.mission)?.missionPads === true)
   return (
     <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
-      {liveCamera ? <LiveDroneCamera unavailable={droneGone ? 'Disconnected' : undefined} /> : <DroneCamera />}
+      {liveCamera ? (
+        <LiveDroneCamera switchable={bothCameras} unavailable={droneGone ? 'Disconnected' : undefined} />
+      ) : (
+        <DroneCamera />
+      )}
       {runId ? (
         <>
           <Readings runId={runId} />

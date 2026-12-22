@@ -17,6 +17,7 @@ All flight commands go through `TelloDriver`, which:
 from __future__ import annotations
 
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 import math
 import threading
@@ -47,6 +48,9 @@ MAX_H_OFFSET_M = 0.6     # `h` read 0.2-0.5 m below the ToF after the first take
 # PAD_WAIT_S. State packets come at about 10 Hz, but the TT's pad fields change only two or three
 # times a second in flight and repeat in between (December 21, 2026), so three readings take 1-1.5 s.
 PAD_SAMPLES, PAD_WAIT_S = 3, 1.5
+# A camera command gives the command link up to a waiting `land` after this long without a reply. Any
+# other flight command waits for the reply or its timeout: a late one could be misread as its own.
+CAMERA_HOLD_S = 0.5
 LAND_S_PER_M = 3.0       # the TT lands at about 0.4 m/s: 2.7-3.8 s from 0.8 m on the first flights
 DESCENT_M = 0.15         # lower than this since `land` was sent: the drone got it and is coming down
 # The SDK state packet fields the UI shows, in the SDK's own units.
@@ -118,7 +122,9 @@ class TelloDriver:
         self.pad_spacing_m = 1.0              # likewise: the side of the pad square (see `pads`)
         self.time_scale = time_scale          # <1 only for an accelerated simulator
         self.expansion = False
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()         # the command link: held while a command waits for its reply
+        self._flight_waiting: set[int] = set()  # threads whose flight command waits for it
+        self._land_waiting = False            # one of them is `land`
         self._state_lock = threading.RLock()
         self._x = self._y = 0.0               # metres; x forward at takeoff heading, y right
         self._motion: _Motion | None = None
@@ -146,7 +152,7 @@ class TelloDriver:
         self._keepalive: threading.Thread | None = None
         self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
         self.notices: deque[str] = deque(maxlen=20)
-        self.camera = TelloCamera(self._send, tello.get_udp_video_address) if kind == "tt" else None
+        self.camera = TelloCamera(self._send_camera, tello.get_udp_video_address) if kind == "tt" else None
 
     # ---- construction --------------------------------------------------------
     @classmethod
@@ -247,6 +253,54 @@ class TelloDriver:
         finally:
             self._lock.release()
 
+    def _send_camera(self, command: str, timeout: float, *, wait: bool = True) -> str | None:
+        """Send one camera command and return the reply, empty if none came. The flight goes first: this
+        takes the command link only when it is free, with no flight command waiting for it and no `stop`
+        just sent (a landing may follow), and gives it up early to a `land` that comes (CAMERA_HOLD_S).
+        With `wait` false, None at once if the link is not free. Hold and the emergency stop never
+        wait for the link."""
+        while (self._flight_waiting or time.monotonic() - self._halted_at < 2 * CAMERA_HOLD_S
+               or not self._lock.acquire(blocking=False)):
+            if not wait:
+                return None
+            time.sleep(0.02)
+        try:
+            self._flush()
+            sent = time.monotonic()
+            self.tello.send_command_without_return(command)
+            replies = self.tello.get_own_udp_object()["responses"]
+            while not replies:
+                waited = time.monotonic() - sent
+                if waited >= timeout or (self._land_waiting and waited >= CAMERA_HOLD_S):
+                    return ""
+                time.sleep(0.01)
+            self.tello.last_received_command_timestamp = time.time()  # djitellopy spaces commands by it
+            return replies.pop(0).decode("utf-8", errors="replace")
+        finally:
+            self._last_command = time.monotonic()
+            self._lock.release()
+
+    @contextmanager
+    def _flight_link(self, command: str):
+        """The command link for a flight command. One that had to wait for it (behind a camera command)
+        when Hold or Land came is not sent: `halt` could not stop a move that had not started."""
+        halted_at, me = self._halted_at, threading.get_ident()
+        self._flight_waiting.add(me)
+        if command == "land":
+            self._land_waiting = True
+        try:
+            self._lock.acquire()
+        finally:
+            self._flight_waiting.discard(me)
+            if command == "land":
+                self._land_waiting = False
+        try:
+            if self._halted_at != halted_at and command != "land" and not self.emergency_requested:
+                raise DroneError(f"{command}: stopped by the operator")
+            yield
+        finally:
+            self._lock.release()
+
     def _settle_after_halt(self):
         """After `stop`, give late replies time to arrive so they are flushed, not misread."""
         wait = self._halted_at + 0.5 * self.time_scale - time.monotonic()
@@ -254,7 +308,7 @@ class TelloDriver:
             time.sleep(wait)
 
     def _command(self, command: str, timeout: float = 7):
-        with self._lock:
+        with self._flight_link(command):
             self._settle_after_halt()
             self._flush()
             self._halt.clear()

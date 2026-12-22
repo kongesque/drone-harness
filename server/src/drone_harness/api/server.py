@@ -50,8 +50,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _send(self, status: int, body: bytes, mime: str = "application/json"):
+    def _send(self, status: int, body: bytes, mime: str = "application/json", camera: str | None = None):
         self.send_response(status)
+        if camera:
+            self.send_header("X-Drone-Camera", camera)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -62,11 +64,13 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _json(self, status: int, payload):
-        self._send(status, json.dumps(payload, allow_nan=False, default=str).encode())
+    def _json(self, status: int, payload, camera: str | None = None):
+        self._send(status, json.dumps(payload, allow_nan=False, default=str).encode(), camera=camera)
 
-    def _no_content(self):
+    def _no_content(self, camera: str | None = None):
         self.send_response(204)
+        if camera:
+            self.send_header("X-Drone-Camera", camera)
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
@@ -190,12 +194,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.app.stopped.is_set():
             return self._json(503, {"error": "The server is shutting down"})
         try:
-            frame = camera.frame(viewer)
+            name, frame = camera.shot(viewer)
         except CameraUnavailable as exc:
-            return self._json(503, {"error": str(exc)})
+            return self._json(503, {"error": str(exc)}, camera=camera.name)
         if frame is None:
-            return self._no_content()
-        self._send(200, frame, "image/jpeg")
+            return self._no_content(name)
+        self._send(200, frame, "image/jpeg", camera=name)
 
     def _connection_preview(self, viewer: str, *, stop: bool):
         session = self.app.session
@@ -265,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             accepted, reason = self.app.reset_simulator()
         elif kind == "limits.set":
             accepted, reason = self.app.set_limits(message)
+        elif kind == "camera.show":
+            accepted, reason = self.app.show_camera(message.get("camera"))
         else:
             accepted, reason = self.app.bridge.handle(message)
         if accepted:
@@ -414,6 +420,18 @@ class WebApp:
                 self.save_limits(session.envelope)
             except OSError:
                 return False, "Changed until the server restarts: the limits could not be saved."
+        return True, None
+
+    def show_camera(self, name) -> tuple[bool, str | None]:
+        """Show the drone's front or bottom camera to everyone watching. Allowed in flight: it changes
+        only the picture, and never waits for the drone."""
+        camera = self.session.drone.camera
+        if camera is None:
+            return False, "No live drone camera"
+        try:
+            camera.choose(name)
+        except CameraUnavailable as exc:
+            return False, str(exc)
         return True, None
 
     def drone_nearby(self) -> bool:

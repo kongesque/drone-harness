@@ -137,6 +137,7 @@ function General() {
           <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Open the live panel when a run starts" />
         </Row>
       </Group>
+      <MissionPads />
       <Group label="Missions">
         <DeleteAllRow />
       </Group>
@@ -247,11 +248,42 @@ function LimitRow({
   )
 }
 
+/** Mission pads, on the General page. A change the server refuses says why under the group. */
+function MissionPads() {
+  const { limits, problem, change } = useLimits()
+  const pads = limits?.missionPads
+  return (
+    <Group
+      label="Mission pads"
+      note={
+        problem ? (
+          <span role="status" className="text-warn">
+            {problem}
+          </span>
+        ) : pads ? (
+          'Lay pads 1–4 in a square, rockets all pointing the same way: 2 ahead of 1, 3 right of 2, 4 right of 1. Take off over a pad.'
+        ) : (
+          'Without pads, horizontal moves are not measured.'
+        )
+      }
+    >
+      <Row label="Measure moves with pads">
+        <Switch
+          checked={pads === true}
+          disabled={pads === undefined}
+          onCheckedChange={(checked) => void change({ missionPads: checked })}
+          aria-label="Measure moves with pads"
+        />
+      </Row>
+      {pads && <LimitRow limit={PAD_SPACING} limits={limits} change={change} />}
+    </Group>
+  )
+}
+
 function Safety() {
   const { limits, problem, change } = useLimits()
   const flips = limits?.allowFlips
   const approve = limits?.approvePlans
-  const pads = limits?.missionPads
   return (
     <>
       <Group
@@ -295,24 +327,6 @@ function Safety() {
           <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
         ))}
       </Group>
-      <Group
-        label="Mission pads"
-        note={
-          pads
-            ? 'Lay pads 1–4 in a square, every rocket pointing the same way: pad 2 ahead of pad 1 the way the rocket tips point, 3 right of 2, 4 right of 1. Take off over a pad: if the takeoff drifts it more than 10 cm off the centre, or short of the height asked, it flies back over the centre at that height. A move that starts and ends over a pad (within about 20 cm of its centre) is measured from where the plan had the drone, and corrected once if it is more than 10 cm off, so drift does not add up.'
-            : 'Off: the drone confirms horizontal moves, but nothing measures them.'
-        }
-      >
-        <Row label="Measure moves with pads">
-          <Switch
-            checked={pads === true}
-            disabled={pads === undefined}
-            onCheckedChange={(checked) => void change({ missionPads: checked })}
-            aria-label="Measure moves with pads"
-          />
-        </Row>
-        {pads && <LimitRow limit={PAD_SPACING} limits={limits} change={change} />}
-      </Group>
       {problem && (
         <p role="status" className="px-1 text-xs text-warn">
           {problem}
@@ -324,10 +338,10 @@ function Safety() {
 
 /**
  * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. The theme,
- * one preference and deleting the saved missions; which drone is flown, with its telemetry; and the
- * flight limits, which the backend holds and enforces. Esc is still Hold while a run is going, so the
- * dialog closes on Esc only when there is nothing to hold; otherwise use the close button or click
- * outside.
+ * one preference, mission pads and deleting the saved missions; which drone is flown, with its
+ * telemetry; and the flight limits, which the backend holds and enforces. Esc is still Hold while a
+ * run is going, so the dialog closes on Esc only when there is nothing to hold; otherwise use the
+ * close button or click outside.
  */
 export function SettingsDialog() {
   const open = useLayoutStore((state) => state.settingsOpen)

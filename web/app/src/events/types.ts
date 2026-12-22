@@ -46,6 +46,9 @@ export interface SafetyLimits {
   padSpacingCm?: number
 }
 
+/** The drone's cameras. It sends one at a time; each frame response names its own (`X-Drone-Camera`). */
+export type DroneCameraName = 'front' | 'bottom'
+
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'
 export type LinkState = 'ok' | 'degraded' | 'down'
 
@@ -541,6 +544,8 @@ export type ClientMessage =
   | { type: 'drone.reset' }
   /** Change one or more flight limits. The backend holds them to its ranges. */
   | ({ type: 'limits.set' } & Partial<SafetyLimits>)
+  /** Show the drone's front or bottom camera to everyone watching. The bottom one needs mission pads on. */
+  | { type: 'camera.show'; camera: DroneCameraName }
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */

@@ -168,6 +168,15 @@ Later that day, three flights taking off from pad 1 and a guided hand test gave:
 | View | Held 70–80 cm up, the camera lost the pad 20–30 cm off its centre to the front and to the side, less than DJI's stated range. |
 | Position | After a flight the pad read 38 cm off its centre; the drone stood 33 cm from the pad's edge. Readings jumped up to about 10 cm between updates in a hover at 1 m. |
 
+Hand tests on December 21 and 22, 2026, with the motors off, recorded the bottom camera:
+
+| Measured | Result |
+|---|---|
+| Choosing it | `downvision 1` sends the bottom camera, `downvision 0` the front one, one at a time. It is not in the SDK 3.0 guide, but this drone answers `ok`. |
+| Picture | Frames decode as 320 × 720; the top 320 × 240 is the picture, in greyscale, and the rest is green garbage. |
+| Start | In three of six recordings nothing decoded at first: the first keyframe came after 60 to 66 frames (about 4 s), once after 362. After that there is one about every 16 frames. Sometimes `streamon` gets `ok` but no video comes until the aircraft is power-cycled. |
+| Pads | Detection works while it streams. Not yet tested in flight, nor with `downvision` sent during a stream or with the front camera chosen. |
+
 The data are in `server/runtime/runs/20261221_203943/state.csv` (pad fields from that flight on) and the chats `c53046419f09` and `3eebef0ef4c8`. `check-pad.py --guided` repeats the hand test.
 
 The TT answers only the UDP port that first sent it `command`. A second program, or the same one on a new port, gets no replies until the aircraft is restarted, although state packets keep coming. The script therefore always uses port 8889. The flight server holds ports 8889 and 8890, so stop it before running the script.

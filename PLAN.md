@@ -61,7 +61,7 @@ The core change, in `mission.py`, after `execute(...)` reports a failed step.
 - **Mission pads:** the TT reports x, y, z relative to a detected mission pad
   ([hardware notes](docs/hardware-context.md)). With pads on the floor, a horizontal move can
   be verified against its distance, within the pad's range and accuracy.
-  **Built, simulator only (2026-12-21):** Settings, Safety turns pads on; pads 1–4 lie in a
+  **Built, simulator only (2026-12-21):** Settings, General turns pads on; pads 1–4 lie in a
   square ([server README](server/README.md)); a move with a pad in view at both ends is
   measured and corrected once. The simulator models the pads' range and noise. Flown over
   pad 1 (2026-12-21): detection works at 1 m; the pad yaw is `mpry`'s second value,
