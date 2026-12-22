@@ -1,64 +1,11 @@
 """Local models: Ollama's API behind the calls the planner makes. No Ollama needed: a stub server answers."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import threading
 
 import pytest
 
 from conftest import ok_review
 from drone_harness.flight import Envelope
 from drone_harness.planner import LLMError, OllamaClient, OllamaError, Planner, create_planner, is_local
-
-
-class StubOllama:
-    def __init__(self):
-        self.requests, self.replies, self.status = [], [], 200
-        stub = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def _send(self, data: bytes, status: int = 200):
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def do_GET(self):
-                self._send(json.dumps({
-                    "/api/version": {"version": "0.40.25"},
-                    "/api/tags": {"models": [{"name": "tiny:1b", "digest": "abc"}]},
-                    "/api/ps": {"models": [{"name": "tiny:1b", "size": 200, "size_vram": 150}]},
-                }[self.path]).encode())
-
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                stub.requests.append((self.path, body))
-                if self.path == "/api/pull":
-                    lines = [{"status": "pulling"}, {"digest": "a", "total": 100, "completed": 50},
-                             {"digest": "b", "total": 100}, {"digest": "a", "total": 100, "completed": 100}]
-                    return self._send(b"\n".join(json.dumps(line).encode() for line in lines))
-                if self.path == "/api/generate":
-                    return self._send(b'{"done": true}')
-                if stub.status != 200:
-                    return self._send(json.dumps({"error": "model not found"}).encode(), stub.status)
-                reply = stub.replies.pop(0)
-                self._send(json.dumps({"model": body["model"], "message": {"content": reply}, "done_reason": "stop",
-                                       "prompt_eval_count": 900, "eval_count": 12}).encode())
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-
-@pytest.fixture
-def ollama(monkeypatch):
-    stub = StubOllama()
-    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", stub.url)
-    yield stub
-    stub.server.shutdown()
-    stub.server.server_close()
 
 
 def test_a_local_model_plans_and_reviews_with_every_setting_sent(ollama):

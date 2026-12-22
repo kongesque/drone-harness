@@ -44,8 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     names = lambda text: [part.strip() for part in text.split(",") if part.strip()]
     try:
         if args.command == "models":
-            return models.run_models(names(args.models), args.out, repetitions=args.repetitions, limit=args.limit,
+            code = models.run_models(names(args.models), args.out, repetitions=args.repetitions, limit=args.limit,
                                      quick_only=args.quick, time_scale=args.time_scale)
+            _say_where_to_look(args.out, ROOT / "runtime" / "models", "/evaluation")
+            return code
         return _feedback(args, names)
     except KeyboardInterrupt:
         print("\nStopped. Run the same command again to go on.", flush=True)
@@ -53,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
+
+
+def _say_where_to_look(folder: Path, shown: Path, address: str):
+    """The Evaluation page reads the usual folders only, so say nothing of results kept elsewhere."""
+    if folder.resolve() == shown.resolve() and any(folder.glob("**/summary.json")):
+        print("\nTo see the results on a page: start `python -m drone_harness --baseline` and the web UI,\n"
+              f"then open {address} there.", flush=True)
 
 
 def _feedback(args, names) -> int:
@@ -87,6 +96,7 @@ def _feedback(args, names) -> int:
     failed = sum(bool(r["requests_failed"]) for r in experiment.records.values())
     if failed:
         print(f"{failed} flights had a failed model request. Run again with --out {folder} to repeat them.")
+    _say_where_to_look(folder.resolve().parent, ROOT / "runtime" / "feedback", "/evaluation/feedback")
     return 1 if failed else 0
 
 

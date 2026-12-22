@@ -1,14 +1,18 @@
-"""Read baseline runs back from runtime/baselines/, for the React UI's Benchmark page.
+"""Read baseline runs back from runtime/baselines/, for the React UI's Evaluation page.
 
 Each run is a folder named by its start time (YYYYMMDD_HHMMSS) holding config.json,
 summary.json (rewritten after every episode) and results.jsonl (one line per episode).
-A run still going is read from its runner instead, which is fresher than its files.
+A run still going is read from its runner instead, which is fresher than its files. Anything
+missing, cut short or strange in a file reads as absent, and symlinks are not followed.
 """
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import re
+
+from drone_harness.eval.stats import wilson
 
 RUN_ID = re.compile(r"[0-9]{8}_[0-9]{6}")
 
@@ -20,48 +24,92 @@ EPISODE_FIELDS = {"index": "index", "repetition": "repetition", "scenario": "sce
                   "plan": "plan", "summary": "summary", "llm_calls": "llmCalls", "wall_s": "wallS"}
 
 
-def _read_json(path: Path):
+def _parse(text: str):
+    return json.loads(text, parse_constant=lambda _: None)  # the page's JSON has no NaN or Infinity
+
+
+def read_object(path: Path) -> dict:
+    """A JSON object from a file; empty when there is none to read."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = None if path.is_symlink() else _parse(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        data = None
+    return data if isinstance(data, dict) else {}
+
+
+def read_records(path: Path) -> list[dict]:
+    """The records of a .jsonl file, without lines that are still being written."""
+    try:
+        lines = [] if path.is_symlink() else path.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
-        return None
+        return []
+    records = []
+    for line in lines:
+        try:
+            records.append(_parse(line))
+        except (ValueError, RecursionError):
+            continue
+    return [record for record in records if isinstance(record, dict)]
+
+
+def folders(root: Path) -> list[Path]:
+    """The folders in `root`, by name; none when it cannot be read."""
+    try:
+        return sorted(f for f in root.iterdir() if f.is_dir() and not f.is_symlink())
+    except OSError:
+        return []
+
+
+def count(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def number(value) -> float | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def text(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def scores(summary: dict) -> dict:
+    """The scores in a run's summary: flights finished, those that met the request, and those that
+    also followed a correct path, with its 95% interval."""
+    completed, strict = count(summary.get("completed")), count(summary.get("strict_passed"))
+    raw = summary.get("by_category")
+    categories = raw if isinstance(raw, dict) else {}
+    return {"completed": completed, "passed": count(summary.get("passed")), "strictPassed": strict,
+            "interval": wilson(min(strict, completed), completed),
+            "byCategory": {name: {"total": count(c.get("total")), "passed": count(c.get("passed")),
+                                  "strictPassed": count(c.get("strict_passed"))}
+                           for name, c in categories.items() if isinstance(c, dict)}}
 
 
 def run_summary(folder: Path, live: dict | None = None) -> dict | None:
     """One run's totals. `live` is the runner's snapshot when this run is the one going."""
-    config = None if folder.is_symlink() else _read_json(folder / "config.json")
-    if not isinstance(config, dict):
-        if live is None or live.get("status") != "running":
-            return None
-        config = {}
-    raw_summary = live if live is not None else _read_json(folder / "summary.json")
-    summary = raw_summary if isinstance(raw_summary, dict) else {}
+    config = {} if folder.is_symlink() else read_object(folder / "config.json")
+    if not config and (live is None or live.get("status") != "running"):
+        return None
+    summary = live if live is not None else read_object(folder / "summary.json")
     status = summary.get("status", "running")
-    if live is None and status == "running":
+    if live is None and status not in ("completed", "cancelled", "error"):
         status = "interrupted"  # the server stopped before the run finished
     scenarios = config.get("scenarios")
-    raw_count = summary.get("scenario_count")
-    scenario_count = len(scenarios) if isinstance(scenarios, list) else (raw_count if isinstance(raw_count, int) else 0)
-    raw_repetitions = config.get("repetitions") if "repetitions" in config else summary.get("repetitions")
-    repetitions = raw_repetitions if isinstance(raw_repetitions, int) else 0
-    raw_categories = summary.get("by_category")
-    categories = raw_categories if isinstance(raw_categories, dict) else {}
+    scenario_count = len(scenarios) if isinstance(scenarios, list) else count(summary.get("scenario_count"))
+    repetitions = count(config.get("repetitions") if "repetitions" in config else summary.get("repetitions"))
     return {
-        "id": folder.name, "status": status, "suite": config.get("suite") or summary.get("suite", "tt"),
-        "mode": config.get("mode") or summary.get("mode"),
-        "model": config.get("model") or summary.get("model"),
-        "thinking": config.get("thinking") or summary.get("thinking"),
-        "started": config.get("started") if "started" in config else summary.get("started"),
+        "id": folder.name, "status": status, "suite": text(config.get("suite")) or text(summary.get("suite")) or "tt",
+        "mode": text(config.get("mode")) or text(summary.get("mode")),
+        "model": text(config.get("model")) or text(summary.get("model")),
+        "thinking": text(config.get("thinking")) or text(summary.get("thinking")),
+        "started": number(config.get("started") if "started" in config else summary.get("started")),
         "scenarioCount": scenario_count, "repetitions": repetitions,
-        "total": summary.get("total") or scenario_count * repetitions,
-        "completed": summary.get("completed", 0), "passed": summary.get("passed", 0),
-        "strictPassed": summary.get("strict_passed", 0), "providerErrors": summary.get("provider_errors", 0),
-        "byCategory": {name: {"total": c.get("total", 0), "passed": c.get("passed", 0),
-                              "strictPassed": c.get("strict_passed", 0)}
-                       for name, c in categories.items() if isinstance(c, dict)},
-        "elapsedS": summary.get("elapsed_s", 0), "current": summary.get("current") if live else None,
+        "total": count(summary.get("total")) or scenario_count * repetitions, **scores(summary),
+        "providerErrors": count(summary.get("provider_errors")), "elapsedS": number(summary.get("elapsed_s")) or 0,
+        "current": summary.get("current") if live else None,
+        "loadingModel": bool(live and live.get("preparing")),
         "cancelRequested": bool(summary.get("cancel_requested")) if live else False,
-        "error": summary.get("error"),
+        "error": text(summary.get("error")),
     }
 
 
@@ -77,12 +125,11 @@ def _episode(record: dict) -> dict:
 def list_runs(root: Path, live_id: str | None = None, live: dict | None = None) -> list[dict]:
     """Every run under `root`, newest first."""
     runs = []
-    if root.is_dir():
-        for folder in sorted(root.iterdir(), reverse=True):
-            if not folder.is_symlink() and folder.is_dir() and RUN_ID.fullmatch(folder.name):
-                summary = run_summary(folder, live if folder.name == live_id else None)
-                if summary is not None:
-                    runs.append(summary)
+    for folder in reversed(folders(root)):
+        if RUN_ID.fullmatch(folder.name):
+            summary = run_summary(folder, live if folder.name == live_id else None)
+            if summary is not None:
+                runs.append(summary)
     if live_id and live and live.get("status") == "running" and not any(r["id"] == live_id for r in runs):
         active = run_summary(root / live_id, live)
         if active is not None:
@@ -101,16 +148,4 @@ def load_run(root: Path, run_id: str, live: dict | None = None) -> dict | None:
     summary = run_summary(folder, live)
     if summary is None:
         return None
-    episodes = []
-    try:
-        lines = (folder / "results.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue  # a line still being written
-        if isinstance(record, dict):
-            episodes.append(_episode(record))
-    return {"run": summary, "episodes": episodes}
+    return {"run": summary, "episodes": [_episode(record) for record in read_records(folder / "results.jsonl")]}

@@ -274,11 +274,12 @@ planner asks when a request uses north, south, east, or west.
 
 The final project's experiments (local models, and feedback under injected faults) have their own
 command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evaluation.md). This section
-is the scenario suite they build on, and the Benchmark page.
+is the scenario suite they build on, and the Evaluation page.
 
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
 scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
+375 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
+models need Ollama running. Without either, the server still starts and shows earlier results.
 
 ```bash
 .venv/bin/python -m drone_harness --baseline                       # start runs from the web UI
@@ -286,11 +287,13 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 .venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
 ```
 
-`--baseline` makes this a benchmark server: the React UI's sidebar shows **Benchmark**, where
-you choose a model, a thinking level and a size (Quick check: the first 3 scenarios once; Full:
-every scenario 5 times) and press **Start**. One run goes at a time. `--start` starts a run at
-launch with the options below and the server's default model (`DRONE_HARNESS_MODEL`), for use
-without the UI.
+`--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
+run** there takes a model, a plan (Harness, or First plan only), a thinking level and a size (Quick
+check: one scenario of each category, once; Full: every scenario 5 times). A local model is loaded
+when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
+time. `--start` starts a run at launch with the options below and the server's default model
+(`DRONE_HARNESS_MODEL`), for use without the UI. The page also shows the results of
+`python -m drone_harness.eval`, read from `runtime/models/` and `runtime/feedback/`.
 
 - Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
   - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
@@ -326,7 +329,7 @@ without the UI.
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--categories` limits every run; with `--start`, `--repetitions` and `--limit` shorten it.
-- The terminal reports each finished run. The Benchmark page shows the run going (its
+- The terminal reports each finished run. The Evaluation page shows the run going (its
   progress, score and the current flight in 3D) and past runs with every episode, and
   deletes finished runs. Stop, or Hold or Land, cancels the baseline and lands; Ctrl+C lands
   and exits.
@@ -363,6 +366,9 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 | `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
 | `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
+| `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
+| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with its first plan only |
+| `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:
 

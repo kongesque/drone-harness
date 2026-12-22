@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from conftest import FakeLLM, ok_review, speed
+from conftest import FakeLLM, ok_review, serve, speed, wait_until_done
 from drone_harness.eval import BaselineRunner, Scenario, grade, load_scenarios, plan_skills
 from drone_harness.flight import Envelope
 from drone_harness.planner import Planner
@@ -171,39 +171,6 @@ def test_short_stops_between_commands_are_not_hover():
     assert compute_metrics(timeline(*stops, (1.5, 0, 0, 0)))["hover_s"] == pytest.approx(1.5, abs=0.15)
 
 
-def serve(app):
-    """Serves `app` on a free port; returns get and post helpers for its HTTP API."""
-    import threading
-    from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
-
-    threading.Thread(target=app.serve_forever, daemon=True).start()
-    host = app.url.removeprefix("http://")
-
-    def call(path, body=None):
-        headers = {"Host": host}
-        data = None
-        if body is not None:
-            headers.update({"Origin": app.url, "Content-Type": "application/json"})
-            data = json.dumps(body).encode()
-        try:
-            with urlopen(Request(app.url + path, data=data, headers=headers)) as response:
-                return response.status, json.loads(response.read())
-        except HTTPError as error:
-            return error.code, json.loads(error.read())
-
-    return (lambda path: call(path)), (lambda body: call("/api/ui/command", body))
-
-
-def wait_until_done(host, timeout=30.0):
-    import time
-
-    deadline = time.monotonic() + timeout
-    while host.running and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not host.running
-
-
 def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
     from drone_harness.api.server import WebApp
     from drone_harness.eval import BenchmarkHost
@@ -219,7 +186,7 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
     app = WebApp(FlightSession(sim_drone), port=0)
     get, post = serve(app)
     try:
-        # A flight server started without --baseline is not a benchmark server.
+        # A flight server started without --baseline has no Evaluation page.
         assert get("/api/ui/chats")[1]["benchmark"] is False
         assert get("/api/ui/benchmarks")[0] == 404
         assert get(f"/api/ui/benchmarks/{runner.folder.name}")[0] == 404
@@ -256,8 +223,7 @@ def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, 
     replies = ["tk(1);ld;", ok_review()] * 8
     app = WebApp(FlightSession(sim_drone), port=0)
     sessions = []
-    host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
-                         categories=("simple",), time_scale=speed(0.01),
+    host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path, time_scale=speed(0.01),
                          on_session=lambda s: (sessions.append(s), setattr(app, "session", s)))
     app.benchmark = host
     get, post = serve(app)
@@ -274,6 +240,8 @@ def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, 
         wait_until_done(host)
         [run] = get("/api/ui/benchmarks")[1]["runs"]
         assert (run["model"], run["thinking"], run["total"], run["completed"]) == ("deepseek-v4-pro", "high", 3, 3)
+        # The quick check is one scenario of each category, not three easy ones.
+        assert {name: c["total"] for name, c in run["byCategory"].items()} == {"simple": 1, "compound": 1, "complex": 1}
         assert len(sessions) == 3
     finally:
         app.shutdown()
@@ -320,13 +288,15 @@ def test_benchmark_list_carries_server_defaults_and_validates_inputs(sim_drone, 
         assert get("/api/ui/chats")[1] == {"saving": False, "current": None, "chats": [], "benchmark": True}
         status, body = get("/api/ui/benchmarks")
         assert status == 200
-        assert (body["model"], body["thinking"], body["active"]) == ("deepseek-v4-pro", "high", None)
+        assert (body["model"], body["thinking"], body["plan"], body["active"]) == ("deepseek-v4-pro", "high", "harness", None)
         for bad in (
             {"type": "benchmark.start", "size": 3},
             {"type": "benchmark.start", "model": "deepseek-flash"},
             {"type": "benchmark.start", "model": {"id": ""}},
             {"type": "benchmark.start", "thinking": ""},
             {"type": "benchmark.start", "thinking": 1},
+            {"type": "benchmark.start", "plan": "best"},
+            {"type": "benchmark.start", "plan": ["harness"]},
         ):
             assert post(bad)[0] == 409
         with pytest.raises(ValueError, match="Repetitions"):
@@ -432,7 +402,7 @@ def test_cancelling_or_shutting_down_a_running_baseline_marks_episodes_and_stops
             {"type": "drone.reset"},
         ):
             status, body = post(blocked)
-            assert status == 409 and "baseline is running" in body["reason"]
+            assert status == 409 and "evaluation is running" in body["reason"]
 
         # Emergency kill stops the baseline without overwriting the episode's killed safety state,
         # and does not grade the cancelled episode.

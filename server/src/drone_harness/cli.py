@@ -40,8 +40,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Move speed in cm/s, 10–100 (default 50, or as set in Settings, Safety)")
     baseline = parser.add_argument_group("baseline evaluation (simulator only)")
     baseline.add_argument("--baseline", action="store_true",
-                          help="Benchmark server: start runs of the 75-scenario suite from the web UI's Benchmark "
-                               "page, flown in the simulator and graded from ground truth")
+                          help="Evaluation server: the web UI's Evaluation page shows the experiments' results and "
+                               "starts runs of the 75-scenario suite, flown in the simulator")
     baseline.add_argument("--start", action="store_true",
                           help="With --baseline: start a run right away with the options below (no UI needed)")
     baseline.add_argument("--suite", choices=("tt", "full"), default="tt",
@@ -187,9 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"HTTP API: {app.url}  (Ctrl+C lands and quits)", flush=True)
     print("Start the React UI separately; see web/README.md.", flush=True)
     if args.baseline:
-        if planner is None:
+        if planner is None and args.start:
             app.shutdown()
-            print("--baseline needs DEEPSEEK_API_KEY or an ollama/ model in .env.", file=sys.stderr)
+            print("--start needs DEEPSEEK_API_KEY or an ollama/ model in .env.", file=sys.stderr)
             return 1
         from drone_harness.eval import BenchmarkHost
 
@@ -205,10 +205,10 @@ def main(argv: list[str] | None = None) -> int:
                                  on_session=lambda s: setattr(app, "session", s), on_done=finished)
         except ValueError as exc:
             app.shutdown()
-            print(f"Could not configure the benchmark server: {exc}", file=sys.stderr)
+            print(f"Could not configure the evaluation server: {exc}", file=sys.stderr)
             return 1
         app.benchmark = host
-        print(f"Benchmark server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
+        print(f"Evaluation server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
               f"Results go to {host.root}", flush=True)
         if args.start:
             try:
@@ -220,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Baseline: {runner.progress['total']} episodes ({runner.progress['mode']}, "
                   f"{runner.progress['model']}). Results: {runner.folder}", flush=True)
         else:
-            print("Open Benchmark in the web UI to choose a model and start a run.", flush=True)
+            print("Open Evaluation in the web UI (/evaluation) to see results and start a run.", flush=True)
     try:
         app.serve_forever()
     except KeyboardInterrupt:

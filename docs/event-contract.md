@@ -72,8 +72,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
-| `benchmark.start` | On a benchmark server (`--baseline`): start a baseline run in the simulator. `size` is `quick` (the first 3 scenarios once) or `full` (every scenario 5 times); optional `model` (`{ id }`) and `thinking` as for `run.start`. Declined while a run is going |
-| `benchmark.delete` | On a benchmark server: permanently delete a finished run (`id`, its folder name) |
+| `benchmark.start` | On an evaluation server (`--baseline`): start a run in the simulator. `size` is `quick` (one scenario of each category, once) or `full` (every scenario 5 times). Optional: `plan`, `harness` (review and replanning) or `first-plan` (the first plan as written; default: the server's own setting); `model` (`{ id }`), one that `GET /api/ui/benchmarks/models` lists, local ones included; and `thinking` as for `run.start`, only `instant` for a local model. Declined, with the reason, while a run is going and when the model cannot be used |
+| `benchmark.delete` | On an evaluation server: permanently delete a finished run (`id`, its folder name) |
 
 `GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
 latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`
@@ -103,6 +103,11 @@ simulator mode it previews the aircraft over direct Wi-Fi. In real mode it
 shares the active session's decoder. `POST /api/ui/connection/camera/stop?viewer=<id>`
 releases that preview and waits for cleanup if it was the last viewer.
 Inactive viewers also expire.
+
+An evaluation server also answers the Evaluation page's questions, none of them events:
+`GET /api/ui/benchmarks` (the runs started there), `/api/ui/benchmarks/<id>`,
+`/api/ui/benchmarks/models`, `/api/ui/benchmarks/comparison` and `/api/ui/benchmarks/feedback`.
+Their shapes are in `web/app/src/sources/evaluation.ts`. Other servers answer 404.
 
 ## Derived in the UI (not sent)
 

@@ -188,6 +188,8 @@ interface Base {
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
 export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
+/** What an evaluation run flies: the whole harness (check, review, replan), or the first plan as written. */
+export type PlanSetting = 'harness' | 'first-plan'
 
 export interface SessionStartedEvent extends Base {
   type: 'session.started'
@@ -202,7 +204,7 @@ export interface SessionStartedEvent extends Base {
   model?: { id: string }
   /** How much the model thinks, unless a request says otherwise. Absent without an LLM. */
   thinking?: ThinkingEffort
-  /** True for a non-interactive baseline evaluation episode (shown on the Benchmark page, not as a chat mission). Absent otherwise. */
+  /** True for a non-interactive baseline evaluation episode (shown on the Evaluation page, not as a chat mission). Absent otherwise. */
   benchmark?: boolean
 }
 
@@ -555,9 +557,19 @@ export type ClientMessage =
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }
   | { type: 'chat.delete_all' }
-  /** On a benchmark server: start a baseline run, quick (3 episodes) or full (every scenario 5 times). */
-  | { type: 'benchmark.start'; size: 'quick' | 'full'; model?: { id: string }; thinking?: ThinkingEffort }
-  /** On a benchmark server: permanently delete a finished run. */
+  /**
+   * On an evaluation server: start a run, quick (one scenario of each category) or full (every
+   * scenario 5 times). `plan` flies the whole harness or the model's first plan only; without it the
+   * server's own setting holds. Local models (`ollama/...`) run with thinking off.
+   */
+  | {
+      type: 'benchmark.start'
+      size: 'quick' | 'full'
+      model?: { id: string }
+      plan?: PlanSetting
+      thinking?: ThinkingEffort
+    }
+  /** On an evaluation server: permanently delete a finished run. */
   | { type: 'benchmark.delete'; id: string }
 
 /** The Tello SDK state packet fields, in the SDK's own units. */

@@ -15,7 +15,7 @@ import zipfile
 
 from drone_harness.eval.files import computer, code_version, read_json, write_json
 from drone_harness.eval.runner import BaselineRunner
-from drone_harness.eval.scenarios import CATEGORIES, load_scenarios
+from drone_harness.eval.scenarios import CATEGORIES, load_scenarios, quick_scenarios
 from drone_harness.eval.stats import wilson
 from drone_harness.flight.dsl import Envelope
 from drone_harness.planner import OllamaClient, OllamaError, create_planner, is_local
@@ -84,7 +84,7 @@ def prepare(models: list[str], client: OllamaClient) -> dict[str, str]:
 def quick_check(model: str, client: OllamaClient | None, provider: dict, folder: Path, time_scale: float) -> list[str]:
     """One scenario of each category, with and without the harness. What is broken, if anything.
     Wrong plans are results, not faults of the setup, so they are only shown."""
-    scenarios = [next(s for s in load_scenarios((category,))) for category in CATEGORIES]
+    scenarios = quick_scenarios()
     problems, spent, calls, tokens = [], 0, 0, 0
     if client is not None:
         client.load(model)
@@ -236,14 +236,19 @@ def summarise(out: Path) -> list[dict]:
         config, summary = read_json(config_path) or {}, read_json(config_path.with_name("summary.json")) or {}
         if config_path.parent.name not in SETTINGS or not summary.get("completed"):
             continue
-        done, strict = summary["completed"], summary["strict_passed"]
-        rows.append({"model": config["model"].removeprefix(PREFIX), "setting": config_path.parent.name,
-                     "completed": done, "total": summary["total"], "passed": summary["passed"], "strict_passed": strict,
-                     "interval": wilson(strict, done), "by_category": summary["by_category"],
-                     "commit": (config.get("code") or {}).get("commit")})
+        rows.append(score_row(config_path.parent.name, config, summary))
     order = {folder_name(m): i for i, m in enumerate(("deepseek-flash", *LOCAL_MODELS))}
     rows.sort(key=lambda r: (order.get(folder_name(r["model"]), 99), r["setting"] != "harness"))
     return rows
+
+
+def score_row(setting: str, config: dict, summary: dict) -> dict:
+    """One model's scores in one setting, from the files of its run."""
+    done, strict = summary["completed"], summary["strict_passed"]
+    return {"model": config["model"].removeprefix(PREFIX), "setting": setting,
+            "completed": done, "total": summary["total"], "passed": summary["passed"], "strict_passed": strict,
+            "interval": wilson(strict, done), "by_category": summary["by_category"],
+            "commit": (config.get("code") or {}).get("commit")}
 
 
 def write_summary(out: Path):

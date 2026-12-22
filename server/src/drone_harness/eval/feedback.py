@@ -358,8 +358,8 @@ def summarise(records: list[dict]) -> dict:
     return out
 
 
-NAMES = {"open_loop": "No feedback (`open_loop`)", "rule_based": "Rules only (`rule_based`)",
-         "llm_replan": "Rules + LLM replanning (`llm_replan`)"}
+LABELS = {"open_loop": "No feedback", "rule_based": "Rules only", "llm_replan": "Rules + LLM replanning"}
+NAMES = {strategy: f"{label} (`{strategy}`)" for strategy, label in LABELS.items()}
 
 
 def _cell(score: dict | None) -> str:
