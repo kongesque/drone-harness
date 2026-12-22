@@ -264,7 +264,7 @@ def write_summary(out: Path):
             c = r["by_category"].get(category)
             cells.append(f"{c['strict_passed'] / c['total']:.0%}" if c and c["total"] else "–")
         part = "" if r["completed"] == r["total"] else f" (of {r['total']})"
-        text += (f"| {r['model']} | {'Harness' if r['setting'] == 'harness' else 'First plan only'} | {' | '.join(cells)} | "
+        text += (f"| {r['model']} | {'Harness' if r['setting'] == 'harness' else 'One-shot'} | {' | '.join(cells)} | "
                  f"{r['strict_passed']}/{r['completed']}{part}, {r['strict_passed'] / r['completed']:.0%} | "
                  f"{r['interval'][0]:.0%}–{r['interval'][1]:.0%} | {r['passed'] / r['completed']:.0%} |\n")
     (out / "summary.md").write_text(text, encoding="utf-8")

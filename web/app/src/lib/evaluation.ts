@@ -68,13 +68,13 @@ export function runDate(run: Pick<EvaluationRun, 'id' | 'started'>, locale?: str
   return date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-export const PLAN_LABEL: Record<PlanSetting, string> = { harness: 'Harness', 'first-plan': 'First plan only' }
+export const PLAN_LABEL: Record<PlanSetting, string> = { harness: 'Harness', 'first-plan': 'One-shot' }
 
-/** "deepseek-v4-pro", or "deepseek-v4-pro, first plan only": what a run flew. */
+/** "deepseek-v4-pro", or "deepseek-v4-pro, one-shot": what a run flew. */
 export function runTitle(run: Pick<EvaluationRun, 'suite' | 'mode' | 'model'> & { thinking?: EvaluationRun['thinking'] }): string {
   return [
     run.model ? modelName(run.model) : 'Unknown model',
-    run.mode === 'one_shot' && 'first plan only',
+    run.mode === 'one_shot' && 'one-shot',
     run.thinking && run.thinking !== 'instant' && `${run.thinking} thinking`,
     run.suite === 'full' && 'full lengths',
   ]

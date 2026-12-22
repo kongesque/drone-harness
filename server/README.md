@@ -288,7 +288,7 @@ models need Ollama running. Without either, the server still starts and shows ea
 ```
 
 `--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
-run** there takes a model, a plan (Harness, or First plan only), a thinking level and a size (Quick
+run** there takes a model, a plan (Harness, or One-shot), a thinking level and a size (Quick
 check: one scenario of each category, once; Full: every scenario 5 times). A local model is loaded
 when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
 time. `--start` starts a run at launch with the options below and the server's default model
@@ -367,7 +367,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
 | `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
 | `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
-| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with its first plan only |
+| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with one-shot planning |
 | `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:

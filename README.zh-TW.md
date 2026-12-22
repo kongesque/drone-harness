@@ -116,8 +116,8 @@ cd server
 
 網頁介面的側邊欄會出現 **Evaluation**。
 
-- **Models** 顯示 3D 模擬器，並比較各模型使用完整流程（Harness）與只飛第一個計畫（First plan
-  only）的結果。按 **New run**，選擇模型、計畫、思考程度與規模（Quick check：3 次飛行；Full：
+- **Models** 顯示 3D 模擬器，並比較各模型使用完整流程（Harness）與單次規劃（One-shot，直接飛第一個計畫）
+  的結果。按 **New run**，選擇模型、計畫、思考程度與規模（Quick check：3 次飛行；Full：
   75 個情境 × 5 次），再按 **Start** 即可觀看飛行。點開一次執行可查看分數與每次飛行失敗的原因，
   也可以刪除它。
 - **Feedback** 顯示模擬故障的實驗結果。

@@ -16,7 +16,7 @@ You need Windows 11, about 30 GB of free disk space, and an NVIDIA GPU with 8 GB
 5. Double-click `server\scripts\run-models.bat`.
 
 It downloads five models (24 GB), checks each one on three scenarios, and then flies the full
-suite: 75 scenarios × 5, with the harness and with the model's first plan only. That is 750
+suite: 75 scenarios × 5, with the harness and with one-shot planning. That is 750
 flights per model. Leave the computer on and plugged in. The window shows the time left.
 
 | You see | Do this |
@@ -69,10 +69,11 @@ not part of the comparison.
 ## What is measured
 
 **Models.** The 75 Talk-to-Fly scenarios at TT scale, five times each, without faults, thinking off.
-*Harness* is the whole pipeline: plan, flight-area check, LLM review, step checks, replanning. *First
-plan only* flies the first plan as written, with the step checks but no review or replanning. The
-main score needs both the Talk-to-Fly requirements and a flown path that follows a reference plan
-(see [the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
+*Harness* is the whole pipeline: plan, flight-area check, LLM review, step checks, replanning.
+*One-shot* planning flies the model's first plan as written, with the step checks but no review or
+replanning; its results are in the `first-plan` folders. The main score needs both the Talk-to-Fly
+requirements and a flown path that follows a reference plan (see
+[the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
 apart, so a setup fault does not look like a bad model.
 
 **Feedback.** Ten missions × six tests × four repeats = 240 flights for each of three strategies,

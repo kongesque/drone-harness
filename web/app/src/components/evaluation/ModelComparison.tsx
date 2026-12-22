@@ -17,7 +17,7 @@ const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_4.25rem_4.25rem_1rem] gap-x-3 sm:
 
 const SETTINGS = [
   { key: 'harness', label: 'Harness' },
-  { key: 'firstPlan', label: 'First plan only' },
+  { key: 'firstPlan', label: 'One-shot' },
 ] as const
 
 /** A model's results, with what decides how they are shown: a percentage is only for a whole run. */
@@ -108,7 +108,7 @@ function ModelRow({ model, flights }: Shown) {
 }
 
 /**
- * Every model with the harness and with its first plan only, side by side. A row opens to its scores
+ * Every model with the harness and with one-shot planning, side by side. A row opens to its scores
  * by category. The runs are flown from the command line and may still be going, so it is read again
  * every few seconds.
  */

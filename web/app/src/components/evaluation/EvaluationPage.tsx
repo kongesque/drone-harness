@@ -19,7 +19,7 @@ import { Simulator } from './Simulator'
 /**
  * The Evaluation page: the project's two experiments, flown in the simulator and graded from the
  * drone's true path. Models has the simulator on top, where New run starts a run and its flights show
- * in 3D, then every model with the harness and with its first plan only, then the runs started here.
+ * in 3D, then every model with the harness and with one-shot planning, then the runs started here.
  * Feedback compares the three strategies on the same simulated faults. Both experiments are flown
  * from the command line (docs/evaluation.md). The page only shows on a server started with
  * `--baseline`.
