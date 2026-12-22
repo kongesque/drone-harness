@@ -637,8 +637,8 @@ def test_a_turn_whose_reply_is_lost_counts_when_the_heading_shows_it(drone, monk
     assert not turn.corrected and not drone.flying
 
 
-def test_a_turn_the_drone_never_got_stops_the_plan(drone, monkeypatch):
-    """The heading did not change: the command was lost, so the drone hovers and nothing is resent."""
+def test_a_turn_the_drone_never_got_twice_stops_the_plan(drone, monkeypatch):
+    """The heading did not change: the command was lost, was sent once more and lost again."""
     _lose(drone, monkeypatch, "ccw 90", runs=False)
     report = execute(drone, compile_plan("tk(1);tcw(90);tccw(90);ld;"))
     turn = report.results[2]
