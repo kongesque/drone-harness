@@ -139,6 +139,7 @@ or when it refuses `/land`.
 ```text
 python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
                       [--approve | --no-approve] [--no-review]
+                      [--strategy open_loop | rule_based | llm_replan]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
 
@@ -227,6 +228,19 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    and the mission pad: `mid`, `x`, `y`, `z`, `mpry`) are written to
    `runtime/runs/<session>/state.csv`, about ten rows a second, from the ground
    before the takeoff to the ground after the landing.
+
+6. **Recover.** When a step still fails after the executor's own correction, the drone hovers
+   and `--strategy` decides:
+
+   | Strategy | When a step fails |
+   |---|---|
+   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed) and the steps left. Its plan for the rest goes through steps 2 and 3, and flies. At most two recoveries per run |
+   | `rule_based` (real drone default) | The plan stops |
+   | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
+
+   On the real drone a recovery plan always waits for approval. There is no recovery after
+   Hold, Land or an emergency stop, at the landing battery, without fresh telemetry, or for
+   presets and `/dsl` plans. A recovery that only lands is reported as not finished.
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
@@ -348,8 +362,9 @@ What the bridge adds:
 
 - `session.started`, link states, and pre-flight checks when the server starts.
 - Task ids, actions, and expectations (target, tolerance, baseline) from the compiled plan
-  and the drone state when each step starts. The strategy is `rule_based` with a retry cap
-  of 1: the executor's one residual correction is reported as `correction.chosen`.
+  and the drone state when each step starts. The executor's
+  own corrections (`residual`, `resend`) and the LLM's (`replan`, followed by `plan.revised`)
+  are reported as `correction.chosen`.
 - `telemetry.sample` at 5 Hz while a run is active or the drone flies, and, in the
   simulator only, `truth.sample` (including world position, heading, and flight state for
   the 3D view) and a ground-truth verdict on each run: did the drone end

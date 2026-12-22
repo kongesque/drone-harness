@@ -45,6 +45,15 @@ or replay clock rate, with roughly one sample of visual delay. It never predicts
 motion beyond the received samples. The displayed model remains enlarged for
 visibility; the 1 m grid and flight coordinates retain their real units.
 
+## Injected faults
+
+`SimTello.inject(Fault(...))` makes the next matching command fail in a labelled, repeatable
+way (`drone/faults.py`): the command is lost, its reply is lost, only part of the move or turn
+is flown, the drone is pushed sideways, or height and heading readings are noisy. The harness
+is not told; it has to notice from telemetry, as on the real drone. While the planner thinks,
+the simulated battery runs in real time even when flight is accelerated. Faults are for tests
+and the feedback experiment; normal simulator flights have none.
+
 ## Calibration limits
 
 This is an acceleration-limited kinematic model, not a six-degree-of-freedom

@@ -461,7 +461,7 @@ export interface CorrectionChosenEvent extends Base {
   type: 'correction.chosen'
   runId: RunId
   taskId: TaskId
-  /** 1-based count of corrections used so far in this run. */
+  /** 1-based: the LLM's corrections in this run (up to `retryCap`), or the rules' so far. */
   attempt: number
   source: CorrectionSource
   kind: CorrectionKind

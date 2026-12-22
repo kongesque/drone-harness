@@ -695,6 +695,13 @@ def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | 
                 result = run_step(drone, step, cancel, emit)
         except DroneError as exc:
             result = StepResult(step, "cancelled" if cancel.is_set() else "failed", str(exc))
+            if drone.flying and not drone.emergency_requested:
+                # The step may have waited out a lost command, which the drone's 15 s auto-land timer
+                # never saw. The drone hovers while the operator or the planner decides what is next.
+                try:
+                    drone.stay_awake()
+                except Exception:  # the link may be what failed; the keepalive goes on trying
+                    pass
         results.append(result)
         emit("verify.result", index=index, **result.to_dict())
         if not result.ok:

@@ -30,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     approval.add_argument("--no-approve", dest="approve", action="store_false",
                           help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
+    parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
+                        help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
+                             "corrects or resends it once, then stops; llm_replan then also asks the LLM for a new "
+                             "plan, up to twice. Default: llm_replan in the simulator, rule_based on the drone")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
     parser.add_argument("--speed", type=int,
@@ -56,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--start needs --baseline")
     if args.baseline and args.drone:
         parser.error("--baseline runs in the simulator only")
+    if args.drone and args.strategy == "open_loop":
+        parser.error("open_loop is for the simulator only")
     if args.time_scale <= 0:
         parser.error("--time-scale must be positive")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
@@ -135,7 +141,9 @@ def main(argv: list[str] | None = None) -> int:
         approve = (True if args.approve else
                    False if args.approve is False and drone.kind == kind else None)
         return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
-                             review=not args.no_review, runtime_dir=ROOT / "runtime")
+                             review=not args.no_review,
+                             # A strategy named for one drone does not follow a switch to the other.
+                             strategy=args.strategy if drone.kind == kind else None, runtime_dir=ROOT / "runtime")
 
     def drone_nearby() -> bool:
         # Only the drone's own Wi-Fi can be told apart; on a custom host or without `ip`, say no.

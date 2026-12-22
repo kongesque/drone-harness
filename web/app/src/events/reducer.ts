@@ -510,7 +510,7 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
     case 'plan.revised':
       return patchRun(advanced, event.runId, (run) => ({
         ...applyPlan(run, event.plan, event.t, event.reason),
-        phase: 'executing',
+        phase: event.plan.requiresApproval ? 'awaiting_approval' : 'executing',
       }))
 
     case 'plan.approved':

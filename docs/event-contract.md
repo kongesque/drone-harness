@@ -23,9 +23,9 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `limits.changed` | The flight limits were changed in Settings (`limits`, as in `session.started`); they apply from here on |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
-| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap |
-| Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle with latency, tokens, outcome, and the model that answered |
-| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects or resends a step once, then the run stops) or `llm_replan` (then the LLM also plans the rest again, at most `retryCap` times) |
+| Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle, for a plan (`purpose: plan`) or for a recovery from a failed step (`correct`), with latency, tokens, outcome, and the model that answered |
+| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
 | Run | `message.user`, `message.agent` | Your answers and short agent notes |
 | Run | `question.asked` | The planner needs an answer before it can plan (`questionId`, `text`, up to four suggested `options`, `timeoutS`). The run waits; nothing flies. The answer is a `user.message`, which comes back as `message.user`. With no answer in time, or on `question.skip`, the run ends without flying |
@@ -37,7 +37,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `truth.sample` | Simulator ground truth: altitude and relative yaw; optionally `xCm`, `yCm`, `headingDeg`, `flying`, `pitchDeg`, and `rollDeg` for the 3D view. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
 | Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent) and a summary |
-| Run | `correction.chosen` | The decision record: source (`rule` or `llm`), kind (resend, residual, replan, skip step, land and report, abort), rationale |
+| Run | `correction.chosen` | The decision record: source (`rule` or `llm`), kind (resend, residual, replan, skip step, land and report, abort), rationale. `attempt` counts the run's corrections by rule, and separately those by the LLM |
 | Run | `run.finished` | System-reported outcome, the report text, ground-truth judgment (sim only), and run statistics |
 
 The simulator's optional `truth.sample` position uses its fixed world frame: `xCm`

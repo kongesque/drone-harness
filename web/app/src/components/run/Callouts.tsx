@@ -81,8 +81,7 @@ export function CorrectionCallout({ runId, taskId }: TaskProps) {
           {CORRECTION_LABEL[correction.kind]}
           <span className={meta}>
             {' '}
-            · {correction.source === 'llm' ? 'LLM' : 'rule'} · {correction.attempt}
-            {retryCap ? ` of ${retryCap}` : ''}
+            · {correction.source === 'llm' ? `LLM · ${correction.attempt}${retryCap ? ` of ${retryCap}` : ''}` : 'rule'}
           </span>
         </>
       }

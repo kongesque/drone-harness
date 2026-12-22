@@ -79,6 +79,7 @@ class Review:
     revised_dsl: str = ""
     summary: str = ""
     call: LLMCall | None = None
+    valid: bool = True        # False when the reply could not be read, so the plan was kept unreviewed
 
     def to_dict(self) -> dict:
         return {"requires_clarification": self.requires_clarification,
@@ -99,6 +100,16 @@ def _question(text: str) -> Draft:
     question, *rest = (part.strip() for part in text.split("|"))
     options = [option[:OPTION_LENGTH].rstrip() for option in rest if option]
     return Draft("question", question, options=options[:MAX_OPTIONS])
+
+
+def _json_object(raw: str) -> dict | None:
+    """The JSON object in a reply, also when a model wraps it in a code fence or a sentence."""
+    start, end = raw.find("{"), raw.rfind("}")
+    try:
+        data = json.loads(raw[start:end + 1])
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def parse_draft(raw: str) -> Draft:
@@ -202,6 +213,19 @@ class Planner:
         draft.call = call
         return draft
 
+    def recover(self, task: str, state: dict, history: list[dict], report: dict, feedback: str | None = None) -> Draft:
+        """A plan that finishes `task` from the state a failed step left the drone in. `report` is what
+        the harness knows of the failure (see FlightSession._failure_report)."""
+        user = f"{_context(state, history)}\n\nOriginal request:\n{task}\n\nReport:\n{json.dumps(report, indent=1)}"
+        if feedback:
+            user += f"\n\nYour previous recovery plan was rejected: {feedback}\nReturn a corrected plan, or `ld;`."
+        system = _prompt("planner", self.envelope) + _prompt("recover", self.envelope)
+        raw, call = self._complete("recover", [{"role": "system", "content": system},
+                                               {"role": "user", "content": user}], max_tokens=400)
+        draft = parse_draft(raw)
+        draft.call = call
+        return draft
+
     def title(self, request: str) -> str:
         """A short name for a mission, from its first request (for the list of saved missions)."""
         raw, _ = self._complete("title", [{"role": "system", "content": _prompt("title", self.envelope)},
@@ -211,15 +235,21 @@ class Planner:
             raise LLMError("The title reply was empty")
         return name
 
-    def review(self, task: str, dsl: str, state: dict, history: list[dict]) -> Review:
-        user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\nPlan to review:\n{dsl}"
+    def review(self, task: str, dsl: str, state: dict, history: list[dict], report: dict | None = None) -> Review:
+        """Review a plan before it flies. With `report`, the plan recovers from that failure."""
+        user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\n"
+        if report is not None:
+            user += (f"A step failed in flight. Report:\n{json.dumps(report, indent=1)}\n\n"
+                     "The plan below recovers from it. It must fly only what the failed step left undone and "
+                     "then the steps not flown yet, from the current state, or land. Steps already done must "
+                     "not be flown again, so do not ask for them.\n\n")
+        user += f"Plan to review:\n{dsl}"
         raw, call = self._complete("review", [{"role": "system", "content": _prompt("review", self.envelope)},
                                               {"role": "user", "content": user}],
                                    max_tokens=600, response_format={"type": "json_object"})
-        try:
-            data = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
-        except ValueError:
-            return Review(summary="The review reply was not valid JSON; the plan was kept.", call=call)
+        data = _json_object(raw)
+        if data is None:
+            return Review(summary="The review reply was not valid JSON; the plan was kept.", call=call, valid=False)
         as_list = lambda v: [str(x) for x in v] if isinstance(v, list) else []
         revised = str(data.get("revised_dsl") or "").strip() if data.get("suggested_revision_needed") else ""
         return Review(requires_clarification=bool(data.get("requires_clarification")),
