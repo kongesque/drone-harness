@@ -452,3 +452,22 @@ describe('a revised plan', () => {
     expect(reduceAll(events(false)).runs.r1.phase).toBe('executing')
   })
 })
+
+describe('a recorded recovery', () => {
+  const run = selectRuns(reduceAll(loadFixture('sim-recovery.llm-replan')))[0]
+
+  it('keeps the failed step, strikes out the steps it replaced, and finishes the new ones', () => {
+    expect(selectTasks(run).map((task) => [task.id, task.status])).toEqual([
+      ['t1', 'verified'],
+      ['t2', 'deviated'],
+      ['t3', 'replaced'],
+      ['t4', 'replaced'],
+      ['t5', 'verified'],
+      ['t6', 'unverified'],
+      ['t7', 'verified'],
+    ])
+    expect(run.tasks.t2.correction).toMatchObject({ source: 'llm', kind: 'replan', attempt: 1 })
+    expect(run.tasks.t2.faults).toHaveLength(2)
+    expect(run.finished?.truth).toBe('success')
+  })
+})

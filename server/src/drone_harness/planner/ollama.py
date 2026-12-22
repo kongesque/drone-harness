@@ -93,6 +93,10 @@ class OllamaClient:
                     parts[update.get("digest", "")] = (update.get("completed", 0), update["total"])
                     on_progress(*(sum(p[i] for p in parts.values()) for i in (0, 1)))
 
+    def load(self, model: str):
+        """Load a model ready to answer, so that its first reply is not timed with the loading."""
+        self.json("/api/generate", {"model": model.removeprefix(PREFIX), "keep_alive": "30m", "options": OPTIONS})
+
     def gpu_share(self, model: str) -> float | None:
         """How much of a loaded model sits on the GPU, 0 to 1. None if it is not loaded."""
         for m in self.json("/api/ps", timeout=10).get("models", []):

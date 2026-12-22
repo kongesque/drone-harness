@@ -39,6 +39,8 @@ class StubOllama:
                     lines = [{"status": "pulling"}, {"digest": "a", "total": 100, "completed": 50},
                              {"digest": "b", "total": 100}, {"digest": "a", "total": 100, "completed": 100}]
                     return self._send(b"\n".join(json.dumps(line).encode() for line in lines))
+                if self.path == "/api/generate":
+                    return self._send(b'{"done": true}')
                 if stub.status != 200:
                     return self._send(json.dumps({"error": "model not found"}).encode(), stub.status)
                 reply = stub.replies.pop(0)
@@ -111,5 +113,7 @@ def test_setup_calls(ollama):
     client, seen = OllamaClient(), []
     assert client.version() == "0.40.25" and client.installed() == {"tiny:1b": "abc"}
     assert client.gpu_share("ollama/tiny:1b") == 0.75 and client.gpu_share("other") is None
+    client.load("ollama/tiny:1b")
+    assert ollama.requests[-1][1]["options"]["num_ctx"] == 8192  # or it would load again for the first reply
     client.pull("ollama/new:1b", lambda done, total: seen.append((done, total)))
     assert ollama.requests[-1] == ("/api/pull", {"model": "new:1b"}) and seen[-1] == (100, 200)

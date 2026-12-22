@@ -86,6 +86,8 @@ def quick_check(model: str, client: OllamaClient | None, provider: dict, folder:
     Wrong plans are results, not faults of the setup, so they are only shown."""
     scenarios = [next(s for s in load_scenarios((category,))) for category in CATEGORIES]
     problems, spent, calls, tokens = [], 0, 0, 0
+    if client is not None:
+        client.load(model)
     for setting, one_shot in SETTINGS.items():
         lines = []
         runner = _runner(model, scenarios, repetitions=1, one_shot=one_shot, folder=folder / setting,
@@ -184,6 +186,8 @@ def run_models(models: list[str], out: Path, *, repetitions: int = 5, limit: int
         folder = out / folder_name(model)
         try:
             provider = _provider(model, client if is_local(model) else None, digests)
+            if client is not None and is_local(model):
+                client.load(model)
             for setting, one_shot in SETTINGS.items():
                 total = len(scenarios) * repetitions
                 runner = _runner(model, scenarios, repetitions=repetitions, one_shot=one_shot, folder=folder / setting,
