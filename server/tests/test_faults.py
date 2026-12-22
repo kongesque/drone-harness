@@ -59,10 +59,42 @@ def test_a_short_turn_is_corrected_once_but_not_when_the_correction_falls_short_
     assert twice.status == "deviated" and twice.observed["residual_deg"] == pytest.approx(14.4, abs=1.5)
 
 
+@pytest.mark.parametrize("plan, kind, commands, axis, end", [
+    ("tcw(90);", "lost_command", TURNS, "yaw", 90), ("mu(1);", "lost_command", CLIMBS, "z", 1.8),
+    ("tcw(90);", "short", TURNS, "yaw", 90), ("mu(1);", "short", CLIMBS, "z", 1.8)])
+def test_with_more_fixes_a_step_is_tried_again_until_it_is_right(drone, plan, kind, commands, axis, end):
+    fault = Fault(kind, commands, times=2, amount=0.4)
+    result = fly(drone, plan, fault, fixes=3).results[0]
+    assert result.status == "verified" and (result.resent if kind == "lost_command" else result.corrected), result
+    assert drone.tello.truth()[axis] == pytest.approx(end, abs=2 if axis == "yaw" else 0.1)
+    assert len(drone.tello.fault_log) == 2
+
+
+@pytest.mark.parametrize("kind, reason", [("lost_command", "sent 4 times"), ("short", "Heading")])
+def test_the_fixes_run_out(drone, kind, reason):
+    report = fly(drone, "tcw(90);ld;", Fault(kind, TURNS, times=20, amount=0), fixes=3)
+    assert report.failed is report.results[0] and reason in report.failed.reason
+    assert len(drone.tello.fault_log) == 4 and drone.tello.truth()["flying"]  # sent once, fixed three times
+
+
 def test_a_short_sideways_move_cannot_be_noticed_without_pads(drone):
     result = fly(drone, "mf(1);", Fault("short", MOVES)).results[0]
     assert result.status == "unverified"  # it says so rather than claiming the move was right
     assert drone.tello.truth()["x"] == pytest.approx(0.6, abs=0.02)
+
+
+@pytest.mark.parametrize("fixes, status", [(1, "deviated"), (3, "verified")])
+def test_a_move_pushed_twice_needs_a_second_correction(fixes, status):
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=speed(0.025), time_scale=speed(0.005))
+    driver.mission_pads = True
+    driver.tello.lay_pads(1.0)
+    driver.connect()
+    assert execute(driver, compile_plan("tk(1);")).success
+    driver.tello.inject(Fault("push", MOVES, times=2, amount=0.4))
+    result = execute(driver, compile_plan("mf(1);"), fixes=fixes).results[0]
+    assert result.status == status and result.corrected, result
+    assert (abs(driver.tello.truth()["y"]) < 0.2) == (status == "verified")
+    driver.close()
 
 
 def test_a_push_during_a_move_is_made_up_with_mission_pads():

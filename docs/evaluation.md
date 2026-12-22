@@ -91,8 +91,11 @@ which start from the same correct plan and meet the same faults with the same ra
 | Strategy | When a step fails |
 |---|---|
 | `open_loop` | Nothing is checked; it flies on |
-| `rule_based` | The executor corrects it or sends it again, once; then the plan stops |
-| `llm_replan` | The same, and then the LLM plans the rest, at most twice |
+| `rule_based` | The executor corrects it or sends it again, measuring after each, up to three times; then the plan stops |
+| `llm_replan` | The executor does so once, and then the LLM plans the rest, at most twice |
+
+Both get three tries, so the comparison is about who uses them better. On the real drone, and in the
+model comparison, the executor fixes a step once.
 
 A flight passes when the simulator's true position shows the path flown in order within 0.3 m, the
 end within 0.3 m and 10°, landed, inside the flight limits. What the harness reports does not

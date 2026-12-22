@@ -77,12 +77,12 @@ def test_what_each_strategy_makes_of_a_turn_cut_short_twice():
         records[strategy] = fly(flight, planner("tcw(14);mu(1);mf(1);ld;", ok_review()), time_scale=speed(0.02))
     loop, rules, llm = records.values()
     assert not loop["passed"] and loop["silent_failure"] and loop["detected"] is None
-    assert not rules["passed"] and not rules["silent_failure"] and rules["detected"] and rules["run_result"] == "failed"
+    assert rules["passed"] and rules["detected"] and not rules["llm_calls"], rules["summary"]  # its second fix does it
     assert llm["passed"] and llm["recoveries"] == 1 and llm["llm_calls"] == 2, llm["summary"]
     # The fault hits one step only: open loop sends the turn once, the others twice.
     assert [len(r["faults"]) for r in records.values()] == [1, 2, 2]
     text = as_markdown(summarise([{**r} for r in records.values()]))
-    assert "Incomplete turn or climb | 0/1 (0%) | 0/1 (0%) | 1/1 (100%)" in text
+    assert "Incomplete turn or climb | 0/1 (0%) | 1/1 (100%) | 1/1 (100%)" in text
 
 
 def test_drift_over_pads_is_judged_by_its_end():

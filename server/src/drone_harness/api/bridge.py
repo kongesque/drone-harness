@@ -535,11 +535,11 @@ class ContractBridge:
                 "dsl": dsl}  # no rationale: the DSL would only repeat the steps
 
     def _retry_cap(self, run: _Run) -> int:
-        """How many corrections a step may get: the rule's one, or the LLM's for the run on top."""
+        """How many corrections a step may get by the rules, or the LLM's for the run on top."""
         strategy = self.session.strategy
         if strategy == "open_loop":
             return 0
-        return MAX_RECOVERIES if strategy == "llm_replan" and run.source == "operator" else 1
+        return MAX_RECOVERIES if strategy == "llm_replan" and run.source == "operator" else self.session.rule_fixes
 
     def _fault_injected(self, description: str):
         """The simulator hit a command with a fault armed on purpose (see drone/faults.py)."""

@@ -172,7 +172,7 @@ def _low_battery(session, drone, monkeypatch):
 
 
 def test_only_the_replanning_strategy_and_the_operators_requests_go_to_the_llm(drone):
-    run, llm = fly(drone, strategy="rule_based")
+    run, llm = fly(drone, strategy="rule_based", fault=Fault("lost_command", TURNS, times=2 + MAX_RECOVERIES))
     assert run.result == "failed" and not llm.requests and not run.recoveries
     session, llm = start(drone, "tcw(90);")
     drone.tello.inject(LOST_TURN)
@@ -206,8 +206,13 @@ def test_the_strategy_depends_on_the_drone(drone, monkeypatch):
     assert start(drone, one_shot=True)[0].strategy == "rule_based"
     with pytest.raises(ValueError, match="Unknown strategy"):
         start(drone, strategy="hope")
+    # The rules get as many tries as the LLM where the two are compared, and one everywhere else.
+    fixes = lambda **options: start(drone, **options)[0].rule_fixes
+    assert fixes(strategy="rule_based") == 1 + MAX_RECOVERIES
+    assert fixes() == fixes(one_shot=True) == fixes(strategy="llm_replan") == 1
     monkeypatch.setattr(drone, "kind", "tt")
     assert start(drone)[0].strategy == "rule_based"
+    assert fixes() == fixes(strategy="rule_based") == 1
     with pytest.raises(ValueError, match="simulator only"):
         start(drone, strategy="open_loop")
 

@@ -32,7 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
     parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
                         help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
-                             "corrects or resends it once, then stops; llm_replan then also asks the LLM for a new "
+                             "corrects or resends it (up to three times in the simulator when named here, else "
+                             "once), then stops; llm_replan then also asks the LLM for a new "
                              "plan, up to twice. Default: llm_replan in the simulator, rule_based on the drone")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")

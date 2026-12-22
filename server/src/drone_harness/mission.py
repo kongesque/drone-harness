@@ -32,9 +32,13 @@ PRESETS = {
 PROMPT_TIMEOUT_S = 120
 MAX_QUESTIONS = 2
 # What happens when a step fails: nothing is checked (simulator only); the executor's own rules
-# correct or resend it once, then the plan stops; or the rules first and then the LLM replans.
+# correct or resend it, then the plan stops; or the rules once and then the LLM replans.
 STRATEGIES = ("open_loop", "rule_based", "llm_replan")
 MAX_RECOVERIES = 2       # recovery plans flown per run
+# How often the rules may fix one step when rule_based is chosen in the simulator: as many tries as
+# llm_replan gets (one by the rules, then the LLM's), so comparing them compares the methods. Everywhere
+# else, the real drone included, the rules fix a step once.
+SIM_RULE_FIXES = 1 + MAX_RECOVERIES
 NOTHING_FLOWN = "Nothing was flown."
 # Raw state packet fields written to state.csv during a TT flight, in the SDK's units: `h` and `tof` in
 # cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight. Then the
@@ -121,6 +125,7 @@ class FlightSession:
         `strategy` is one of STRATEGIES. None replans in the simulator and not on the real drone,
         where it has to be asked for.
         `require_approval=None` follows Settings (see `require_approval`)."""
+        self.rule_fixes = SIM_RULE_FIXES if strategy == "rule_based" and drone.kind == "sim" else 1
         if strategy is None:
             strategy = "llm_replan" if drone.kind == "sim" and not one_shot else "rule_based"
         if strategy not in STRATEGIES:
@@ -822,7 +827,8 @@ class FlightSession:
                                                     corrected=data.get("corrected", False))
             self.events.emit(kind, runId=run.id, **data)
 
-        return execute(self.drone, steps, cancel=self._cancel, emit=on_event, check=self.strategy != "open_loop")
+        return execute(self.drone, steps, cancel=self._cancel, emit=on_event, check=self.strategy != "open_loop",
+                       fixes=self.rule_fixes)
 
     @staticmethod
     def _gave_up(wanted: list, recovery: list) -> bool:

@@ -235,7 +235,7 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    | Strategy | When a step fails |
    |---|---|
    | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed) and the steps left. Its plan for the rest goes through steps 2 and 3, and flies. At most two recoveries per run |
-   | `rule_based` (real drone default) | The plan stops |
+   | `rule_based` (real drone default) | The plan stops. Named with `--strategy` in the simulator, the executor may first fix a step up to three times, as many tries as `llm_replan` gets |
    | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
 
    On the real drone a recovery plan always waits for approval. There is no recovery after
