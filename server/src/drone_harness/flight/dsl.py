@@ -310,11 +310,12 @@ def check_takeoffs(steps: list[Step], flying: bool):
         flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
 
 
-def skills_for_prompt() -> str:
+def skills_for_prompt(expansions: bool = True) -> str:
+    """The skills, a line each; `expansions` adds the loops that sq, crc and the like stand for."""
     lines = []
     for skill in SKILLS.values():
         args = ", ".join(f"{name} ({units})" for name, _, units in skill.args)
         call = f"{skill.name}({args})" if args else skill.name
-        extra = f" Expands to {skill.expansion_note}" if skill.expansion_note else ""
+        extra = f" Expands to {skill.expansion_note}" if expansions and skill.expansion_note else ""
         lines.append(f"- `{call}`: {skill.description}.{extra}")
     return "\n".join(lines)

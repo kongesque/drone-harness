@@ -1,0 +1,16 @@
+[
+  {"request": "Move back.", "height_m": 1.0, "position_m": [1.0, 0.0], "parts": "back, but no distance is said", "plan": "l(\"How far back?|1 m|2 m|3 m\");"},
+  {"request": "Move back 80 cm.", "height_m": 1.0, "position_m": [1.0, 0.0], "parts": "back 0.8 m: mb(0.8)", "plan": "mb(0.8);"},
+  {"request": "Take off to 2 metres, wait 4 seconds and land.", "parts": "take off to 2 m: tk(2) | wait 4 s: hv(4) | land: ld", "plan": "tk(2);hv(4);ld;"},
+  {"request": "Fly a 3 by 1 metre rectangle.", "height_m": 1.0, "parts": "2 times a side of 3 m and a side of 1 m, 90 degrees at each corner: 2{mf(3);tcw(90);mf(1);tcw(90)}", "plan": "2{mf(3);tcw(90);mf(1);tcw(90)};"},
+  {"request": "Head north 2 metres.", "height_m": 1.0, "heading_deg": 90, "parts": "2 m north, but the drone has no compass", "plan": "l(\"I can't sense compass directions. Which way is that from me?|Forward|Back|Left|Right\");"},
+  {"request": "Turn 45 degrees to the left.", "height_m": 1.3, "parts": "left 45 degrees: tccw(45)", "plan": "tccw(45);"},
+  {"request": "Once more, then land.", "height_m": 1.0, "heading_deg": -20, "position_m": [0.56, -0.21], "flown": ["tccw(20);mf(0.6);"], "parts": "the previous command again: tccw(20);mf(0.6) | land: ld", "plan": "tccw(20);mf(0.6);ld;"},
+  {"request": "Go up to 2 metres, then 40 cm to the left and 60 cm back.", "height_m": 1.2, "parts": "from 1.2 m up to 2 m is 0.8 m: mu(0.8) | left 0.4 m: ml(0.4) | back 0.6 m: mb(0.6)", "plan": "mu(0.8);ml(0.4);mb(0.6);"},
+  {"request": "Fly 20 metres forward.", "height_m": 1.0, "parts": "forward 20 m, but 20 m is more than the {max_radius} m allowed", "plan": "l(\"That is beyond the {max_radius} m flight area. How far should I go?|2 m|3 m|5 m\");"},
+  {"request": "Fly 4 metres forward.", "height_m": 1.0, "parts": "forward 4 m: mf(4)", "plan": "mf(4);"},
+  {"request": "Descend to 1.5 metres, turn clockwise by 30 degrees and move 1.2 m to the right.", "height_m": 2.4, "position_m": [1.0, 0.0], "parts": "from 2.4 m down to 1.5 m is 0.9 m: md(0.9) | clockwise 30 degrees: tcw(30) | right 1.2 m: mr(1.2)", "plan": "md(0.9);tcw(30);mr(1.2);"},
+  {"request": "Fly that pentagon with 90 cm sides now.", "height_m": 1.5, "flown": ["5{mf(0.4);tccw(72)};", "mu(0.5);"], "parts": "the pentagon of 2 commands ago with sides of 0.9 m: 5{mf(0.9);tccw(72)}", "plan": "5{mf(0.9);tccw(72)};"},
+  {"request": "Fly a triangle with 70 cm sides, turning left.", "parts": "on the ground, no height given: tk(1) | 3 sides of 0.7 m, 360/3 = 120 degrees left at each corner: 3{mf(0.7);tccw(120)}", "plan": "tk(1);3{mf(0.7);tccw(120)};"},
+  {"request": "Fly a hexagon with 40 cm sides and climb 20 cm after each side.", "height_m": 1.0, "heading_deg": 30, "parts": "6 sides of 0.4 m, 360/6 = 60 degrees at each corner, up 0.2 m after each side: 6{mf(0.4);mu(0.2);tcw(60)}", "plan": "6{mf(0.4);mu(0.2);tcw(60)};"}
+]

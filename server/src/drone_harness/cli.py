@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
                           help="Ask before flying each plan, also in the simulator and whatever Settings say")
     approval.add_argument("--no-approve", dest="approve", action="store_false",
                           help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
-    parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
+    parser.add_argument("--no-review", action="store_true", help="Skip the LLM review of recovery plans")
     parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
                         help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
                              "corrects or resends it (up to three times in the simulator when named here, else "
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     baseline.add_argument("--categories", default="simple,compound,complex",
                           help="Comma-separated scenario categories (default %(default)s)")
     baseline.add_argument("--limit", type=int, help="With --start: only the first N scenarios (for a quick check)")
-    baseline.add_argument("--one-shot", action="store_true", help="No review and no replanning: fly the first plan")
+    baseline.add_argument("--one-shot", action="store_true", help="Fly the first plan: no correction and no replanning")
     baseline.add_argument("--regrade", type=Path, metavar="FOLDER",
                           help="Re-grade a finished baseline folder from its stored ground truth, then exit")
     baseline.add_argument("--time-scale", type=float, default=0.1,

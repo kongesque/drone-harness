@@ -1,13 +1,12 @@
-"""The drone's state and the earlier commands in plain words, for the second look at a plan.
+"""The drone's state and the earlier commands in plain words, for the planner.
 
-The first plan is written from the raw state and history. Small models misread those: they take off
-again in the air, or lose track of which command came when. Here code works it out instead: how many
-commands ago each one was, what its plan flew, which shape is unfinished, where the takeoff point is.
+Small models misread the raw state and history: they take off again in the air, or lose track of which
+command came when. Here code works it out instead: how many commands ago each one was, what its plan
+flew, which shape is unfinished, where the takeoff point is.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 import re
 
 from drone_harness.flight.describe import home_offset, in_words, number, short_dsl
@@ -93,8 +92,7 @@ def _where(state: dict) -> str:
         return f"{text} and is over the takeoff point."
     ways = [f"{number(abs(v))} m {names[v < 0]}"
             for v, names in ((forward, ("ahead", "behind")), (right, ("to its right", "to its left"))) if v]
-    return (f"{text} and the takeoff point is {' and '.join(ways)}: "
-            f"go({number(forward)},{number(right)},0) flies straight there.")
+    return f"{text} and the takeoff point is {' and '.join(ways)}."
 
 
 def situation(task: str, state: dict, history: list[dict]) -> str:
@@ -115,17 +113,3 @@ def situation(task: str, state: dict, history: list[dict]) -> str:
             line += f" {short_dsl(command.steps)} ({in_words(command.steps)})"
         lines.append(line + (f" ({command.note})" if command.note else ""))
     return "\n".join([*lines, f"Request: {request}"])
-
-
-_SIZE = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half|quarter|double|twice|"
-                   r"m|cm|(?:centi)?met(?:er|re)s?)\b", re.I)
-_COMPASS = re.compile(r"\b(?:north|south|east|west)", re.I)
-
-
-def made_up(task: str, history: list[dict], steps: list[Step], start: PoseState, end: PoseState) -> bool:
-    """Whether a plan rests on something nobody said: a compass direction, which the TT cannot sense, or
-    distances when neither the request nor the history gives a size and the plan does not go home."""
-    said = " ".join([task, *(str(entry.get("content") or "") for entry in history)])
-    goes_home = math.hypot(end.x, end.y) < AT_HOME_M < math.hypot(start.x, start.y)
-    moves = any(step.name in ("mf", "mb", "ml", "mr", "mu", "md", "go") for step in steps)
-    return bool(_COMPASS.search(task)) or moves and not goes_home and not _SIZE.search(said)

@@ -1,4 +1,4 @@
-"""One flight session: plan, review, approve, fly, and report, with an event log.
+"""One flight session: plan, check, approve, fly, and report, with an event log.
 
 The session owns all mission state and safety decisions. The API bridge
 translates its internal event log into the React UI's event contract in
@@ -21,8 +21,7 @@ from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, check_takeoffs, compile_plan
 from drone_harness.flight.executor import ExecutionReport, execute
-from drone_harness.planner.llm import Draft, LLMError
-from drone_harness.planner.situation import made_up
+from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 
 PRESETS = {
@@ -32,7 +31,6 @@ PRESETS = {
 }
 PROMPT_TIMEOUT_S = 120
 MAX_QUESTIONS = 2
-SECOND_LOOKS = 2         # how often the second look may write a plan, the first time included
 # What happens when a step fails: nothing is checked (simulator only); the executor's own rules
 # correct or resend it, then the plan stops; or the rules once and then the LLM replans.
 STRATEGIES = ("open_loop", "rule_based", "llm_replan")
@@ -70,7 +68,6 @@ class Run:
     plan: str | None = None
     steps: list[dict] = field(default_factory=list)
     result: str | None = None         # completed | failed | cancelled | rejected
-    review: dict | None = None
     recoveries: list[dict] = field(default_factory=list)  # each failed step the LLM was told about, and its plan
     model: str = ""                   # the model that plans it; empty when none does
     effort: str = "instant"           # how long the model thinks before it answers
@@ -79,7 +76,7 @@ class Run:
     def to_dict(self) -> dict:
         return {"id": self.id, "text": self.text, "source": self.source, "phase": self.phase,
                 "summary": self.summary, "plan": self.plan, "steps": self.steps, "result": self.result,
-                "review": self.review, "recoveries": self.recoveries, "model": self.model, "effort": self.effort, "started": self.started}
+                "recoveries": self.recoveries, "model": self.model, "effort": self.effort, "started": self.started}
 
 
 class EventLog:
@@ -123,7 +120,7 @@ class FlightSession:
                  require_approval: bool | None = False, review: bool = True, runtime_dir: Path | None = None,
                  interactive: bool = True, one_shot: bool = False, strategy: str | None = None):
         """`interactive=False` fails a run instead of waiting for an operator's answer.
-        `one_shot=True` flies the first plan as drafted: no review and no replanning.
+        `one_shot=True` flies the first plan as drafted: no correction and no replanning.
         `strategy` is one of STRATEGIES. None replans in the simulator and not on the real drone,
         where it has to be asked for.
         `require_approval=None` follows Settings (see `require_approval`)."""
@@ -586,82 +583,34 @@ class FlightSession:
                                  summary=f"Kept the original plan; the revision was invalid ({exc})")
         return dsl, None
 
-    def _refused(self, dsl: str) -> str | None:
-        """Why the flight-area check refuses a plan from here, or None."""
-        try:
-            check_plan(compile_plan(dsl), self._pose(), self.envelope)
-        except PlanError as exc:
-            return str(exc)
-        return None
-
-    def _reject(self, run: Run, dsl: str, reason: str):
-        self.events.emit("plan.rejected", runId=run.id, dsl=dsl, reason=reason,
-                         summary=f"Plan {dsl} rejected: {reason}")
-
-    def _second_look(self, run: Run, planner, task: str, first: Draft, problem: str | None) -> tuple[Draft, str | None]:
-        """Plan the request a second time, from the situation worked out in words, and choose. The second
-        plan is flown if the check accepts it; without such a plan, the first one is. If the first look
-        asked a question, it is asked unless the second look plans the request from what was said.
-        Returns the plan or question, and why it cannot be flown (`problem` says so of the first)."""
-        self._update(run, phase="reviewing", summary="Checking the plan…")
-        state, history, start, feedback = self._state_for_planner(), list(self.history), self._pose(), None
-        for _ in range(SECOND_LOOKS):
-            try:
-                second = self._ask_model(run, "review", lambda: planner.second_look(task, state, history, feedback))
-            except _Cancelled:
-                raise
-            except Exception as exc:
-                self.events.emit("system.notice", level="warning", summary=f"Plan review skipped: {exc}")
-                break
-            self._update(run, review={"first": first.text, "second": second.text})
-            if second.kind == "question":
-                return first if first.kind == "question" else second, None
-            try:
-                steps = compile_plan(second.text)
-                check_takeoffs(steps, start.flying)
-                end = check_plan(steps, start, self.envelope).final
-            except PlanError as exc:
-                if first.kind == "question":
-                    break
-                self._reject(run, second.text, str(exc))
-                feedback = f"{second.text} ({exc})"
-                continue
-            if first.kind == "question" and made_up(task, history, steps, start, end):
-                break
-            if first.kind == "plan" and problem is None and compile_plan(first.text) != steps:
-                self.events.emit("plan.revised", runId=run.id, before=first.text, dsl=second.text,
-                                 summary=f"Planned it again and changed {first.text} to {second.text}")
-            return second, None
-        return first, problem
-
     def _plan(self, run: Run) -> str | None:
-        """Draft, check, and review a plan. Returns DSL, or None after finishing the run."""
+        """Draft and check a plan; a refused one goes back to the model with the reason. Returns DSL, or
+        None after finishing the run."""
         planner = self.planner.with_model(run.model).with_effort(run.effort)
-        task, feedback, questions = run.text, None, 0
+        task, refused, questions = run.text, None, 0
         for _ in range(self.plan_attempts):
             if self._cancel.is_set():
                 return None
             self._update(run, phase="planning", summary="Planning…")
             state, history = self._state_for_planner(), list(self.history)
             try:
-                draft = self._ask_model(run, "plan", lambda: planner.plan(task, state, history, feedback))
+                draft = self._ask_model(run, "plan", lambda: planner.plan(task, state, history, refused))
             except _Cancelled:
                 return None
             except Exception as exc:
                 self._finish(run, "failed", f"Planner request failed: {exc}")
                 return None
-            problem = self._refused(draft.text) if draft.kind == "plan" else None
-            if problem:
-                self._reject(run, draft.text, problem)
-            if self.review_enabled and feedback is None:  # after that, a refused plan is corrected as it is
-                try:
-                    draft, problem = self._second_look(run, planner, task, draft, problem)
-                except _Cancelled:
-                    return None
-            if problem:
-                feedback = problem
-                continue
             if draft.kind == "plan":
+                try:
+                    steps, start = compile_plan(draft.text), self._pose()
+                    check_plan(steps, start, self.envelope)
+                    if self.plan_attempts > 1:  # one-shot flies the draft as it is written
+                        check_takeoffs(steps, start.flying)
+                except PlanError as exc:
+                    self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
+                                     summary=f"Plan {draft.text} rejected: {exc}")
+                    refused = draft.text, str(exc)
+                    continue
                 self._update(run, plan=draft.text)
                 self.history.append({"role": "user", "content": task})
                 return draft.text
@@ -685,8 +634,8 @@ class FlightSession:
                 return None
             self.events.emit("message.user", runId=run.id, text=answer["text"], summary=f"Answer: {answer['text']}")
             self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]
-            task, feedback = answer["text"], None
-        self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {feedback}")
+            task, refused = answer["text"], None
+        self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {refused and refused[1]}")
         return None
 
     # ---- recovery from a failed step ----------------------------------------

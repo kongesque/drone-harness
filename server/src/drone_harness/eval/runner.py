@@ -280,7 +280,7 @@ class BaselineRunner:
             "run_result": "timeout" if timed_out else (run.result if run else None),
             "provider_error": bool(run and run.summary.startswith("Planner request failed")),
             "plan": run.plan if run else None, "steps": run.steps if run else [],
-            "review": run.review if run else None, "summary": summary, "metrics": metrics, "checks": checks,
+            "summary": summary, "metrics": metrics, "checks": checks,
             **llm_counts(events), "recoveries": len(run.recoveries) if run else 0,
             "wall_s": round(time.perf_counter() - started, 1),
         }

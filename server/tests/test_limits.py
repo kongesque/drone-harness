@@ -173,8 +173,8 @@ def test_limits_saved_before_the_new_settings_still_load(tmp_path):
 def test_the_planner_is_told_whether_flips_are_allowed():
     from drone_harness.planner.llm import _prompt
 
-    assert "Flips are turned off" in _prompt("planner", Envelope())
-    assert "Flips need more than 50% battery" in _prompt("planner", Envelope(allow_flips=True))
+    assert "Flips are turned off" in _prompt("planner.txt", Envelope())
+    assert "Flips need more than 50% battery" in _prompt("planner.txt", Envelope(allow_flips=True))
 
 
 def drone(**options) -> FlightSession:

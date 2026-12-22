@@ -1,6 +1,6 @@
 """The model comparison: every model on the 75 Talk-to-Fly scenarios, with and without the harness.
 
-For each model: check that it answers at all, fly the suite with the harness (plan, check, review,
+For each model: check that it answers at all, fly the suite with the harness (plan, check, correct,
 replan) and then with its first plan only, and pack the results in one zip to send. Everything can
 be stopped and started again; finished episodes are kept.
 """

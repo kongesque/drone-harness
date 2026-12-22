@@ -19,14 +19,12 @@ def test_a_local_model_plans_and_reviews_with_every_setting_sent(ollama):
     path, body = ollama.requests[0]
     assert path == "/api/chat" and body["model"] == "tiny:1b" and body["think"] is False and body["stream"] is False
     assert body["options"] == {"num_ctx": 8192, "seed": 1, "temperature": 0, "presence_penalty": 0,
-                               "frequency_penalty": 0, "repeat_penalty": 1.0, "num_predict": 400}
+                               "frequency_penalty": 0, "repeat_penalty": 1.0, "num_predict": 400, "stop": [";\n"]}
     assert "format" not in ollama.requests[1][1]  # a review is asked for JSON in words, not forced to it
-    ollama.replies = ["tk(1)"]
-    assert planner.second_look("go", {}, []).text == "tk(1)"
-    assert ollama.requests[-1][1]["options"]["stop"] == [";\n"]  # one line is read, so no more is written
     ollama.replies = ["tk(1);"]
     planner.with_effort("low").plan("go", {}, [])
-    assert ollama.requests[-1][1]["think"] is True
+    body = ollama.requests[-1][1]
+    assert body["think"] is True and "stop" not in body["options"]  # it could end the reasoning
 
 
 def test_a_reply_that_is_no_json_keeps_the_plan_and_says_so(ollama):

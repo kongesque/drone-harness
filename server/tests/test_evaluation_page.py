@@ -26,7 +26,7 @@ def nothing_set_up(monkeypatch):
 
 
 def deepseek(replies=8):
-    return Planner(FakeLLM(*["tk(1);ld;"] * 2 * replies), model="deepseek-flash")
+    return Planner(FakeLLM(*["tk(1);ld;"] * replies), model="deepseek-flash")
 
 
 def new_host(planner, folder, **options):

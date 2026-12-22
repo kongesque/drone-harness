@@ -241,7 +241,7 @@ def test_follow_up_message_starts_a_new_run(bridge):
 
 
 def test_question_and_approval_round_trip(sim_drone):
-    llm = FakeLLM(*['l("How high?|1 m|1.5 m");'] * 2, *["tk(1.5);"] * 2)
+    llm = FakeLLM('l("How high?|1 m|1.5 m");', "tk(1.5);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     bridge = ContractBridge(session)
     try:
@@ -258,7 +258,7 @@ def test_question_and_approval_round_trip(sim_drone):
         assert bridge.handle({"type": "plan.approve", "runId": "r1", "planId": plan["id"]}) == (True, None)
         events = wait_for(bridge, finished)
         types = [e["type"] for e in events]
-        assert types.count("llm.call_started") == types.count("llm.call_finished") == 4
+        assert types.count("llm.call_started") == types.count("llm.call_finished") == 2
         assert next(e for e in events if e["type"] == "plan.approved")["by"] == "user"
         assert next(e for e in events if e["type"] == "message.user")["text"] == "1.5 metres"
         assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"

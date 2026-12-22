@@ -188,7 +188,7 @@ interface Base {
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
 export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
-/** What an evaluation run flies: the whole harness (check, review, replan), or the first plan as written. */
+/** What an evaluation run flies: the whole harness (check, correct, replan), or the first plan as written. */
 export type PlanSetting = 'harness' | 'first-plan'
 
 export interface SessionStartedEvent extends Base {

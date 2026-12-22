@@ -44,8 +44,8 @@ def wait_idle(session, timeout=10):
     assert not session.busy
 
 
-def test_session_plans_reviews_and_flies(sim_drone):
-    llm = FakeLLM("tk(1);mf(1);", "tk(1);mf(1);")
+def test_session_plans_and_flies(sim_drone):
+    llm = FakeLLM("tk(1);mf(1);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("Take off and go forward a metre")
     wait_idle(session)
@@ -60,16 +60,17 @@ def test_session_plans_reviews_and_flies(sim_drone):
 
 def test_rejected_plan_is_replanned_with_feedback(sim_drone):
     llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), review=False)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("fly forward a lot")
     wait_idle(session)
     assert session.run.to_dict()["plan"] == "tk(1);mf(4);"
-    assert "rejected" in llm.requests[1]["messages"][1]["content"]
+    draft, reason = llm.requests[1]["messages"][-2:]
+    assert draft["content"] == "Plan: tk(1);mf(9);" and "refused: Step 3 mf(4.5); would fly 9.00 m" in reason["content"]
     session.close()
 
 
 def test_question_then_answer_then_approval(sim_drone):
-    llm = FakeLLM(*['l("How high?");'] * 2, *["tk(1.5);"] * 2)
+    llm = FakeLLM('l("How high?");', "tk(1.5);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     session.submit("take off")
     prompt = _wait_prompt(session, "question")
@@ -216,7 +217,7 @@ def test_an_operator_hold_after_a_failed_landing_waits_for_release(sim_drone, mo
 
 
 @pytest.mark.parametrize("stop", ["land", "hold"])
-@pytest.mark.parametrize("stuck", ["plan", "review"])
+@pytest.mark.parametrize("stuck", ["plan", "correction"])
 def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
     reply = threading.Event()
 
@@ -228,7 +229,7 @@ def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
                 raise RuntimeError("never read")
             return super().create(**request)
 
-    llm = SlowLLM("tk(1);ld;")
+    llm = SlowLLM("tk(9);")  # refused, so the model is asked again
     session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=True))
     try:
         session.submit("hop")
@@ -240,7 +241,7 @@ def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
         wait_idle(session)
         assert time.monotonic() - started < 2
         assert session.run.result == "cancelled" and not sim_drone.flying
-        assert len(llm.requests) == (1 if stuck == "plan" else 2)  # no review after the stop
+        assert len(llm.requests) == (1 if stuck == "plan" else 2)  # nothing asked after the stop
     finally:
         reply.set()
         session.close()

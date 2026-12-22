@@ -19,25 +19,23 @@ flowchart TD
     Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
     Budget -->|Yes| Draft[Ask DeepSeek for a draft]
     Budget -->|Exhausted| Stop([End run])
-    Draft -->|DSL plan or question| Look[Compile and dry-run it, then plan again from the situation in words]
+    Draft -->|DSL plan| Check{Compile and dry-run draft}
+    Draft -->|Question| Reply[Resolve clarification]
     Draft -->|Model error or cancellation| Stop
-    Look -->|No valid plan — carry reason forward| Budget
-    Look -->|Question| Reply[Resolve clarification]
+    Check -->|Rejected — carry reason forward| Budget
     Reply -->|Answer — update context| Budget
     Reply -->|Skipped, timed out, or unavailable| Stop
-    Look -->|Selected DSL plan| Gate
+    Check -->|Valid| Gate
     Gate -->|Valid and approved when required| Execute([Start executor])
     Gate -->|Invalid or approval withheld| Stop
 ```
 
-On each attempt, the planner gets the current aircraft state, allowed flight
-skills, and conversation history. The compiler expands the DSL into steps. The
+On each attempt, the planner gets the allowed flight skills, a few solved examples, and
+the aircraft state and earlier commands, put into words by code. It writes the parts of
+the request first, then the plan. The compiler expands the DSL into steps. The
 envelope check dry-runs those steps from the current estimated pose. Interactive
 planning allows four planner calls in total, including calls that lead to a
-clarification question. At most two questions are shown to the operator. After the
-draft, the model plans the request a second time from facts worked out in code (the
-state and the earlier commands in words), without seeing the draft. That plan flies;
-if there is no valid one, the session keeps the valid draft. The
+clarification question. At most two questions are shown to the operator. The
 final check and approval policy also apply to presets and direct DSL. Real flights
 require approval by default.
 [Planning and approval code](server/src/drone_harness/mission.py) ·
@@ -65,7 +63,7 @@ flowchart TD
 
 When a step fails, the drone hovers and the planner is told what was expected, what the
 sensors observed, and which steps are left. Its recovery plan passes the same envelope
-check and review as any plan. A run gets at most two recoveries, then stops and reports
+check as any plan and is reviewed by the model. A run gets at most two recoveries, then stops and reports
 why. This is on by default in the simulator (`--strategy llm_replan`). On the real drone
 it must be asked for, and the operator approves every recovery plan.
 

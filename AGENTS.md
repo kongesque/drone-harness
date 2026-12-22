@@ -21,8 +21,8 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 
 - Standard src layout: code in `src/drone_harness/`, tests in `tests/`, launchers in `scripts/`.
 - Packages: `drone/` (TT driver, simulator), `flight/` (DSL, flight-area check,
-  executor), `planner/` (LLM planning and review, prompts), `mission.py` (plan →
-  review → approve → fly loop and events), `api/` (HTTP server and React event bridge),
+  executor), `planner/` (LLM planning, prompts), `mission.py` (plan →
+  check → approve → fly loop and events), `api/` (HTTP server and React event bridge),
   `cli.py` (entry point).
 - Setup and tests, from `server/`:
 

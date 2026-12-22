@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from drone_harness.flight.dsl import Envelope, skills_for_prompt
+from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan, skills_for_prompt
 from drone_harness.planner.ollama import OllamaClient, is_local
 from drone_harness.planner.situation import situation
 
@@ -52,16 +52,39 @@ def create_planner(envelope: Envelope | None = None, *, model: str | None = None
     return Planner(create_client(), model=model, envelope=envelope) if api_key() else None
 
 
-def _prompt(name: str, envelope: Envelope) -> str:
-    text = files("drone_harness.planner").joinpath(f"prompts/{name}.txt").read_text(encoding="utf-8")
-    values = {"skills": skills_for_prompt(), "min_height": envelope.min_height_m,
+def _prompt(name: str, envelope: Envelope, short: bool = False) -> str:
+    """A prompt file with the skills and limits filled in. `short` leaves out what `sq`, `crc` and the like
+    expand to, which small models copy instead of the skill, and writes 5 m, not 5.0 m."""
+    text = files("drone_harness.planner").joinpath("prompts", name).read_text(encoding="utf-8")
+    values = {"skills": skills_for_prompt(expansions=not short), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
               "max_hover": int(envelope.max_hover_s),
               "flips": ("Flips need more than 50% battery." if envelope.allow_flips else
                         "Flips are turned off in Settings: never plan `flip`. If one is requested, ask instead.")}
     for key, value in values.items():
-        text = text.replace("{" + key + "}", str(value))
+        text = text.replace("{" + key + "}", f"{value:g}" if short and isinstance(value, float) else str(value))
     return text
+
+
+def _examples(envelope: Envelope) -> list[dict]:
+    """Solved requests as earlier turns of the chat, each asked just as a real one is: a small model
+    copies the form of an answer more surely than it follows a description of it. An example the
+    flight limits now refuse is left out."""
+    turns = []
+    for example in json.loads(_prompt("examples.json", envelope, short=True)):
+        height, (forward, right) = example.get("height_m"), example.get("position_m", (0.0, 0.0))
+        pose = PoseState(height is not None, forward, right, height or 0.0, example.get("heading_deg", 0))
+        try:
+            if parse_draft(example["plan"]).kind == "plan":
+                check_plan(compile_plan(example["plan"]), pose, envelope)
+        except PlanError:
+            continue
+        state = {"flying": pose.flying, "height_m": pose.z, "heading_deg_from_takeoff": pose.yaw,
+                 "position_m_from_takeoff": {"forward": pose.x, "right": pose.y}}
+        history = [{"role": "assistant", "content": plan} for plan in example.get("flown", [])]
+        turns += [{"role": "user", "content": situation(example["request"], state, history)},
+                  {"role": "assistant", "content": f"Parts: {example['parts']}\nPlan: {example['plan']}"}]
+    return turns
 
 
 @dataclass
@@ -131,7 +154,19 @@ def parse_draft(raw: str) -> Draft:
     return Draft("plan", line)
 
 
+def parse_worked(raw: str) -> Draft:
+    """The plan or question in a reply that works out the parts first: what follows `Plan:`. A model that
+    leaves that line out has written the plan last, or only the parts, each ending in its command."""
+    if "Plan:" in raw:
+        return parse_draft(raw.rsplit("Plan:", 1)[1].strip(" *"))
+    draft = parse_draft("\n".join([line for line in raw.splitlines() if line.strip(" `")][-1:]))
+    if draft.kind == "plan" and (draft.text.startswith("Parts:") or " | " in draft.text):
+        draft.text = "".join(part.rsplit(": ", 1)[-1].strip(" ;") + ";" for part in draft.text.split(" | "))
+    return draft
+
+
 TITLE_LENGTH = 48
+HISTORY_ENTRIES = 12      # as much of the conversation as the model is shown
 
 
 def clean_title(raw: str) -> str:
@@ -144,7 +179,11 @@ def clean_title(raw: str) -> str:
 
 def _context(state: dict, history: list[dict]) -> str:
     return (f"Current state:\n{json.dumps(state, indent=1)}\n\n"
-            f"Conversation history (oldest first):\n{json.dumps(history[-12:], indent=1)}")
+            f"Conversation history (oldest first):\n{json.dumps(history[-HISTORY_ENTRIES:], indent=1)}")
+
+
+REFUSED = ("If the mistake is yours, write the parts and the plan again, corrected. If it is what the operator asked "
+           "for, do not fly less than that: ask instead, with answers that can be flown.")
 
 
 class LLMError(RuntimeError):
@@ -196,6 +235,7 @@ class Planner:
         started = time.monotonic()
         if self.effort != "instant" and purpose != "title":  # a mission name needs no reasoning
             max_tokens = THINKING_MAX_TOKENS
+            extra.pop("stop", None)  # the reasoning may contain it
             extra["reasoning_effort"] = self.effort
             extra["timeout"] = THINKING_TIMEOUT_S[self.effort]
         else:
@@ -214,26 +254,18 @@ class Planner:
                            (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
         return content, call
 
-    def plan(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
-        user = f"{_context(state, history)}\n\nOperator request:\n{task}"
-        if feedback:
-            user += f"\n\nYour previous plan was rejected: {feedback}\nReturn a corrected plan or a question."
-        raw, call = self._complete("plan", [{"role": "system", "content": _prompt("planner", self.envelope)},
-                                            {"role": "user", "content": user}], max_tokens=400)
-        draft = parse_draft(raw)
-        draft.call = call
-        return draft
-
-    def second_look(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
-        """Plan the request again, from the situation in words (see situation.py) and without showing the
-        first plan: a model asked to check its own plan mostly repeats the mistake."""
-        user = situation(task, state, history)
-        if feedback:
-            user += f"\n\nYour last line was refused: {feedback}\nWrite the corrected line, or a question."
-        # One line is all that is read, so the reply ends there; small models would go on.
-        raw, call = self._complete("review", [{"role": "system", "content": _prompt("second_look", self.envelope)},
-                                              {"role": "user", "content": user}], max_tokens=400, stop=[";\n"])
-        draft = parse_draft(raw)
+    def plan(self, task: str, state: dict, history: list[dict], refused: tuple[str, str] | None = None) -> Draft:
+        """Plan the request from the situation in words. The reply first works out the parts of the request,
+        then writes the plan. `refused` is the last plan and why the drone cannot fly it."""
+        messages = [{"role": "system", "content": _prompt("planner.txt", self.envelope, short=True)},
+                    *_examples(self.envelope),
+                    {"role": "user", "content": situation(task, state, history[-HISTORY_ENTRIES:])}]
+        if refused:
+            messages += [{"role": "assistant", "content": f"Plan: {refused[0]}"},
+                         {"role": "user", "content": f"That plan is refused: {refused[1]}\n{REFUSED}"}]
+        # The plan is the last line, so the reply ends there; small models would go on.
+        raw, call = self._complete("plan", messages, max_tokens=400, stop=[";\n"])
+        draft = parse_worked(raw)
         draft.call = call
         return draft
 
@@ -243,7 +275,7 @@ class Planner:
         user = f"{_context(state, history)}\n\nOriginal request:\n{task}\n\nReport:\n{json.dumps(report, indent=1)}"
         if feedback:
             user += f"\n\nYour previous recovery plan was rejected: {feedback}\nReturn a corrected plan, or `ld;`."
-        system = _prompt("planner", self.envelope) + _prompt("recover", self.envelope)
+        system = _prompt("recover.txt", self.envelope)
         raw, call = self._complete("recover", [{"role": "system", "content": system},
                                                {"role": "user", "content": user}], max_tokens=400)
         draft = parse_draft(raw)
@@ -252,7 +284,7 @@ class Planner:
 
     def title(self, request: str) -> str:
         """A short name for a mission, from its first request (for the list of saved missions)."""
-        raw, _ = self._complete("title", [{"role": "system", "content": _prompt("title", self.envelope)},
+        raw, _ = self._complete("title", [{"role": "system", "content": _prompt("title.txt", self.envelope)},
                                           {"role": "user", "content": f"Request: {request}"}], max_tokens=24)
         name = clean_title(raw)
         if not name:
@@ -266,7 +298,7 @@ class Planner:
                 "The plan below recovers from it. It must fly only what the failed step left undone and "
                 "then the steps not flown yet, from the current state, or land. Steps already done must "
                 f"not be flown again, so do not ask for them.\n\nPlan to review:\n{dsl}")
-        raw, call = self._complete("review", [{"role": "system", "content": _prompt("review", self.envelope)},
+        raw, call = self._complete("review", [{"role": "system", "content": _prompt("review.txt", self.envelope)},
                                               {"role": "user", "content": user}],
                                    max_tokens=600, response_format={"type": "json_object"})
         data = _json_object(raw)

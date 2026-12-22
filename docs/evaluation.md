@@ -82,8 +82,8 @@ not part of the comparison.
 ## What is measured
 
 **Models.** The 75 Talk-to-Fly scenarios at TT scale, five times each, without faults, thinking off.
-*Harness* is the whole pipeline: plan, flight-area check, second look, step checks, replanning.
-*One-shot* planning flies the model's first plan as written, with the step checks but no second look or
+*Harness* is the whole pipeline: plan, flight-area check, a refused plan corrected, step checks, replanning.
+*One-shot* planning flies the model's first plan as written, with the step checks but no correction or
 replanning; its results are in the `first-plan` folders. The main score needs both the Talk-to-Fly
 requirements and a flown path that follows a reference plan (see
 [the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
