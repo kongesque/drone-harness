@@ -43,7 +43,7 @@ reliability under matched faults is still open.
 - [x] Demonstrate basic flight and natural-language missions on the physical TT.
 - [ ] Run the full 75-scenario simulator benchmark and archive its configuration and scores.
 - [ ] Run the same benchmark across LLM models: DeepSeek Flash and DeepSeek Pro, each with thinking off (Instant) and on (High), with the same suite, repetitions, and flight area. Compare pass rate, reference-path rate, per-category scores, provider errors, LLM calls, and run time. Models from other providers need planner support first.
-- [ ] Add a simulator-only open-loop comparator and bounded LLM replanning from structured execution feedback. [Plan](PLAN.md)
+- [ ] Add a simulator-only open-loop comparator and bounded LLM replanning from structured execution feedback.
 - [ ] Create labeled, repeatable simulator cases for command delay, command loss, partial completion, and delayed or noisy telemetry.
 - [ ] Run all three strategies with matched initial states, safety envelopes, and fault cases.
 - [ ] Report task success, verification accuracy, recovery rate, safety violation prevention, completion time, and replanning attempts.
