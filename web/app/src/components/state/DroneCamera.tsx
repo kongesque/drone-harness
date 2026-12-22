@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Drone } from 'lucide-react'
 import { loadTelloModel } from '@/lib/telloModel'
+import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 
 /** Three.js and the view load on demand, as their own chunk. */
@@ -42,10 +43,15 @@ function RecordedFlight() {
   )
 }
 
-/** The panel's picture without a live camera: the 3D view for a simulated flight, a note for a real one. */
+/**
+ * The panel's picture without a live camera: the 3D view for a simulated flight. A real one gets a note
+ * in the camera's place, and nothing at all with "Show live camera" off.
+ */
 export function DroneCamera() {
   const mode = useMissionStore((state) => state.mission.session?.mode)
-  return mode === 'real' ? <RecordedFlight /> : <SimulationCamera />
+  const showLiveCamera = useLayoutStore((state) => state.showLiveCamera)
+  if (mode !== 'real') return <SimulationCamera />
+  return showLiveCamera ? <RecordedFlight /> : null
 }
 
 /** The 3D view follows a simulated flight. The Benchmark page shows it without the caption. */

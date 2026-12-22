@@ -12,17 +12,12 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
-  disabled,
-  small,
   className,
 }: {
   label: string
   options: readonly { value: T; label: string; Icon?: ComponentType<{ className?: string }> }[]
   value: T
   onChange: (value: T) => void
-  disabled?: boolean
-  /** 24 px segments, for a caption line. */
-  small?: boolean
   className?: string
 }) {
   return (
@@ -30,11 +25,9 @@ export function Segmented<T extends string>({
       value={value}
       onValueChange={(next) => onChange(next as T)}
       aria-label={label}
-      disabled={disabled}
       orientation="horizontal"
       className={cn(
-        'relative grid h-8 w-fit grid-cols-2 items-center rounded-full bg-background p-0.5 ring-[0.5px] ring-border data-[disabled]:opacity-50',
-        small && 'h-7',
+        'relative grid h-8 w-fit grid-cols-2 items-center rounded-full bg-background p-0.5 ring-[0.5px] ring-border',
         className,
       )}
     >
@@ -51,10 +44,7 @@ export function Segmented<T extends string>({
         <RadioGroup.Item
           key={value}
           value={value}
-          className={cn(
-            'relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs sm:px-2.5 text-text-secondary transition-colors duration-300 ease-soft outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:text-foreground',
-            small && 'h-6',
-          )}
+          className="relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-full px-2 text-xs sm:px-2.5 text-text-secondary transition-colors duration-300 ease-soft outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=checked]:text-foreground"
         >
           {/* The labels say it alone on a phone, where the icons would crush them. */}
           {Icon && <Icon className="size-3.5 max-sm:hidden" aria-hidden />}

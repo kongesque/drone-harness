@@ -125,16 +125,16 @@ function DeleteAllRow() {
 }
 
 function General() {
-  const autoOpen = useLayoutStore((state) => state.autoOpenLivePanel)
-  const setAutoOpen = useLayoutStore((state) => state.setAutoOpenLivePanel)
+  const showLiveCamera = useLayoutStore((state) => state.showLiveCamera)
+  const setShowLiveCamera = useLayoutStore((state) => state.setShowLiveCamera)
   return (
     <>
-      <Group label="Display">
+      <Group label="Display" note="Mission pads may read more reliably with the live camera off.">
         <Row label="Theme">
           <ThemePicker />
         </Row>
-        <Row label="Open the live panel when a run starts">
-          <Switch checked={autoOpen} onCheckedChange={setAutoOpen} aria-label="Open the live panel when a run starts" />
+        <Row label="Show live camera">
+          <Switch checked={showLiveCamera} onCheckedChange={setShowLiveCamera} aria-label="Show live camera" />
         </Row>
       </Group>
       <MissionPads />
@@ -346,7 +346,7 @@ function Safety() {
 
 /**
  * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. The theme,
- * one preference, mission pads and deleting the saved missions; which drone is flown, with its
+ * the live camera, mission pads and deleting the saved missions; which drone is flown, with its
  * telemetry; and the flight limits, which the backend holds and enforces. Esc is still Hold while a
  * run is going, so the dialog closes on Esc only when there is nothing to hold; otherwise use the
  * close button or click outside.

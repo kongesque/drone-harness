@@ -11,6 +11,11 @@ export const FLIGHT_STATE_LABEL: Record<FlightState, string> = {
   landing: 'Landing',
 }
 
+/** The mission pad under the drone. None between two pads is normal; a dash means there is no reading. */
+export function missionPadValue(pad: number | null | undefined): string {
+  return pad === undefined ? '—' : pad === null ? 'None' : `${pad}`
+}
+
 export type DroneTone = 'ok' | 'warn' | 'danger' | 'unknown'
 
 export interface DroneStatus {

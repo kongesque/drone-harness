@@ -69,21 +69,19 @@ for one second to send the SDK motor-cut command. The aircraft falls if it is
 airborne. Restart the backend before starting another mission after an emergency
 stop. Ctrl+C in Terminal lands before exiting.
 
-Open the right-side live session panel to see the real camera, including
-while the drone is grounded. It is the front one; with mission pads on in Settings,
-General, a Front | Bottom switch under the picture chooses, starting on the bottom one.
-The drone sends one camera at a time, so every tab shows the one chosen last. A switch
-is one command (`downvision 1` for the bottom, `0` for the front; not in DJI's SDK
-guide), and the shape of the frames, not the reply, tells which camera they are from: if
-the drone does not switch, the panel says so instead of showing the other one. After a
-bottom stream the drone is put back on the front camera.
+To see the drone's front camera, turn on **Show live camera** in Settings, General (off by
+default) and open the right-side live session panel, also while the drone is grounded. The
+drone sends video only while a page asks for it, there or in the connection test's preview:
+with the setting off, or the panel closed, in every open tab, the server never sends
+`streamon`, or sends `streamoff` about 3 s after the last request. Mission-pad readings
+sometimes slowed or stopped in flight while the video streamed; whether the video causes it
+is suspected, not proven.
 
-Switching works in flight. The camera shares the command link with the flight, which goes
-first: a camera command is sent only when the link is free, so a switch waits for the end
-of the current move. A `/land` waits at most 0.5 s for the camera, any other flight
-command until the camera's reply or 2 s, and Hold and `/kill` do not wait. A move that
-was waiting for the link when Hold came is not flown. The backend receives the camera stream on UDP
-`11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
+The camera shares the command link with the flight, which goes first: a camera command is
+sent only when the link is free. A `/land` waits at most 0.5 s for the camera, any other
+flight command until the camera's reply or 2 s, and Hold and `/kill` do not wait. A move that
+was waiting for the link when Hold came is not flown. The backend receives the camera stream on
+UDP `11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
 
 **Wi-Fi drops.** In the first real flights (2026-12-20), the drone's Wi-Fi stopped
 answering three times a few seconds into a takeoff, and once on the ground after a
@@ -102,8 +100,9 @@ reply counts the same way if the mission pads show the drone at its end (two of 
 is judged the same way: a drone coming down is left to land, and one still hovering
 where it was gets `land` once more. The camera retries a failed stream after 2 s,
 then 4, 8, 16 and 30 s, to spare the command link. Every drop so far began within
-seconds of the camera starting the video stream (`streamon`), and every flight had
-the live panel open: closing it stops the stream, which is the next thing to test.
+seconds of the camera starting the video stream (`streamon`), with the live panel open.
+One flight with no video (2026-12-22, a square over four pads) kept every reply and
+every pad; more are needed to tell.
 
 ## Flight limits
 
@@ -207,6 +206,8 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    ([hardware notes](../docs/hardware-context.md#mission-pad-detection), flown
    December 21, 2026). `scripts/check-pad.py` checks a grounded drone over a pad;
    `--guided` walks through holding it in six ways and works out the pad's frame.
+   While pads are on, the live panel names the pad in view: its number, None, or — without
+   a reading. That includes a drone standing on the floor, which is too close to see its pad.
 
    Height is the downward ToF sensor's distance to the surface below. The SDK's
    `h` counts from the takeoff point but settles 0.2–0.5 m low during the takeoff,
@@ -334,7 +335,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
 | `GET /api/ui/drone` | The connected drone's latest state packet (battery, height, attitude, speed and so on), for the Drone settings page |
 | `GET /api/ui/drone/nearby` | `{"nearby": bool}`: whether this computer is on the drone's Wi-Fi. Sends nothing; always false on a custom `--host` |
-| `POST /api/ui/camera/frame` | Latest real-drone JPEG; the `X-Drone-Camera` header says whether it shows the `front` or `bottom` camera. 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
+| `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `GET /api/ui/limits` | The flight limits in force |

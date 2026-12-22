@@ -27,7 +27,7 @@ import { PanelLeft } from 'lucide-react'
 import { startChatSync, useChatsStore } from '@/store/chats'
 import { startFollowingServerSession } from '@/store/droneSwitch'
 import { openCurrentRoute, startRouting } from '@/store/navigation'
-import { startAutoOpenLiveSession, useLayoutStore } from '@/store/layout'
+import { startAutoOpenLiveSession, startCameraSettingSync, useLayoutStore } from '@/store/layout'
 import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { showPage, useBenchmarkPage } from '@/store/page'
@@ -135,6 +135,7 @@ function App() {
   // Saved missions in the sidebar follow the live runs.
   useEffect(() => startChatSync(() => useLiveStore.getState().active), [])
   useEffect(() => startThemeSync(), [])
+  useEffect(() => startCameraSettingSync(), [])
 
   return (
     <TooltipProvider delayDuration={300}>

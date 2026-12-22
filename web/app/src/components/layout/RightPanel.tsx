@@ -35,7 +35,7 @@ export function RightPanel() {
         )}
       >
         <div className={cn('h-full w-full', reserveSpace && 'hidden')}>
-          {(!liveDrone || open) && <StatePanel liveCamera={liveDrone} />}
+          {(!liveDrone || open) && <StatePanel liveDrone={liveDrone} />}
         </div>
       </aside>
     </>

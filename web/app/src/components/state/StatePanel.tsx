@@ -1,6 +1,7 @@
 import { currentLimits } from '@/events'
-import { FLIGHT_STATE_LABEL } from '@/lib/status'
+import { FLIGHT_STATE_LABEL, missionPadValue } from '@/lib/status'
 import { useRun } from '@/store/hooks'
+import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { DroneCamera } from './DroneCamera'
@@ -71,6 +72,7 @@ function Readings({ runId }: { runId: string }) {
         note={batteryTone === 'danger' ? 'critical' : batteryTone === 'warn' ? 'low' : undefined}
         tone={batteryTone}
       />
+      {limits?.missionPads && <Metric label="Mission pad" value={missionPadValue(latest?.missionPad)} />}
       {linkValue && (
         <Metric
           label="Link to drone"
@@ -88,19 +90,21 @@ function Readings({ runId }: { runId: string }) {
  * toggle and the drone status popover already say what it is and what the drone is doing), just
  * sections 24 px apart, each with a small muted label like the rail's "Recent". It follows the most recent run. The safety limit shows up where it
  * matters, as the red line on the altitude chart, not as a separate block.
+ *
+ * `liveDrone`: the server flies the real drone, so its camera can be shown. With "Show live camera" off
+ * nothing asks for it: every request keeps the drone's video running.
  */
-export function StatePanel({ liveCamera }: { liveCamera: boolean }) {
+export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
+  const showLiveCamera = useLayoutStore((state) => state.showLiveCamera)
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
   // With no link to the drone there is no picture to ask for; say so instead of retrying every second.
   // A saved mission's log says nothing about the link now, so only the live stream counts.
   const live = useLiveStore((state) => state.active)
   const droneGone = useMissionStore((state) => live && state.mission.links.pi_drone?.state === 'down')
-  // The bottom camera is there to choose while mission pads are on.
-  const bothCameras = useMissionStore((state) => live && currentLimits(state.mission)?.missionPads === true)
   return (
     <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
-      {liveCamera ? (
-        <LiveDroneCamera switchable={bothCameras} unavailable={droneGone ? 'Disconnected' : undefined} />
+      {liveDrone && showLiveCamera ? (
+        <LiveDroneCamera unavailable={droneGone ? 'Disconnected' : undefined} />
       ) : (
         <DroneCamera />
       )}

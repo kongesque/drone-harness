@@ -127,7 +127,7 @@ export function useHasMission(): boolean {
 const SERVER_DRONE_POLL_MS = 3000
 
 /**
- * The panel shows the real drone's camera: the server flies the real drone. While following the
+ * The server flies the real drone, so the panel can show its camera. While following the
  * live stream that is the session's mode. Over a saved mission the stream is closed (after opening
  * an old mission by its address, it was never open), and the mission on screen says nothing about
  * what flies now, so the server is asked directly. The question sends nothing to the drone.

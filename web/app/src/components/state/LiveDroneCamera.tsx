@@ -1,8 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Drone } from 'lucide-react'
-import { sendCommand, type SendResult } from '@/commands/channel'
-import { Segmented } from '@/components/ui/segmented'
-import type { DroneCameraName } from '@/events/types'
 import { cn } from '@/lib/utils'
 
 const CAMERA_PATH = '/api/ui/camera/frame'
@@ -13,17 +10,6 @@ const NO_DRONE_RETRY_MS = 5000
 const REQUEST_TIMEOUT_MS = 3000
 /** The last frame stays on screen, marked as lost, this long after the frames stop. Then it goes. */
 const STALE_MS = 2500
-
-const CAMERAS = [
-  { value: 'front', label: 'Front' },
-  { value: 'bottom', label: 'Bottom' },
-] as const
-
-/** The camera a response is about: the server names it on each one, with or without a frame. */
-function cameraOf(response: Response): DroneCameraName | undefined {
-  const name = response.headers.get('X-Drone-Camera')
-  return name === 'front' || name === 'bottom' ? name : undefined
-}
 
 interface Feed {
   endpoint: string
@@ -49,54 +35,26 @@ async function decoded(url: string): Promise<void> {
 /**
  * The live view from the real drone's camera, polled as JPEG frames. Give `unavailable` a reason
  * (for example the drone is not connected) to stop asking the server and say it instead.
- *
- * With `switchable`, a Front | Bottom switch takes the caption's place. The choice is the server's and
- * every tab's, so what is shown and said here is always the camera the server names.
  */
 export function LiveDroneCamera({
   endpoint = CAMERA_PATH,
   showCaption = true,
-  switchable,
   unavailable,
 }: {
   endpoint?: string
   showCaption?: boolean
-  switchable?: boolean
   unavailable?: string
 }) {
   const [feed, setFeed] = useState<Feed>()
   const { src, stalled, error, simulator } = feed?.endpoint === endpoint ? feed : ({} as Feed)
-  const [camera, setCamera] = useState<DroneCameraName>()
-  /** Chosen here and not yet taken by the server: nothing is asked for or shown until it is. */
-  const [choosing, setChoosing] = useState<DroneCameraName>()
-  const latest = useRef<DroneCameraName>(undefined)
-  const paused = Boolean(unavailable) || choosing !== undefined
-
-  async function choose(next: DroneCameraName) {
-    const sending = latest.current !== undefined
-    latest.current = next
-    setChoosing(next)
-    setFeed(undefined)
-    if (sending) return // the request on its way is followed by this one
-    let sent: DroneCameraName
-    let result: SendResult | void
-    do {
-      sent = latest.current
-      result = await sendCommand({ type: 'camera.show', camera: sent })
-    } while (sent !== latest.current)
-    latest.current = undefined
-    if (result?.accepted) setCamera(sent)
-    setChoosing(undefined)
-  }
 
   useEffect(() => {
-    if (paused) return
+    if (unavailable) return
     let disposed = false
     let nextRequest: ReturnType<typeof setTimeout> | undefined
     let request: AbortController | undefined
     let currentUrl: string | undefined
     let lastFrameAt = 0
-    let from: DroneCameraName | undefined
 
     function show(next: Omit<Feed, 'endpoint'>) {
       if (currentUrl && currentUrl !== next.src) URL.revokeObjectURL(currentUrl)
@@ -122,14 +80,6 @@ export function LiveDroneCamera({
         const timeout = setTimeout(() => request?.abort(), REQUEST_TIMEOUT_MS)
         try {
           const response = await fetch(endpoint, { method: 'POST', signal: request.signal })
-          if (disposed) return
-          const name = cameraOf(response)
-          if (name && name !== from) {
-            // Another camera now, chosen here or in another tab: the old picture goes at once.
-            from = name
-            setCamera(name)
-            show({})
-          }
           let frame: Blob | undefined
           if (response.ok && response.headers.get('Content-Type') === 'image/jpeg') frame = await response.blob()
           else if (response.status !== 204) {
@@ -180,7 +130,7 @@ export function LiveDroneCamera({
       clearTimeout(nextRequest)
       if (currentUrl) URL.revokeObjectURL(currentUrl)
     }
-  }, [endpoint, paused])
+  }, [endpoint, unavailable])
 
   return (
     <section aria-label="Live drone camera">
@@ -225,22 +175,10 @@ export function LiveDroneCamera({
           </div>
         )}
       </div>
-      {switchable ? (
-        <Segmented
-          small
-          label="Camera"
-          options={CAMERAS}
-          value={choosing ?? camera ?? 'bottom'}
-          onChange={(next) => void choose(next)}
-          disabled={Boolean(unavailable)}
-          className="mx-auto mt-2"
-        />
-      ) : (
-        showCaption && (
-          <p className="mt-2 text-center text-xs text-muted-foreground">
-            {camera === 'bottom' ? 'Bottom Camera' : 'Drone Camera'}
-          </p>
-        )
+      {showCaption && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          Drone Camera
+        </p>
       )}
     </section>
   )

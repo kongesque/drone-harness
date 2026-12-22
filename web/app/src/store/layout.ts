@@ -8,25 +8,25 @@ import { usePageStore } from './page'
 
 /**
  * Which side panels are open, and the settings dialog. This is a per-viewer convenience, so only
- * the left rail's state and the one setting are remembered, and reading or writing storage may fail (private windows, blocked
- * site data) without breaking anything.
+ * the left rail's state and the camera setting are remembered, and reading or writing storage may
+ * fail (private windows, blocked site data) without breaking anything.
  */
 
 const STORAGE_KEY = 'uav-ui.layout.v1'
 
 interface Remembered {
   leftOpen: boolean
-  autoOpenLivePanel: boolean
+  showLiveCamera: boolean
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, autoOpenLivePanel: true }
+  const remembered: Remembered = { leftOpen: true, showLiveCamera: false }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
     if (typeof saved === 'object' && saved !== null) {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
-      if ('autoOpenLivePanel' in saved) remembered.autoOpenLivePanel = saved.autoOpenLivePanel !== false
+      if ('showLiveCamera' in saved) remembered.showLiveCamera = saved.showLiveCamera === true
     }
   } catch {
     // Storage unavailable or corrupt: use the defaults.
@@ -34,9 +34,10 @@ function loadRemembered(): Remembered {
   return remembered
 }
 
-function saveRemembered(remembered: Remembered): void {
+/** Saves one change over what is stored, so a tab never writes back its old copy of the rest. */
+function saveRemembered(change: Partial<Remembered>): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(remembered))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadRemembered(), ...change }))
   } catch {
     // The preference just will not be remembered.
   }
@@ -50,8 +51,8 @@ export interface LayoutStore {
   leftOpen: boolean
   /** Right panel: the live session panel. */
   rightOpen: boolean
-  /** Setting: open the live session panel by itself when a run starts. */
-  autoOpenLivePanel: boolean
+  /** Setting: show the real drone's camera in the live panel. The drone sends video while any tab does. */
+  showLiveCamera: boolean
   /**
    * Where the next run flies: the simulator or the real drone, as chosen with the switch. Not
    * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
@@ -67,7 +68,7 @@ export interface LayoutStore {
   searchOpen: boolean
   /** The sidebar as a drawer on a narrow screen. Not remembered. */
   railDrawerOpen: boolean
-  setAutoOpenLivePanel: (on: boolean) => void
+  setShowLiveCamera: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
   setModel: (model: string) => void
   setThinking: (thinking: ThinkingEffort) => void
@@ -85,13 +86,13 @@ export interface LayoutStore {
 const remembered = loadRemembered()
 
 /**
- * Refreshing a saved mission (`/c/<id>`) opens its run, which opens the live panel (unless the
- * setting is off). Starting with the panel's space held means the loading circle and then the
- * conversation sit where they will stay, instead of the column jumping sideways when it opens.
+ * Refreshing a saved mission (`/c/<id>`) opens its run, which opens the live panel. Starting with
+ * the panel's space held means the loading circle and then the conversation sit where they will
+ * stay, instead of the column jumping sideways when it opens.
  */
 function opensOnAChat(): boolean {
   try {
-    return remembered.autoOpenLivePanel && !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
+    return !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
   } catch {
     return false
   }
@@ -100,7 +101,7 @@ function opensOnAChat(): boolean {
 export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   leftOpen: remembered.leftOpen,
   rightOpen: opensOnAChat(),
-  autoOpenLivePanel: remembered.autoOpenLivePanel,
+  showLiveCamera: remembered.showLiveCamera,
   flightMode: 'sim',
   model: null,
   thinking: null,
@@ -108,9 +109,9 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   settingsPage: 'general',
   searchOpen: false,
   railDrawerOpen: false,
-  setAutoOpenLivePanel: (autoOpenLivePanel) => {
-    set({ autoOpenLivePanel })
-    saveRemembered({ leftOpen: get().leftOpen, autoOpenLivePanel })
+  setShowLiveCamera: (showLiveCamera) => {
+    set({ showLiveCamera })
+    saveRemembered({ showLiveCamera })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
   setModel: (model) => set({ model }),
@@ -123,18 +124,33 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   toggleLeft: () => {
     const leftOpen = !get().leftOpen
     set({ leftOpen })
-    saveRemembered({ leftOpen, autoOpenLivePanel: get().autoOpenLivePanel })
+    saveRemembered({ leftOpen })
   },
   toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
   setRightOpen: (rightOpen) => set({ rightOpen }),
 }))
 
 /**
+ * Follows a change of the camera setting made in another tab: one that still showed the camera would
+ * keep the drone's video running.
+ */
+export function startCameraSettingSync(): () => void {
+  const follow = (event: StorageEvent) => {
+    // A null key: the site's data was cleared.
+    if (event.key === STORAGE_KEY || event.key === null) {
+      useLayoutStore.setState({ showLiveCamera: loadRemembered().showLiveCamera })
+    }
+  }
+  window.addEventListener('storage', follow)
+  return () => window.removeEventListener('storage', follow)
+}
+
+/**
  * Whether the live panel opens by itself. Not on a screen where it floats over the conversation:
  * there it would cover the steps and the message box, which is where the drone is stopped from.
  */
 export function panelOpensItself(): boolean {
-  return useLayoutStore.getState().autoOpenLivePanel && !isCompact()
+  return !isCompact()
 }
 
 /** What a request to the flight server says about its model: only what was chosen in the message box. */

@@ -653,11 +653,15 @@ class ContractBridge:
         if not active:
             return
         self._last_flight_state = state
+        # The pad under the drone, null when none is seen; left out without a reading. A run's last
+        # sample stays on screen, and nothing would take a pad back there, so it names none.
+        pad = self.drone.pad_in_view() if self.drone.mission_pads and (not run.finished or t.get("flying")) else None
         # Position is the driver's dead-reckoned estimate from completed moves (the TT has no GPS).
         self._emit("telemetry.sample", runId=run.id, altitudeCm=round((t.get("z") or 0) * 100),
                    yawDeg=round(t.get("yaw") or 0.0, 1), batteryPct=t.get("battery") or 0, flightState=state,
                    forwardCm=round((t.get("x") or 0.0) * 100), rightCm=round((t.get("y") or 0.0) * 100),
-                   rollDeg=round(t.get("roll") or 0.0, 1), pitchDeg=round(t.get("pitch") or 0.0, 1))
+                   rollDeg=round(t.get("roll") or 0.0, 1), pitchDeg=round(t.get("pitch") or 0.0, 1),
+                   **({} if pad is None else {"missionPad": pad or None}))
         truth = self._truth()
         if truth is not None:
             ref = self.drone.yaw_reference or 0.0

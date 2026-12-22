@@ -130,47 +130,24 @@ def test_camera_frames_require_a_local_origin_and_an_available_camera(app):
     with pytest.raises(HTTPError, match="404"):
         frame()
     camera = Mock()
-    camera.name = "bottom"
-    camera.shot.side_effect = [("front", None), ("bottom", b"jpeg bytes"), CameraUnavailable("No video packets")]
+    camera.frame.side_effect = [None, b"jpeg bytes", CameraUnavailable("No video packets")]
     app.session.drone.camera = camera
     with pytest.raises(HTTPError, match="403"):
         frame("http://example.com")
-    camera.shot.assert_not_called()
+    camera.frame.assert_not_called()
 
     with frame() as response:
-        assert response.status == 204 and response.headers["X-Drone-Camera"] == "front"
+        assert response.status == 204
     with frame() as response:
-        assert response.headers["X-Drone-Camera"] == "bottom"
         assert response.headers.get_content_type() == "image/jpeg"
         assert response.read() == b"jpeg bytes"
-    with pytest.raises(HTTPError, match="503") as failed:
+    with pytest.raises(HTTPError, match="503"):
         frame()
-    assert failed.value.headers["X-Drone-Camera"] == "bottom"
 
 
-def test_the_camera_is_chosen_in_flight_and_starts_on_the_bottom_with_pads(app):
-    from drone_harness.drone.camera import TelloCamera
-
-    def show(camera):
-        return call(app, "/api/ui/command", {"type": "camera.show", "camera": camera})
-
-    assert show("bottom")[1]["reason"] == "No live drone camera"
-    drone = app.session.drone
-    drone.camera = TelloCamera(Mock(return_value="ok"), lambda: "stub")
-    assert show("bottom")[0] == 409 and drone.camera.name == "front"
-    app.session.set_limits({"mission_pads": True})
-    assert drone.camera.name == "bottom"
-    drone._flying = True  # in flight, with a command waiting for its reply
-    try:
-        with drone._lock:
-            assert show("front")[0] == 202 and drone.camera.name == "front"
-            assert show("sideways")[0] == 409
-    finally:
-        drone._flying = False
-    app.session.set_limits({"pad_gap_m": 0.5})
-    assert drone.camera.name == "front"
-    app.session.set_limits({"mission_pads": False})
-    assert drone.camera.name == "front"
+def test_there_is_no_camera_to_choose(app):
+    status, result = call(app, "/api/ui/command", {"type": "camera.show", "camera": "bottom"})
+    assert status == 409 and "Unknown request type" in result["reason"]
 
 
 def test_connection_check_contacts_the_aircraft_from_sim_mode(app, monkeypatch):
@@ -210,9 +187,7 @@ def test_connection_check_in_real_mode_uses_the_existing_sdk_session(app, monkey
 
 def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mode(app, monkeypatch):
     camera = Mock()
-    camera.name = "front"
-    camera.shot.side_effect = [("front", None), ("front", b"preview jpeg"),
-                               CameraUnavailable("No camera frames arrived.")]
+    camera.frame.side_effect = [None, b"preview jpeg", CameraUnavailable("No camera frames arrived.")]
     app.connection_camera = camera
     path = "/api/ui/connection/camera/frame?viewer=panel-1"
 
@@ -223,7 +198,7 @@ def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mod
         frame("http://example.com")
     with pytest.raises(HTTPError, match="409"):
         frame()
-    camera.shot.assert_not_called()
+    camera.frame.assert_not_called()
     monkeypatch.setattr("drone_harness.api.server.check_drone", Mock(return_value=ConnectionReading("wlan0", "192.168.10.2", 76, 0, 5)))
     assert call(app, "/api/ui/connection/test", {})[0] == 200
     with frame() as response:
@@ -242,7 +217,7 @@ def test_camera_preview_during_connection_test_uses_a_separate_source_in_sim_mod
 def test_connection_preview_reuses_the_real_backend_camera(app):
     app.session.drone.kind = "tt"
     app.session.drone.camera = Mock()
-    app.session.drone.camera.shot.return_value = ("front", b"real jpeg")
+    app.session.drone.camera.frame.return_value = b"real jpeg"
     assert call(app, "/api/ui/connection/test", {})[0] == 200
     request = Request(app.url + "/api/ui/connection/camera/frame?viewer=panel-1", method="POST", headers={"Origin": app.url})
     with urlopen(request, timeout=2) as response:

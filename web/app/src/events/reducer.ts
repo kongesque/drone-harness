@@ -125,6 +125,8 @@ export interface TelemetryPoint {
   rightCm?: number
   rollDeg?: number
   pitchDeg?: number
+  /** The mission pad in view, null for none, left out without a reading. */
+  missionPad?: number | null
 }
 
 export interface TruthPoint {
@@ -647,6 +649,7 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
             rightCm: event.rightCm,
             rollDeg: event.rollDeg,
             pitchDeg: event.pitchDeg,
+            missionPad: event.missionPad,
           },
           MAX_SERIES_POINTS,
         ),

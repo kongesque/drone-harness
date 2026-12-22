@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialState, reduce, reduceAll, type UiEvent } from '@/events'
 import { loadFixture } from '@/sources/fixtures'
-import { activeRun, droneStatus, isAirborne, missionTitle, visibleRunIds } from './status.ts'
+import { activeRun, droneStatus, isAirborne, missionPadValue, missionTitle, visibleRunIds } from './status.ts'
 
 const events = loadFixture('partial-rotation.llm-replan')
 const upTo = (predicate: (event: UiEvent) => boolean) => reduceAll(events.slice(0, events.findIndex(predicate) + 1))
@@ -132,5 +132,23 @@ describe('visibleRunIds', () => {
       session: { schemaVersion: 1, mode: 'sim' as const, limits: { maxAltitudeCm: 300, minBatteryPct: 20 }, benchmark: true },
     }
     expect(visibleRunIds(state)).toEqual([])
+  })
+})
+
+describe('the mission pad reading', () => {
+  it('shows the pad in view, none, or no reading', () => {
+    expect([3, null, undefined].map(missionPadValue)).toEqual(['3', 'None', '—'])
+  })
+
+  it('follows the latest telemetry sample, and older logs have no reading', () => {
+    let state = reduceAll(events.slice(0, events.findIndex((event) => event.type === 'run.started') + 1))
+    const sample = (missionPad?: number | null) => {
+      state = reduce(state, {
+        seq: state.lastSeq + 1, t: state.now + 200, type: 'telemetry.sample', runId: 'run_1',
+        altitudeCm: 80, yawDeg: 0, batteryPct: 90, flightState: 'hovering', missionPad,
+      })
+      return missionPadValue(state.runs['run_1'].telemetry.at(-1)?.missionPad)
+    }
+    expect([sample(2), sample(null), sample()]).toEqual(['2', 'None', '—'])
   })
 })

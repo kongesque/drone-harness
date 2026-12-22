@@ -33,7 +33,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
 | Run | `command.sent`, `command.result` | The raw drone command and its outcome |
 | Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
-| Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch |
+| Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch. While mission pads are on, `missionPad` is the number of the pad in view, or null when none is; it is left out without a reading (pads off, old telemetry, or a real drone on the ground that sees none: it is too close to its pad) |
 | Run | `truth.sample` | Simulator ground truth: altitude and relative yaw; optionally `xCm`, `yCm`, `headingDeg`, `flying`, `pitchDeg`, and `rollDeg` for the 3D view. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
 | Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent) and a summary |
@@ -64,7 +64,6 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold (assumed; semantics to confirm) |
 | `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90), `allowFlips` (true or false), `speedCmS` (10–100), `landBatteryPct` (10–50, below `minBatteryPct`), `approvePlans` (true or false: whether plans on the drone wait for `plan.approve`), `missionPads` (true or false: whether mission pads measure horizontal moves), `padGapCm` (10–280: the gap between neighbouring pads, edge to edge). Declined outside those ranges, when the drone refuses the speed, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
-| `camera.show` | Show the drone's `front` or `bottom` camera (`camera`) to every viewer; the latest choice wins. Allowed in flight. `bottom` is declined while `missionPads` is off: turning pads on shows the bottom camera, turning them off the front one |
 | `drone.switch` | Fly the simulator or the real drone from now on (`mode`: `sim` or `real`). An accepted switch starts a new session, so a new `session.started`; asking for the real drone when it is already flown and has gone quiet reconnects it. Declined, with the reason, when the drone cannot be reached, a run is going or the drone is airborne, or an emergency stop was used on it (restart the server) |
 | `drone.reset` | Start the simulator over: a new session, full battery, on the ground. Declined, with the reason, while the real drone is flown, a run is going or the drone is airborne |
 | `preflight.confirm` | Human confirmation of "area clear" |
@@ -88,9 +87,9 @@ move the Drone | Simulator switch by itself (`hooks/useAutoFlightMode.ts`).
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
-simulator, or 503 when temporarily unavailable. All but the 404 name the camera
-shown now in an `X-Drone-Camera` header (`front` or `bottom`). `camera.show`
-changes it for every viewer, and the next response already names the new one. Camera frames are transient
+simulator, or 503 when temporarily unavailable. The drone sends video while any page
+asks for frames, and stops about 3 s after the last request. The UI asks only while
+**Show live camera** is on (Settings, General; off by default). Camera frames are transient
 and do not enter mission logs.
 
 `POST /api/ui/connection/test` verifies the grounded aircraft's SDK reply

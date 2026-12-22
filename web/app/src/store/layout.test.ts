@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadFixture } from '@/sources/fixtures'
 import { useLayoutStore, startAutoOpenLiveSession } from './layout.ts'
 import { useMissionStore } from './mission.ts'
@@ -12,7 +12,7 @@ const initialized = events.findIndex((event) => event.type === 'plan.approved')
 describe('layout store', () => {
   beforeEach(() => {
     useMissionStore.getState().replace([])
-    useLayoutStore.setState({ leftOpen: true, rightOpen: false, autoOpenLivePanel: true })
+    useLayoutStore.setState({ leftOpen: true, rightOpen: false })
     showPage({ kind: 'missions' })
   })
 
@@ -56,15 +56,6 @@ describe('layout store', () => {
     stop()
   })
 
-  it('leaves the panel shut when the setting is off', () => {
-    useLayoutStore.getState().setAutoOpenLivePanel(false)
-    const stop = startAutoOpenLiveSession()
-    useMissionStore.getState().replace(events.slice(0, initialized + 1))
-    expect(useLayoutStore.getState().rightOpen).toBe(false)
-    stop()
-    useLayoutStore.getState().setAutoOpenLivePanel(true)
-  })
-
   it('does not reopen when the replay seeks back and the count falls', () => {
     const stop = startAutoOpenLiveSession()
     useMissionStore.getState().replace(events.slice(0, initialized + 1))
@@ -86,5 +77,70 @@ describe('layout store', () => {
     useMissionStore.getState().replace(events.slice(0, initialized + 1))
     expect(useLayoutStore.getState().rightOpen).toBe(false)
     stop()
+  })
+})
+
+describe('the "Show live camera" setting', () => {
+  const KEY = 'uav-ui.layout.v1'
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  /** A tab that opens with `saved` in the browser's storage. */
+  async function openTab(saved?: object) {
+    const items = new Map(saved ? [[KEY, JSON.stringify(saved)]] : [])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    })
+    const page = new EventTarget()
+    vi.stubGlobal('window', page)
+    vi.resetModules()
+    const layout = await import('./layout.ts')
+    return {
+      ...layout,
+      shown: () => layout.useLayoutStore.getState().showLiveCamera,
+      stored: () => JSON.parse(items.get(KEY) ?? 'null') as unknown,
+      /** Another tab saves `next`; null clears the storage. */
+      saveElsewhere: (next: object | null) => {
+        if (next) items.set(KEY, JSON.stringify(next))
+        else items.clear()
+        page.dispatchEvent(Object.assign(new Event('storage'), { key: next ? KEY : null }))
+      },
+    }
+  }
+
+  it('is off by default, and the setting it replaced does not count', async () => {
+    expect((await openTab()).shown()).toBe(false)
+    const tab = await openTab({ leftOpen: false, autoOpenLivePanel: true })
+    expect(tab.shown()).toBe(false)
+    expect(tab.useLayoutStore.getState().leftOpen).toBe(false)
+    // Off, the old one kept the live panel shut. It opens by itself now.
+    expect((await openTab({ autoOpenLivePanel: false })).panelOpensItself()).toBe(true)
+  })
+
+  it('is saved, and the sidebar is saved beside it', async () => {
+    const tab = await openTab()
+    tab.useLayoutStore.getState().setShowLiveCamera(true)
+    expect(tab.shown()).toBe(true)
+    expect(tab.stored()).toEqual({ leftOpen: true, showLiveCamera: true })
+    tab.useLayoutStore.getState().toggleLeft()
+    expect(tab.stored()).toEqual({ leftOpen: false, showLiveCamera: true })
+    expect((await openTab({ leftOpen: true, showLiveCamera: true })).shown()).toBe(true)
+  })
+
+  it('follows a change made in another tab, and leaves the sidebar as it is here', async () => {
+    const tab = await openTab({ leftOpen: true, showLiveCamera: true })
+    const stop = tab.startCameraSettingSync()
+    tab.saveElsewhere({ leftOpen: false, showLiveCamera: false })
+    expect(tab.useLayoutStore.getState()).toMatchObject({ leftOpen: true, showLiveCamera: false })
+    tab.saveElsewhere({ leftOpen: false, showLiveCamera: true })
+    expect(tab.shown()).toBe(true)
+    tab.saveElsewhere(null)
+    expect(tab.shown()).toBe(false)
+    stop()
+    tab.saveElsewhere({ leftOpen: true, showLiveCamera: true })
+    expect(tab.shown()).toBe(false)
   })
 })

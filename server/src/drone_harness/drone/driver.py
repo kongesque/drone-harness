@@ -48,6 +48,10 @@ MAX_H_OFFSET_M = 0.6     # `h` read 0.2-0.5 m below the ToF after the first take
 # PAD_WAIT_S. State packets come at about 10 Hz, but the TT's pad fields change only two or three
 # times a second in flight and repeat in between (December 21, 2026), so three readings take 1-1.5 s.
 PAD_SAMPLES, PAD_WAIT_S = 3, 1.5
+# For display, a pad counts as in view this long after its last new reading. In the hand tests new
+# readings of a pad in view came 0.4 s apart, with about one gap in a hundred over 2.5 s; after losing
+# the pad the TT repeated its last reading for 4-5 s (December 22, 2026).
+PAD_SHOWN_S = 2.5
 # A camera command gives the command link up to a waiting `land` after this long without a reply. Any
 # other flight command waits for the reply or its timeout: a late one could be misread as its own.
 CAMERA_HOLD_S = 0.5
@@ -140,6 +144,8 @@ class TelloDriver:
         self._pads_on = False                 # detection was confirmed on for this flight
         self._pad_read_at = -math.inf         # when a new state packet last had a pad in view
         self._pad_miss = NO_PAD               # why the latest pad_fix found none
+        self._pad_seen: tuple | None = None   # the latest pad fields, and when they last changed: a new reading
+        self._pad_seen_at = -math.inf
         self._pads = PadTracker()             # this flight's pad heading anchor, and why pads stopped counting
         self._pads.problem = "mission pads are off in Settings"
         # Where the plan has the drone on the pads: (pad, x, y), metres in that pad's frame. The
@@ -253,16 +259,13 @@ class TelloDriver:
         finally:
             self._lock.release()
 
-    def _send_camera(self, command: str, timeout: float, *, wait: bool = True) -> str | None:
+    def _send_camera(self, command: str, timeout: float) -> str:
         """Send one camera command and return the reply, empty if none came. The flight goes first: this
         takes the command link only when it is free, with no flight command waiting for it and no `stop`
         just sent (a landing may follow), and gives it up early to a `land` that comes (CAMERA_HOLD_S).
-        With `wait` false, None at once if the link is not free. Hold and the emergency stop never
-        wait for the link."""
+        Hold and the emergency stop never wait for the link."""
         while (self._flight_waiting or time.monotonic() - self._halted_at < 2 * CAMERA_HOLD_S
                or not self._lock.acquire(blocking=False)):
-            if not wait:
-                return None
             time.sleep(0.02)
         try:
             self._flush()
@@ -677,6 +680,8 @@ class TelloDriver:
                     self._tof_read_at = self._last_state_change
                 if state.get("mid") in PAD_IDS:
                     self._pad_read_at = self._last_state_change
+                if pad_fields(state) != self._pad_seen:
+                    self._pad_seen, self._pad_seen_at = pad_fields(state), self._last_state_change
             return state
 
     def battery(self) -> int | None:
@@ -759,6 +764,19 @@ class TelloDriver:
     def pad_recent(self) -> bool:
         """Whether a state packet in the last TOF_RECENT_S had a mission pad in view."""
         return time.monotonic() - self._pad_read_at < TOF_RECENT_S
+
+    def pad_in_view(self) -> int | None:
+        """The mission pad under the drone now, for display: its number, 0 when none is seen, or None
+        without a reading: no fresh telemetry, detection off, or the drone standing on the floor, where
+        the TT is too low to see even the pad under it (every takeoff on December 21, 2026)."""
+        state = self._state()
+        pad = state.get("mid", -2)
+        if pad == -2 or not self._fresh():
+            return None
+        if pad in PAD_IDS and (self.kind == "sim" or time.monotonic() - self._pad_seen_at < PAD_SHOWN_S):
+            return pad  # the simulator does not repeat old readings
+        standing = not self._flying and (tof := _tof_cm(state)) is not None and tof <= TOF_GROUND_CM
+        return None if standing else 0
 
     @property
     def pads_problem(self) -> str | None:

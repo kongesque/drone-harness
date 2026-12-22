@@ -46,9 +46,6 @@ export interface SafetyLimits {
   padGapCm?: number
 }
 
-/** The drone's cameras. It sends one at a time; each frame response names its own (`X-Drone-Camera`). */
-export type DroneCameraName = 'front' | 'bottom'
-
 export type LinkId = 'ui_pi' | 'pi_drone' | 'pi_llm'
 export type LinkState = 'ok' | 'degraded' | 'down'
 
@@ -409,6 +406,11 @@ export interface TelemetrySampleEvent extends Base {
   rightCm?: number
   rollDeg?: number
   pitchDeg?: number
+  /**
+   * With mission pads on: the pad under the drone (1 to 8), or null when none is seen. Left out when
+   * there is no reading, as while the drone stands on the floor: it is too low to see a pad there.
+   */
+  missionPad?: number | null
 }
 
 /** Simulator ground truth. Never sent in REAL mode. */
@@ -544,8 +546,6 @@ export type ClientMessage =
   | { type: 'drone.reset' }
   /** Change one or more flight limits. The backend holds them to its ranges. */
   | ({ type: 'limits.set' } & Partial<SafetyLimits>)
-  /** Show the drone's front or bottom camera to everyone watching. The bottom one needs mission pads on. */
-  | { type: 'camera.show'; camera: DroneCameraName }
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */

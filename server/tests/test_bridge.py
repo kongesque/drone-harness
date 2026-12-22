@@ -165,6 +165,27 @@ def test_a_move_measured_by_mission_pads_is_reported_as_a_distance(bridge, sim_d
     assert verdicts["t3"]["verdict"] == "unverified" and verdicts["t3"]["expected"] is None  # no pad there
 
 
+@pytest.mark.parametrize("pads", [True, False])
+def test_telemetry_names_the_mission_pad_in_view_while_pads_are_on(bridge, sim_drone, pads):
+    """From the simulator: pad 1 under the drone, none 1 m ahead of it, and nothing once it has landed."""
+    bridge.session.set_limits({"mission_pads": pads, "pad_gap_m": 1.8})
+    bridge.session.events.emit("run.started", runId=1, instruction="sample pads", source="dsl")
+
+    def shown():
+        time.sleep(0.15)  # a new state packet, and the simulator's keepalive reading it
+        bridge.sample()
+        return [e for e in bridge.events_after(0) if e["type"] == "telemetry.sample"][-1].get("missionPad", "—")
+
+    sim_drone.takeoff()
+    sim_drone.tello.teleport(x_m=0, y_m=0, z_m=0.8)
+    over = shown()
+    sim_drone.tello.teleport(x_m=1, y_m=0, z_m=0.8)
+    beside = shown()
+    sim_drone.land()
+    bridge.session.events.emit("run.finished", runId=1, outcome="done", summary="")
+    assert [over, beside, shown()] == ([1, None, "—"] if pads else ["—"] * 3)
+
+
 def test_a_run_for_the_other_mode_is_declined(bridge):
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "/dsl tk(1);", "mode": "real"})
     assert not accepted and "Choose Simulator" in reason and not bridge.session.busy

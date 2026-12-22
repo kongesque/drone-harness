@@ -106,8 +106,8 @@ cd server
 - Run **Test connection** again while grounded. With the real backend active,
   it checks a battery reply and recent telemetry through the existing SDK session.
 - With the real backend running, **Preview camera** in **Test connection**
-  and the live session panel share the onboard feed (with mission pads on, the
-  camera chosen under the live panel's picture). If SDK replies and
+  and the live session panel (with **Show live camera** on in Settings,
+  General) share the onboard feed. If SDK replies and
   telemetry work but the preview does not, check for inbound video on UDP
   `11111`.
 - Validate `/kill` with the simulator before using the real backend.
