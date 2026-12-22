@@ -1,4 +1,4 @@
-"""LLM planning and plan review over an OpenAI-compatible API (DeepSeek by default)."""
+"""LLM planning and plan review: DeepSeek by default, or a local model through Ollama."""
 from __future__ import annotations
 
 import copy
@@ -10,6 +10,7 @@ import re
 import time
 
 from drone_harness.flight.dsl import Envelope, skills_for_prompt
+from drone_harness.planner.ollama import OllamaClient, is_local
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
@@ -39,6 +40,15 @@ def create_client(*, timeout: float = 60.0):
         raise ValueError("Set DEEPSEEK_API_KEY in server/.env to plan from natural language.")
     return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
                   timeout=timeout, max_retries=1)
+
+
+def create_planner(envelope: Envelope | None = None, *, model: str | None = None) -> Planner | None:
+    """The planner for `model` (else DRONE_HARNESS_MODEL, else DeepSeek). `ollama/<name>` is a local
+    model and needs no API key; DeepSeek without a key gives None."""
+    model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
+    if is_local(model):
+        return Planner(OllamaClient(), model=model, envelope=envelope)
+    return Planner(create_client(), model=model, envelope=envelope) if api_key() else None
 
 
 def _prompt(name: str, envelope: Envelope) -> str:
@@ -169,6 +179,12 @@ class Planner:
             raise ValueError(f"Model {model!r} is not available.")
         planner = copy.copy(self)
         planner.model = model
+        return planner
+
+    def with_envelope(self, envelope: Envelope) -> Planner:
+        """This planner told of other flight limits, sharing its client."""
+        planner = copy.copy(self)
+        planner.envelope = envelope
         return planner
 
     def with_effort(self, effort: str) -> Planner:

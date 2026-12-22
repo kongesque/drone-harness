@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from drone_harness.planner import Planner, api_key, create_client
+    from drone_harness.planner import create_planner
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
@@ -121,9 +121,9 @@ def main(argv: list[str] | None = None) -> int:
           f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}, "
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
-    planner = Planner(create_client(), envelope=envelope) if api_key() else None
+    planner = create_planner(envelope)
     if planner is None:
-        print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
+        print("No DEEPSEEK_API_KEY in .env, nor a local model: presets and /dsl plans work; natural language is off.")
 
     def open_drone(drone_kind: str) -> TelloDriver:
         # The envelope's speed, which Settings may have changed since the server started.
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.baseline:
         if planner is None:
             app.shutdown()
-            print("--baseline needs DEEPSEEK_API_KEY in .env.", file=sys.stderr)
+            print("--baseline needs DEEPSEEK_API_KEY or an ollama/ model in .env.", file=sys.stderr)
             return 1
         from drone_harness.eval import BenchmarkHost
 

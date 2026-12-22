@@ -21,6 +21,7 @@ from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
 from drone_harness.flight.executor import ExecutionReport, execute
+from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 
 PRESETS = {
@@ -379,7 +380,7 @@ class FlightSession:
         state = reading["state"]
         height = self.drone.heights(state).best  # from the same packet as the raw fields
         path = self.folder / "state.csv"
-        with path.open("a", newline="") as file:
+        with path.open("a", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             if file.tell() == 0:
                 writer.writerow(STATE_LOG_HEADER)
@@ -494,7 +495,8 @@ class FlightSession:
         self.events.emit("run.finished", runId=run.id, outcome=result, summary=summary)
         if self.folder:
             record = {**run.to_dict(), "history": self.history[-20:]}
-            (self.folder / f"run_{run.id:03d}.json").write_text(json.dumps(record, indent=2, default=str))
+            (self.folder / f"run_{run.id:03d}.json").write_text(json.dumps(record, indent=2, default=str),
+                                                                encoding="utf-8")
 
     def _llm_started(self, run: Run, purpose: str) -> int:
         call_id = next(self._call_ids)
@@ -504,6 +506,7 @@ class FlightSession:
 
     def _llm_failed(self, run: Run, call_id: int, purpose: str, exc: Exception):
         self.events.emit("llm.call_finished", runId=run.id, callId=call_id, purpose=purpose, outcome="error",
+                         error="empty" if isinstance(exc, LLMError) else "request",
                          summary=f"{purpose.capitalize()} request failed: {exc}")
 
     def _llm_event(self, run: Run, call, call_id: int | None = None, *, valid: bool = True):

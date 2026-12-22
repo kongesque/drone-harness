@@ -94,8 +94,8 @@ class SimTello:
         self._speed = 100.0          # cm/s, SDK default
         self._battery = float(battery)
         self._flight_s = 0.0
-        self._last_tick = time.monotonic()
-        self._last_command = time.monotonic()
+        self._last_tick = time.perf_counter()
+        self._last_command = time.perf_counter()
         self.log: list[str] = []     # every command received, for tests and diagnostics
         self._pads: dict[int, tuple[float, float, float]] = {}  # pad ID: centre (cm) and rocket heading (lay_pads)
         self._pad_detection = False  # `mon`
@@ -158,7 +158,7 @@ class SimTello:
                     "h": int(round(pose.z)), "bat": int(self._battery), "baro": 0.0,
                     "time": int(self._flight_s),
                     # Real state packets always differ slightly; the driver uses that for freshness.
-                    "agx": float(int(time.monotonic() * 10) % 7), "agy": 0.0, "agz": -1000.0,
+                    "agx": float(int(time.perf_counter() * 10) % 7), "agy": 0.0, "agz": -1000.0,
                     **self._pad_state(pose)}
 
     def get_height(self) -> int:
@@ -226,7 +226,7 @@ class SimTello:
                 self._pose.z = z_m * 100
             if yaw_deg is not None:
                 self._pose.yaw = yaw_deg
-            self._last_command = time.monotonic()
+            self._last_command = time.perf_counter()
 
     def truth(self) -> dict:
         """Actual simulated pose in metres/degrees, independent of the driver's estimate."""
@@ -261,6 +261,11 @@ class SimTello:
         if fault.kind == "noise":
             self._report_fault(fault, "")
 
+    def clear_fault(self):
+        """Disarm a fault still waiting for a command. Noise stays."""
+        with self._lock:
+            self._fault = None
+
     def _report_fault(self, fault: Fault, command: str):
         description = fault.describe(command)
         self.fault_log.append(description)
@@ -281,7 +286,7 @@ class SimTello:
                 self._fault_left -= 1
                 if self._fault_left <= 0:
                     self._fault = None
-        started = time.monotonic()
+        started = time.perf_counter()
         try:
             if hit is not None:
                 self._report_fault(hit, command)
@@ -293,7 +298,7 @@ class SimTello:
                 if hit is None or hit.kind != "lost_reply" or "ok" not in reply.lower():
                     return reply  # an interrupted move ends its wait at once too
                 self._interrupt.clear()
-            self._interrupt.wait(max(0.0, timeout * self.time_scale - (time.monotonic() - started)))
+            self._interrupt.wait(max(0.0, timeout * self.time_scale - (time.perf_counter() - started)))
             # djitellopy's words, which the driver reads as "no reply".
             raise SimTelloError(f"Aborting command '{command}'. Did not receive a response after {timeout} seconds")
         finally:
@@ -304,7 +309,7 @@ class SimTello:
 
     def _tick(self):
         """Advance battery, flight time, and the 15-second auto-land watchdog."""
-        now = time.monotonic()
+        now = time.perf_counter()
         with self._lock:
             elapsed = (now - self._last_tick) / (1 if self._real_time else self.time_scale or 1)
             if self._real_time and self.time_scale:  # the auto-land timer below runs at the real rate too
@@ -328,7 +333,7 @@ class SimTello:
             seg = self._segment
             if seg is None:
                 return _Pose(**vars(self._pose)), (0.0, 0.0, 0.0), (0.0, 0.0)
-            elapsed = (time.monotonic() - seg.t0) / self.time_scale if self.time_scale else seg.profile.duration
+            elapsed = (time.perf_counter() - seg.t0) / self.time_scale if self.time_scale else seg.profile.duration
             sample = seg.profile.sample(elapsed)
             distance = seg.profile.distance
             fraction = sample.position / distance if distance else 1.0
@@ -382,7 +387,7 @@ class SimTello:
         """Fly to `end`; returns False if `stop` or `emergency` interrupted the move."""
         with self._lock:
             self._interrupt.clear()
-            segment = self._segment = _Segment(_Pose(**vars(self._pose)), end, time.monotonic(), profile, flip)
+            segment = self._segment = _Segment(_Pose(**vars(self._pose)), end, time.perf_counter(), profile, flip)
         if self.time_scale:
             self._interrupt.wait(profile.duration * self.time_scale)
         with self._lock:
@@ -390,7 +395,7 @@ class SimTello:
             if completed:
                 self._pose = end
                 self._segment = None
-            self._last_command = time.monotonic()
+            self._last_command = time.perf_counter()
         return completed
 
     def _jitter(self, cm: float) -> float:
@@ -411,7 +416,7 @@ class SimTello:
             # Only commands reset the 15 s auto-land timer. Reads (`battery?`, ...) are
             # not documented to, so the simulator conservatively assumes they don't.
             if not name.endswith("?") and name != "ext":
-                self._last_command = time.monotonic()
+                self._last_command = time.perf_counter()
             busy = self._segment is not None
         if name == "command":
             self._in_sdk = True

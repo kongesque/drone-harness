@@ -22,7 +22,7 @@ EPISODE_FIELDS = {"index": "index", "repetition": "repetition", "scenario": "sce
 
 def _read_json(path: Path):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -103,7 +103,7 @@ def load_run(root: Path, run_id: str, live: dict | None = None) -> dict | None:
         return None
     episodes = []
     try:
-        lines = (folder / "results.jsonl").read_text().splitlines()
+        lines = (folder / "results.jsonl").read_text(encoding="utf-8").splitlines()
     except OSError:
         lines = []
     for line in lines:
