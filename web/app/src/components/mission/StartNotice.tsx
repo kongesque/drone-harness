@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
-import { goToBenchmark, goToChat } from '@/store/navigation'
+import { goToEvaluation, goToChat } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { TestDroneConnection } from './TestDroneConnection'
 
@@ -28,7 +28,7 @@ export function StartNotice() {
   const failedLanding = useMissionStore((state) => landingFailed(state.mission.safety.state, state.mission.safety.source))
   const asked = useSafetyStore((store) => store.pending !== null || store.noResponse || store.error !== null)
 
-  const benchmark = useMissionStore((state) => state.mission.session?.benchmark === true)
+  const evaluating = useMissionStore((state) => state.mission.session?.benchmark === true)
   const running = useMissionStore((state) => !state.mission.session?.benchmark && activeRun(state.mission) !== undefined)
   const runningChat = useMissionStore((state) => activeRun(state.mission)?.chatId)
   const airborne = useMissionStore((state) => !state.mission.session?.benchmark && isAirborne(state.mission))
@@ -55,10 +55,10 @@ export function StartNotice() {
       )}
       {stopped && <SafetyStatus />}
       {safety === 'holding' && <p>{failedLanding ? 'Type /land to try again.' : 'Type /resume to fly again.'}</p>}
-      {benchmark && !lost && !stopped && (
+      {evaluating && !lost && !stopped && (
         <div className="flex items-center gap-1">
-          <p>A baseline is running.</p>
-          <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => goToBenchmark()}>
+          <p>An evaluation is running.</p>
+          <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => goToEvaluation()}>
             Open
           </Button>
         </div>
@@ -74,7 +74,7 @@ export function StartNotice() {
         </div>
       )}
       {airborne && !running && !trouble && !stopped && <p>The drone is in the air. Type /land to land it.</p>}
-      {real && !trouble && !stopped && !benchmark && !running && !airborne && (
+      {real && !trouble && !stopped && !evaluating && !running && !airborne && (
         <div className="flex items-center gap-1">
           <p>Real drone. Clear the area.</p>
           <TestDroneConnection />

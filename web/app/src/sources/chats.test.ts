@@ -10,7 +10,7 @@ describe('saved missions', () => {
     await expect(fetchChats(answer(502, {}))).rejects.toThrow('502')
   })
 
-  it('says when the server is a benchmark server', async () => {
+  it('says when the server is an evaluation server', async () => {
     expect((await fetchChats(answer(200, { saving: false, chats: [], benchmark: true }))).benchmark).toBe(true)
   })
 

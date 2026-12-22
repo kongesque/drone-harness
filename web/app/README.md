@@ -4,7 +4,7 @@ The browser UI for the LLM-agent UAV control demo. It is a **view plus safety co
 
 Status: **live with the flight server**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it stays on New mission, says the server is not running, and declines requests with that reason. Recorded runs (`../fixtures/`) are test data only and are not part of the app.
 
-The address bar follows the open mission, like a chat app: `/` is New mission, `/c/<id>` is a saved mission, and `/benchmark` (or `/benchmark/<id>` for one run) is the Benchmark page, offered only by a benchmark server started with `--baseline` (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
+The address bar follows the open mission, like a chat app: `/` is New mission, `/c/<id>` is a saved mission, and `/evaluation` is the Evaluation page (`/evaluation/feedback` for its second tab, `/evaluation/<id>` for one run; old `/benchmark` links still open it), offered only by an evaluation server started with `--baseline` (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
 
 The server saves each mission (see the server README). With one running, the sidebar's Recent lists the saved missions: the one still flying opens live, earlier ones open finished, and each has a ⋯ menu to rename or delete it (double-click or F2 renames too); Settings, General, deletes them all. Settings, Drone, switches between the drone and the simulator and shows the telemetry of the one that answers. Settings, Safety, changes the flight limits. Settings, General, turns mission pads on and sets the gap between them, and shows or hides the live camera.
 
@@ -93,7 +93,8 @@ src/
                   live.ts (live or a saved log, and which live runs the thread shows),
                   chats.ts (the saved missions listed in the sidebar)
   components/
-    ui/           shadcn components (generated; add with the CLI), and segmented.tsx, the two-way switch
+    ui/           shadcn components (generated; add with the CLI), segmented.tsx, the two-way switch,
+                  and picker.tsx, a menu that shows the current choice
     layout/       top bar, left rail (New mission, recent missions, Settings), right panel shell
     composer/     the message box: starts a run or follows one up, and the / drone commands menu
     mission/      the New mission page (instruction box and scenarios)
@@ -101,7 +102,8 @@ src/
     state/        live session panel: the drone in 3D (Three.js, loaded on demand, in every mode),
                   metric tiles, flight recorder (SVG)
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
-    benchmark/    the Benchmark page: start runs, live progress and 3D view, scores, episodes, delete (/benchmark)
+    evaluation/   the Evaluation page: the simulator in 3D and new runs, the model comparison, the feedback
+                  experiment, one run with its flights (/evaluation)
     preflight/    the pre-flight checklist
     compare/                                                      [planned]
   lib/            small helpers (cn)

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Drone } from 'lucide-react'
 import { loadTelloModel } from '@/lib/telloModel'
+import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
 
@@ -54,8 +55,8 @@ export function DroneCamera() {
   return showLiveCamera ? <RecordedFlight /> : null
 }
 
-/** The 3D view follows a simulated flight. The Benchmark page shows it without the caption. */
-export function SimulationCamera({ caption = true }: { caption?: boolean }) {
+/** The 3D view follows a simulated flight. The Evaluation page shows it in a shape of its own, without the caption. */
+export function SimulationCamera({ caption = true, className }: { caption?: boolean; className?: string }) {
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
@@ -67,7 +68,7 @@ export function SimulationCamera({ caption = true }: { caption?: boolean }) {
 
   return (
     <section aria-label="Drone in 3D">
-      <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
+      <div className={cn('aspect-[4/3] overflow-hidden rounded-dialog bg-card', className)}>
         {webglFailed ? (
           <div className="size-full" onDoubleClick={mode === 'sim' ? () => setWebglFailed(false) : undefined}>
             <Placeholder text={mode === 'sim' ? '3D view unavailable in this browser. Double-click to retry.' : '3D view unavailable in this browser'} quiet={mode === 'sim'} />

@@ -14,7 +14,7 @@ export interface ChatsStore {
   loaded: boolean
   /** The server saves missions. */
   saving: boolean
-  /** The server is a benchmark server (started with --baseline). */
+  /** The server is an evaluation server (started with --baseline). */
   benchmark: boolean
   /** The mission being opened, until its events have arrived: the chat shows a loading circle. */
   opening: string | null

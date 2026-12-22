@@ -65,7 +65,7 @@ describe('layout store', () => {
     stop()
   })
 
-  it('never opens the live panel for benchmark episodes or while on the Benchmark page', () => {
+  it('never opens the live panel for evaluation episodes or while on the Evaluation page', () => {
     const stop = startAutoOpenLiveSession()
     const benchmarkEvents = events.slice(0, initialized + 1).map((event) =>
       event.type === 'session.started' ? { ...event, benchmark: true } : event,
@@ -73,7 +73,7 @@ describe('layout store', () => {
     useMissionStore.getState().replace(benchmarkEvents)
     expect(useLayoutStore.getState().rightOpen).toBe(false)
 
-    showPage({ kind: 'benchmark', id: null })
+    showPage({ kind: 'evaluation', tab: 'models', id: null })
     useMissionStore.getState().replace(events.slice(0, initialized + 1))
     expect(useLayoutStore.getState().rightOpen).toBe(false)
     stop()

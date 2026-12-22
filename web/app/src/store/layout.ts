@@ -173,13 +173,13 @@ export function startAutoOpenLiveSession(): () => void {
 
   let previous = initialized(useMissionStore.getState().mission)
   // The app can open on a mission whose run is already under way.
-  if (previous > 0 && usePageStore.getState().page.kind !== 'benchmark' && panelOpensItself()) {
+  if (previous > 0 && usePageStore.getState().page.kind !== 'evaluation' && panelOpensItself()) {
     useLayoutStore.getState().setRightOpen(true)
   }
 
   return useMissionStore.subscribe((state) => {
     const count = initialized(state.mission)
-    if (count > previous && usePageStore.getState().page.kind !== 'benchmark' && panelOpensItself()) {
+    if (count > previous && usePageStore.getState().page.kind !== 'evaluation' && panelOpensItself()) {
       useLayoutStore.getState().setRightOpen(true)
     }
     previous = count
