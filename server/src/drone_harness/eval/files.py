@@ -50,7 +50,8 @@ def stable_seed(*parts) -> int:
 
 
 def code_version() -> dict:
-    """The commit this code is at, and whether files were changed since. Empty outside a git checkout."""
+    """The commit this code is at, and whether files were changed since. A zip from GitHub
+    has the commit in commit.txt instead."""
     here = Path(__file__).resolve().parent
 
     def git(*args) -> str:
@@ -59,7 +60,8 @@ def code_version() -> dict:
     try:
         return {"commit": git("rev-parse", "HEAD"), "changed": bool(git("status", "--porcelain", "--", "."))}
     except (OSError, subprocess.SubprocessError):
-        return {}
+        commit = (here / "commit.txt").read_text(encoding="utf-8").strip()
+        return {} if commit.startswith("$") else {"commit": commit, "changed": None}
 
 
 def computer() -> dict:

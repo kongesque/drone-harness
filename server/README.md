@@ -272,6 +272,10 @@ planner asks when a request uses north, south, east, or west.
 
 ## Baseline evaluation
 
+The final project's experiments (local models, and feedback under injected faults) have their own
+command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evaluation.md). This section
+is the scenario suite they build on, and the Benchmark page.
+
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
 scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
