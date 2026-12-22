@@ -216,7 +216,7 @@ class Envelope:
     land_battery_pct: int = 10    # in flight, the drone lands at this battery or below
     approve_plans: bool = True    # on the drone, each plan waits for the operator; off flies checked plans at once
     mission_pads: bool = False    # measure horizontal moves with mission pads (drone/pads.py) and correct them once
-    pad_spacing_m: float = 1.0    # the side of the square the pads are laid in
+    pad_gap_m: float = 0.8        # between the facing edges of neighbouring pads, as laid out with a tape
 
 
 @dataclass

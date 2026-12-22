@@ -10,6 +10,8 @@ import json
 import math
 from pathlib import Path
 
+from drone_harness.drone.pads import PAD_SIZE_M
+
 from .dsl import Envelope
 
 # UI field: (Envelope field, UI units per Envelope unit, lowest, highest). The largest flight area
@@ -20,7 +22,7 @@ FIELDS = {
     "minBatteryPct": ("min_battery_pct", 1, 10, 90),
     "speedCmS": ("speed_cm_s", 1, 10, 100),          # the SDK `speed` range
     "landBatteryPct": ("land_battery_pct", 1, 10, 50),
-    "padSpacingCm": ("pad_spacing_m", 100, 30, 300),  # the pads must not overlap (19.5 cm each)
+    "padGapCm": ("pad_gap_m", 100, 10, 280),         # from edge to edge, as a tape measures it
 }
 # UI field: Envelope field, for limits that are on or off.
 SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans", "missionPads": "mission_pads"}
@@ -76,6 +78,9 @@ def load_limits(path: Path) -> dict:
         raise ValueError(f"Could not read {path}: {exc}") from exc
     if not isinstance(saved, dict):
         raise ValueError(f"{path} does not hold limits.")
+    if "padSpacingCm" in saved and "padGapCm" not in saved:  # saved when this was from centre to centre
+        side = saved["padSpacingCm"]
+        saved["padGapCm"] = round(side - PAD_SIZE_M * 100) if isinstance(side, (int, float)) else side
     changes = parse_limits(saved)
     check_limits(replace(Envelope(), **changes))
     return changes

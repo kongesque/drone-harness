@@ -215,12 +215,15 @@ const FLIGHT_SETTINGS: typeof PLAN_LIMITS = [
   { key: 'speedCmS', label: 'Speed', values: [10, 20, 30, 50, 70, 100], unit: ' cm/s' },
   { key: 'landBatteryPct', label: 'Land at battery', values: [10, 15, 20, 25, 30], unit: '%' },
 ]
-const PAD_SPACING: (typeof PLAN_LIMITS)[number] = {
-  key: 'padSpacingCm',
-  label: 'Pad spacing',
-  values: [50, 75, 100, 150, 200],
+const PAD_GAP: (typeof PLAN_LIMITS)[number] = {
+  key: 'padGapCm',
+  label: 'Gap between pads',
+  values: [30, 50, 80, 100, 150, 200],
   unit: ' cm',
 }
+
+/** A printed pad's side. A move from pad to pad is the gap and one of these. */
+const PAD_CM = 19.5
 
 /** A numeric limit as a menu of the offered values. Disabled until the server says what it is. */
 function LimitRow({
@@ -252,6 +255,7 @@ function LimitRow({
 function MissionPads() {
   const { limits, problem, change } = useLimits()
   const pads = limits?.missionPads
+  const gap = limits?.padGapCm
   return (
     <Group
       label="Mission pads"
@@ -261,7 +265,11 @@ function MissionPads() {
             {problem}
           </span>
         ) : pads ? (
-          'Lay pads 1–4 in a square, rockets all pointing the same way: 2 ahead of 1, 3 right of 2, 4 right of 1. Take off over a pad.'
+          <>
+            Lay pads 1–4 in a square, rockets all pointing the same way: 2 ahead of 1, 3 right of 2, 4 right of 1. Take off over a
+            pad.
+            {gap !== undefined && ` The next pad is a ${Math.round(gap + PAD_CM)} cm move.`}
+          </>
         ) : (
           'Without pads, horizontal moves are not measured.'
         )
@@ -275,7 +283,7 @@ function MissionPads() {
           aria-label="Measure moves with pads"
         />
       </Row>
-      {pads && <LimitRow limit={PAD_SPACING} limits={limits} change={change} />}
+      {pads && <LimitRow limit={PAD_GAP} limits={limits} change={change} />}
     </Group>
   )
 }

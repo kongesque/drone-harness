@@ -42,8 +42,8 @@ export interface SafetyLimits {
   approvePlans?: boolean
   /** Horizontal moves are measured by mission pads, and corrected once, when a pad is in view at both ends. */
   missionPads?: boolean
-  /** The side of the square the mission pads are laid in, 30–300 cm. */
-  padSpacingCm?: number
+  /** The gap between neighbouring mission pads, edge to edge, 10–280 cm. */
+  padGapCm?: number
 }
 
 /** The drone's cameras. It sends one at a time; each frame response names its own (`X-Drone-Camera`). */

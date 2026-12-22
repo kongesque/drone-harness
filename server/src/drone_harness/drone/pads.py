@@ -21,7 +21,8 @@ must face the rockets or directly away within FACING_DEG, the pads measure moves
 flown, and a reading LEARN_MIN_DEG or more off the rockets, over a pad already seen lying the right
 way, shows the sign. `server/scripts/check-pad.py --guided` checks it with the drone held by hand.
 
-The layout: pads 1-4 at the corners of a square whose side is the pad spacing (Settings), every
+The layout: pads 1-4 at the corners of a square whose side, from centre to centre, is the pad spacing
+(the gap between their edges, in Settings, and one PAD_SIZE_M), every
 rocket pointing the same way. Pad 2 is one side from pad 1 toward the rockets, pad 3 to the right of
 pad 2, and pad 4 to the right of pad 1, so a clockwise square from pad 1, nose toward the rockets,
 passes over 2, 3 and 4 in turn:
@@ -40,6 +41,7 @@ import statistics
 
 PAD_YAW_SIGN: int | None = -1  # the pad yaw counts counterclockwise (+1 would be clockwise; None unknown)
 MPRY_YAW = 1                     # which of `mpry`'s three values is the yaw on our TT (the second)
+PAD_SIZE_M = 0.195               # a printed pad's side
 PAD_IDS = range(1, 9)            # the TT's eight pad IDs
 # Mat position of each pad's centre in units of the spacing: x toward the rockets, y to their left.
 LAYOUT = {1: (0.0, 0.0), 2: (1.0, 0.0), 3: (1.0, -1.0), 4: (0.0, -1.0)}

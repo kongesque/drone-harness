@@ -27,11 +27,11 @@ def test_a_change_applies_is_announced_and_is_kept(app):
     events = app.bridge.events_after(0)
     changed = next(e for e in events if e["type"] == "limits.changed")
     assert changed["limits"] == {"maxAltitudeCm": 150, "maxRadiusCm": 500, "minBatteryPct": 40, "speedCmS": 50,
-                                 "landBatteryPct": 10, "padSpacingCm": 100, "allowFlips": False,
+                                 "landBatteryPct": 10, "padGapCm": 80, "allowFlips": False,
                                  "approvePlans": True, "missionPads": False}
     assert events[0]["limits"]["maxAltitudeCm"] == 250  # what was true then stays in the log
     assert load_limits(app.limits_file) == {"max_height_m": 1.5, "max_radius_m": 5.0, "min_battery_pct": 40,
-                                            "speed_cm_s": 50, "land_battery_pct": 10, "pad_spacing_m": 1.0,
+                                            "speed_cm_s": 50, "land_battery_pct": 10, "pad_gap_m": 0.8,
                                             "allow_flips": False, "approve_plans": True, "mission_pads": False}
 
 
@@ -86,11 +86,20 @@ def test_a_damaged_file_is_reported(tmp_path):
         load_limits(path)
 
 
+def test_a_spacing_saved_from_centre_to_centre_becomes_the_gap(tmp_path):
+    path = tmp_path / "limits.json"
+    path.write_text('{"missionPads": true, "padSpacingCm": 70}')
+    assert load_limits(path) == {"mission_pads": True, "pad_gap_m": 0.5}
+    path.write_text('{"padSpacingCm": "wide"}')
+    with pytest.raises(ValueError):
+        load_limits(path)
+
+
 def test_units_round_trip():
     envelope = Envelope(max_height_m=1.5, max_radius_m=7, min_battery_pct=30, allow_flips=True, speed_cm_s=30,
-                        land_battery_pct=15, approve_plans=False, mission_pads=True, pad_spacing_m=0.75)
+                        land_battery_pct=15, approve_plans=False, mission_pads=True, pad_gap_m=0.75)
     assert parse_limits(ui_limits(envelope)) == {"max_height_m": 1.5, "max_radius_m": 7.0, "min_battery_pct": 30,
-                                                 "speed_cm_s": 30, "land_battery_pct": 15, "pad_spacing_m": 0.75,
+                                                 "speed_cm_s": 30, "land_battery_pct": 15, "pad_gap_m": 0.75,
                                                  "allow_flips": True, "approve_plans": False, "mission_pads": True}
 
 
@@ -104,10 +113,11 @@ def test_speed_landing_battery_and_flips_apply_to_the_drone(app):
 
 
 def test_mission_pads_reach_the_drone_and_the_simulator_floor(app):
-    assert app.set_limits({"missionPads": True, "padSpacingCm": 75}) == (True, None)
+    assert app.set_limits({"missionPads": True, "padGapCm": 50}) == (True, None)
     drone = app.session.drone
-    assert (drone.mission_pads, drone.pad_spacing_m) == (True, 0.75)
-    assert drone.tello._pads[3] == (75.0, 75.0, 0.0)  # one side ahead, one to the right, not turned
+    # The gap is measured from edge to edge; the pads fly from centre to centre, one 19.5 cm pad more.
+    assert drone.mission_pads and drone.pad_spacing_m == pytest.approx(0.695)
+    assert drone.tello._pads[3] == pytest.approx((69.5, 69.5, 0.0))  # one side ahead, one to the right, not turned
     assert "mon" not in drone.tello.log  # turned on at the next takeoff, not now
     assert load_limits(app.limits_file)["mission_pads"] is True
     assert app.set_limits({"missionPads": False}) == (True, None)
@@ -128,8 +138,8 @@ def test_the_landing_battery_stays_below_the_takeoff_minimum(app, message):
 
 @pytest.mark.parametrize("message", [{"speedCmS": 5}, {"speedCmS": 101}, {"landBatteryPct": 60},
                                      {"allowFlips": "yes"}, {"allowFlips": 1}, {"approvePlans": "no"},
-                                     {"approvePlans": 0}, {"missionPads": 1}, {"padSpacingCm": 20},
-                                     {"padSpacingCm": 301}])
+                                     {"approvePlans": 0}, {"missionPads": 1}, {"padGapCm": 9},
+                                     {"padGapCm": 281}])
 def test_new_settings_outside_their_ranges_are_refused(app, message):
     accepted, reason = app.set_limits(message)
     assert not accepted and reason

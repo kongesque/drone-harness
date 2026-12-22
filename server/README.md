@@ -171,7 +171,8 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    **Mission pads** (Settings, General, off by default). Print pads 1–4 from the TT's set
    and lay them in a square, every rocket pointing the same way: pad 2 one side ahead of
    pad 1 the way the rocket tips point, 3 to the right of 2, 4 to the right of 1
-   (`drone/pads.py`); the side is the pad spacing in Settings. Before every takeoff the
+   (`drone/pads.py`); the gap between the pads' edges is set in Settings, and
+   their centres are 19.5 cm (one pad) further apart than that. Before every takeoff the
    server sends `mon` and `mdirection 0`; if the drone refuses, the flight goes on
    without pads. After the takeoff the pad's reading sets the 3D view's position (its
    centre is the takeoff point), and a drone more than 0.1 m off the centre, or 0.05 m

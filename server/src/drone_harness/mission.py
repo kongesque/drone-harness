@@ -18,6 +18,7 @@ import threading
 import time
 
 from drone_harness.drone.driver import DroneError, TelloDriver
+from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
 from drone_harness.flight.executor import execute
 from drone_harness.flight.limits import check_limits
@@ -181,12 +182,12 @@ class FlightSession:
         self.drone.land_battery = self.envelope.land_battery_pct
         self.drone.max_height_m = self.envelope.max_height_m
         self.drone.mission_pads = self.envelope.mission_pads
-        self.drone.pad_spacing_m = self.envelope.pad_spacing_m
+        self.drone.pad_spacing_m = self.envelope.pad_gap_m + PAD_SIZE_M  # from centre to centre
         if self.drone.camera is not None:  # the bottom one reads the pads
             self.drone.camera.offer_bottom(self.envelope.mission_pads)
         lay_pads = getattr(self.drone.tello, "lay_pads", None)
         if lay_pads is not None:  # the simulator: pads on its floor as Settings describes them
-            lay_pads(self.envelope.pad_spacing_m if self.envelope.mission_pads else None)
+            lay_pads(self.drone.pad_spacing_m if self.envelope.mission_pads else None)
 
     def submit(self, text: str, *, effort: str | None = None, model: str | None = None):
         """`effort` is the model's thinking level for this run and `model`

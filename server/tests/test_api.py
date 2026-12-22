@@ -167,7 +167,7 @@ def test_the_camera_is_chosen_in_flight_and_starts_on_the_bottom_with_pads(app):
             assert show("sideways")[0] == 409
     finally:
         drone._flying = False
-    app.session.set_limits({"pad_spacing_m": 0.5})
+    app.session.set_limits({"pad_gap_m": 0.5})
     assert drone.camera.name == "front"
     app.session.set_limits({"mission_pads": False})
     assert drone.camera.name == "front"
