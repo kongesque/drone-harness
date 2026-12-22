@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from conftest import speed
 from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.flight import Envelope, PlanError, PoseState, check_plan, compile_plan, execute
 
@@ -52,7 +53,7 @@ def test_envelope_tracks_heading():
 
 @pytest.fixture
 def drone():
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=1), kind="sim", time_scale=0.005)
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=1), kind="sim", time_scale=speed(0.005))
     driver.connect()
     yield driver
     driver.close()

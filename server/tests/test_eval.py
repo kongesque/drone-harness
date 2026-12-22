@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM, ok_review, speed
 from drone_harness.eval import BaselineRunner, Scenario, grade, load_scenarios, plan_skills
 from drone_harness.flight import Envelope
 from drone_harness.planner import Planner
@@ -54,7 +54,7 @@ def test_runner_grades_ground_and_airborne_episodes(tmp_path):
                  visible_history=["Previous successful plan: tk(1.5);sq(1);ld;"]),
     ]
     llm = FakeLLM("tk(1);mf(1);ld;", ok_review(), "sq(1);ld;", ok_review())
-    runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=0.01,
+    runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=speed(0.01),
                             envelope=Envelope(max_height_m=3.0), runtime_dir=tmp_path)
     result = runner.run()
     assert result["status"] == "completed" and result["passed"] == 2, result
@@ -68,7 +68,7 @@ def test_runner_grades_ground_and_airborne_episodes(tmp_path):
 def test_question_fails_episode_without_operator(tmp_path):
     llm = FakeLLM('l("How far?");')
     runner = BaselineRunner(Planner(llm, model="m"), [scenario(oracle={"min_alt_m": 0.5})], repetitions=1,
-                            time_scale=0.01, runtime_dir=tmp_path)
+                            time_scale=speed(0.01), runtime_dir=tmp_path)
     result = runner.run()
     assert result["failed"] == 1
     row = json.loads((runner.folder / "results.jsonl").read_text())
@@ -121,7 +121,7 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
                  scenario(id="simple_backward_2_land", command="Take off to 1 m, fly backward 1 m, land.",
                           oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mb(1);ld;"])]
     llm = FakeLLM("tk(1);mf(1);ld;", ok_review(), "tk(1);mf(1);ld;", ok_review())  # second goes the wrong way
-    runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
+    runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
     result = runner.run()
     assert (result["passed"], result["strict_passed"]) == (2, 1)
     totals = regrade(runner.folder)  # uses the bundled scenario definitions by id
@@ -133,7 +133,7 @@ def test_regrade_uses_the_suite_the_run_was_flown_with(tmp_path):
     scenarios = [scenario(id="simple_forward_2_land", command="Take off to 2 m, fly forward 2 m, land.",
                           oracle={"min_alt_m": 1.5, "min_path_m": 1.5}, reference_plans=["tk(2);mf(2);ld;"])]
     runner = BaselineRunner(Planner(FakeLLM("tk(2);mf(2);ld;", ok_review()), model="m"), scenarios, repetitions=1,
-                            time_scale=0.01, runtime_dir=tmp_path, suite="full",
+                            time_scale=speed(0.01), runtime_dir=tmp_path, suite="full",
                             envelope=Envelope(max_height_m=6.5, max_radius_m=10))
     assert runner.run()["strict_passed"] == 1
     assert json.loads((runner.folder / "config.json").read_text())["suite"] == "full"
@@ -212,7 +212,7 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
     scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
                  scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
     planner = Planner(FakeLLM("tk(1);ld;", ok_review(), "tk(1);ld;", ok_review()), model="m")
-    runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=0.01, runtime_dir=tmp_path)
+    runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
     runner.run()
     (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
     (tmp_path / "baselines" / "notes").mkdir()
@@ -257,7 +257,7 @@ def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, 
     app = WebApp(FlightSession(sim_drone), port=0)
     sessions = []
     host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
-                         categories=("simple",), time_scale=0.01,
+                         categories=("simple",), time_scale=speed(0.01),
                          on_session=lambda s: (sessions.append(s), setattr(app, "session", s)))
     app.benchmark = host
     get, post = serve(app)
@@ -311,7 +311,7 @@ def test_benchmark_list_carries_server_defaults_and_validates_inputs(sim_drone, 
 
     store = ChatStore(tmp_path / "chats.sqlite3")
     app = WebApp(FlightSession(sim_drone), port=0, store=store)
-    host = BenchmarkHost(planner, runtime_dir=tmp_path, categories=("simple",), time_scale=0.01,
+    host = BenchmarkHost(planner, runtime_dir=tmp_path, categories=("simple",), time_scale=speed(0.01),
                          on_session=lambda s: setattr(app, "session", s))
     app.benchmark = host
     get, post = serve(app)
@@ -346,7 +346,7 @@ def test_benchmark_refuses_to_interrupt_an_active_flight_and_restores_idle_sessi
     replies = ["tk(1);ld;", ok_review()] * 4
     app = WebApp(FlightSession(sim_drone), port=0)
     host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
-                         categories=("simple",), time_scale=0.01,
+                         categories=("simple",), time_scale=speed(0.01),
                          on_session=lambda s: setattr(app, "session", s))
     app.benchmark = host
     get, post = serve(app)
@@ -497,7 +497,7 @@ def test_symlinks_unicode_ids_corrupt_files_and_deleted_folders_are_handled_safe
     assert load_run(root, "20260103_120000")["episodes"][0]["failedChecks"] == []
 
     host = BenchmarkHost(Planner(FakeLLM("tk(1);ld;", ok_review()), model="deepseek-flash"),
-                         runtime_dir=tmp_path, categories=("simple",), time_scale=0.01)
+                         runtime_dir=tmp_path, categories=("simple",), time_scale=speed(0.01))
     with pytest.raises(ValueError, match="No such run"):
         host.delete("20260102_120000")
     assert outside.is_dir() and (outside / "config.json").is_file()

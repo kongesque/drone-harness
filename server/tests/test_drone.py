@@ -2,12 +2,13 @@ import time
 
 import pytest
 
+from conftest import speed
 from drone_harness.drone import DroneError, SimTello, TelloDriver
 
 
 @pytest.fixture
 def drone():
-    driver = TelloDriver(SimTello(time_scale=0.01, noise=False), kind="sim", keepalive_s=0.05)
+    driver = TelloDriver(SimTello(time_scale=speed(0.01), noise=False), kind="sim", keepalive_s=0.05)
     driver.connect()
     yield driver
     driver.close()
@@ -51,21 +52,21 @@ def test_motion_requires_flight(drone):
 
 
 def test_keepalive_prevents_auto_land():
-    sim = SimTello(time_scale=0.01, noise=False)
+    sim = SimTello(time_scale=speed(0.01), noise=False)
     driver = TelloDriver(sim, kind="sim", keepalive_s=0.05)
     driver.connect()
     driver.takeoff()
-    time.sleep(0.4)  # 40 simulated seconds, beyond the drone's 15 s watchdog
+    time.sleep(40 * speed(0.01))  # 40 simulated seconds, beyond the drone's 15 s watchdog
     assert sim.truth()["flying"]
     assert "rc 0 0 0 0" in sim.log
     driver.close()
 
 
 def test_simulator_auto_lands_without_commands():
-    sim = SimTello(time_scale=0.01, noise=False)
+    sim = SimTello(time_scale=speed(0.01), noise=False)
     sim.connect()
     sim.send_control_command("takeoff")
-    time.sleep(0.2)  # 20 simulated seconds
+    time.sleep(20 * speed(0.01))  # 20 simulated seconds
     assert not sim.truth()["flying"]
 
 
@@ -77,7 +78,7 @@ def test_emergency_stops_motors(drone):
 
 
 def test_unsupported_expansion_does_not_enable_led_commands(monkeypatch):
-    sim = SimTello(time_scale=0.01)
+    sim = SimTello(time_scale=speed(0.01))
     driver = TelloDriver(sim, kind="sim")
     send = sim.send_command_with_return
 
@@ -107,12 +108,12 @@ def test_distinct_state_packets_with_the_same_readings_are_fresh(drone, monkeypa
 
 
 def test_read_commands_do_not_reset_the_auto_land_timer():
-    sim = SimTello(time_scale=0.01, noise=False)
+    sim = SimTello(time_scale=speed(0.01), noise=False)
     sim.connect()
     sim.send_control_command("takeoff")
     for _ in range(20):  # 20 simulated seconds of battery? reads only
         sim.send_read_command("battery?")
-        time.sleep(0.01)
+        time.sleep(speed(0.01))
     assert not sim.truth()["flying"]
 
 

@@ -1,6 +1,7 @@
 """Flight limits changed from the web UI."""
 import pytest
 
+from conftest import speed
 from drone_harness.api.server import WebApp
 from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.flight.dsl import Envelope
@@ -178,7 +179,7 @@ def test_the_planner_is_told_whether_flips_are_allowed():
 
 def drone(**options) -> FlightSession:
     """A session on "the drone": the simulator under the drone's kind, so nothing touches hardware."""
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=2), kind="sim", keepalive_s=0.05)
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=0.05)
     driver.connect()
     driver.kind = "tt"
     return FlightSession(driver, **options)

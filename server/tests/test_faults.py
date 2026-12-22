@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from conftest import speed
 from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
 from drone_harness.drone.faults import CLIMBS, MOVES, TURNS
 from drone_harness.flight import compile_plan, execute
@@ -11,8 +12,8 @@ from drone_harness.flight import compile_plan, execute
 
 @pytest.fixture
 def drone():
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=2, noise=False), kind="sim", keepalive_s=0.025,
-                         time_scale=0.005)
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2, noise=False), kind="sim", keepalive_s=speed(0.025),
+                         time_scale=speed(0.005))
     driver.connect()
     driver.takeoff()
     yield driver
@@ -65,7 +66,7 @@ def test_a_short_sideways_move_cannot_be_noticed_without_pads(drone):
 
 
 def test_a_push_during_a_move_is_made_up_with_mission_pads():
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=2), kind="sim", keepalive_s=0.025, time_scale=0.005)
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=speed(0.025), time_scale=speed(0.005))
     driver.mission_pads = True
     driver.tello.lay_pads(1.0)
     driver.connect()
@@ -141,7 +142,7 @@ def test_hold_ends_the_wait_for_a_reply_that_is_not_coming():
 
 
 def test_a_real_time_wait_does_not_drain_an_accelerated_battery():
-    sim = SimTello(time_scale=0.01, seed=1)
+    sim = SimTello(time_scale=speed(0.01), seed=1)
     sim.connect()
     sim.send_control_command("takeoff")
     sim.get_battery()  # counts the takeoff
@@ -149,7 +150,7 @@ def test_a_real_time_wait_does_not_drain_an_accelerated_battery():
     with sim.real_time():
         time.sleep(0.3)
     real = before - sim._battery
-    time.sleep(0.3)
+    time.sleep(30 * speed(0.01))
     sim.get_battery()
     assert real < 0.2 and before - real - sim._battery > 4  # 0.3 s of flight against 30 s
 

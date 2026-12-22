@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM, ok_review, speed
 from drone_harness.drone.faults import TURNS
 from drone_harness.eval import models
 from drone_harness.eval.feedback import (MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, FeedbackExperiment, Flight,
@@ -74,7 +74,7 @@ def test_what_each_strategy_makes_of_a_turn_cut_short_twice():
     for strategy in ("open_loop", "rule_based", "llm_replan"):
         flight = Flight(BY_ID["corner"], "short", 2, strategy)
         assert flight.fault.commands == TURNS and flight.fault.times == 2
-        records[strategy] = fly(flight, planner("tcw(14);mu(1);mf(1);ld;", ok_review()), time_scale=0.02)
+        records[strategy] = fly(flight, planner("tcw(14);mu(1);mf(1);ld;", ok_review()), time_scale=speed(0.02))
     loop, rules, llm = records.values()
     assert not loop["passed"] and loop["silent_failure"] and loop["detected"] is None
     assert not rules["passed"] and not rules["silent_failure"] and rules["detected"] and rules["run_result"] == "failed"
@@ -93,10 +93,10 @@ def test_drift_over_pads_is_judged_by_its_end():
 
 def test_an_experiment_goes_on_where_it_stopped(tmp_path):
     chosen = [Flight(BY_ID["corner"], "none", 1, s) for s in ("open_loop", "rule_based")]
-    first = FeedbackExperiment(planner(), chosen[:1], folder=tmp_path, time_scale=0.02, jobs=2)
+    first = FeedbackExperiment(planner(), chosen[:1], folder=tmp_path, time_scale=speed(0.02), jobs=2)
     assert first.run()["strategies"]["open_loop"]["passed"] == 1
     flown = []
-    again = FeedbackExperiment(planner(), chosen, folder=tmp_path, time_scale=0.02, jobs=2,
+    again = FeedbackExperiment(planner(), chosen, folder=tmp_path, time_scale=speed(0.02), jobs=2,
                                on_flight=lambda record, done, total: flown.append((record["strategy"], done, total)))
     summary = again.run()
     assert flown == [("rule_based", 2, 2)] and len(read_lines(tmp_path / "results.jsonl")) == 2
@@ -112,7 +112,7 @@ def scenario(name):
 
 
 def test_a_model_run_goes_on_and_repeats_only_what_the_server_spoilt(tmp_path):
-    options = dict(repetitions=1, time_scale=0.01, one_shot=True, runtime_dir=tmp_path, folder=tmp_path / "m", resume=True)
+    options = dict(repetitions=1, time_scale=speed(0.01), one_shot=True, runtime_dir=tmp_path, folder=tmp_path / "m", resume=True)
     scenarios = [scenario("a"), scenario("b"), scenario("c")]
     first = BaselineRunner(planner("tk(1);", ""), scenarios, **options)  # the third request fails: no reply is left
     result = first.run()
@@ -129,7 +129,7 @@ def test_a_model_run_goes_on_and_repeats_only_what_the_server_spoilt(tmp_path):
 
 
 def test_a_run_stops_when_the_model_server_is_gone(tmp_path):
-    runner = BaselineRunner(planner(), [scenario(str(i)) for i in range(9)], repetitions=1, time_scale=0.01, one_shot=True,
+    runner = BaselineRunner(planner(), [scenario(str(i)) for i in range(9)], repetitions=1, time_scale=speed(0.01), one_shot=True,
                             runtime_dir=tmp_path, max_failed_requests=2)
     result = runner.run()
     assert result["status"] == "error" and result["completed"] == 2 and "failed 2 episodes in a row" in result["error"]
@@ -142,7 +142,7 @@ def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
             return super().create(**request)
 
     monkeypatch.setattr(models, "_planner", lambda model: Planner(Always(), model=model))
-    assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=0.01) == 0
+    assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=speed(0.01)) == 0
     said = capsys.readouterr().out
     assert "harness: 2/2" in said and "Send this file now" in said and "PROBLEM" not in said
     names = zipfile.ZipFile(tmp_path / "results-deepseek-flash.zip").namelist()
@@ -151,7 +151,7 @@ def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
     config = json.loads((tmp_path / "deepseek-flash" / "harness" / "config.json").read_text("utf-8"))
     assert config["strategy"] == "llm_replan" and config["computer"]["python"]
     # Again: nothing left to fly, and it says so.
-    assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=0.01) == 0
+    assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=speed(0.01)) == 0
     assert "already finished" in capsys.readouterr().out
 
 

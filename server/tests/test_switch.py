@@ -7,13 +7,14 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from conftest import speed
 from drone_harness.api.server import NOT_CONNECTED, NOT_IDLE, NOT_IDLE_TO_RESET, WebApp
 from drone_harness.drone import DroneError, SimTello, TelloDriver
 from drone_harness.mission import FlightSession
 
 
 def open_session(kind):
-    drone = TelloDriver(SimTello(time_scale=0.005, seed=3), kind="sim", keepalive_s=0.05)
+    drone = TelloDriver(SimTello(time_scale=speed(0.005), seed=3), kind="sim", keepalive_s=0.05)
     drone.connect()
     drone.kind = kind
     return FlightSession(drone, require_approval=kind == "tt")

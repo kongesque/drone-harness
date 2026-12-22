@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM, ok_review, speed
 from test_mission import wait_idle
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
@@ -18,8 +18,8 @@ LOST_TURN = Fault("lost_command", TURNS, times=2)  # the harness resends once, s
 
 @pytest.fixture
 def drone():
-    driver = TelloDriver(SimTello(time_scale=0.005, seed=2, noise=False), kind="sim", keepalive_s=0.025,
-                         time_scale=0.005)
+    driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2, noise=False), kind="sim", keepalive_s=speed(0.025),
+                         time_scale=speed(0.005))
     driver.connect()
     yield driver
     driver.close()
