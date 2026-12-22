@@ -99,12 +99,13 @@ cd web/app && pnpm install && pnpm dev
 (cd web/app && pnpm test)
 ```
 
-## 基準測試（Benchmark）
+## 評估（Evaluation）
 
 在模擬器中執行 75 個 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 情境
-（簡單、複合、複雜），並為每次飛行評分。需要 `DEEPSEEK_API_KEY`。
+（簡單、複合、複雜），並為每次飛行評分。DeepSeek 模型需要
+`DEEPSEEK_API_KEY`；本機模型需要先啟動 [Ollama](https://ollama.com)。
 
-它以基準測試伺服器執行，取代一般伺服器（請先停止一般伺服器：兩者都使用 8766 埠）。
+它以評估伺服器執行，取代一般伺服器（請先停止一般伺服器：兩者都使用 8766 埠）。
 
 **透過網頁介面**
 
@@ -113,9 +114,15 @@ cd server
 .venv/bin/python -m drone_harness --baseline
 ```
 
-網頁介面的側邊欄會出現 **Benchmark**。選擇模型、思考程度與規模（快速檢查：3 個情境；完整：
-75 個情境 × 5 次），按 **Start**，即可觀看 3D 飛行、各類別分數，以及每個情境失敗的原因。
-舊的執行結果可在其頁面刪除。
+網頁介面的側邊欄會出現 **Evaluation**。
+
+- **Models** 顯示 3D 模擬器，並比較各模型使用完整流程（Harness）與只飛第一個計畫（First plan
+  only）的結果。按 **New run**，選擇模型、計畫、思考程度與規模（Quick check：3 次飛行；Full：
+  75 個情境 × 5 次），再按 **Start** 即可觀看飛行。點開一次執行可查看分數與每次飛行失敗的原因，
+  也可以刪除它。
+- **Feedback** 顯示模擬故障的實驗結果。
+
+完整的模型比較與故障實驗從終端機執行：請見 [docs/evaluation.md](docs/evaluation.md)（英文）。
 
 **透過終端機**
 
@@ -127,7 +134,7 @@ DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline
 DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # 開啟思考
 ```
 
-執行結束時終端機會印出分數；按 Ctrl+C 可停止。若開著網頁介面，Benchmark 頁面也會顯示這次執行。
+執行結束時終端機會印出分數；按 Ctrl+C 可停止。若開著網頁介面，Evaluation 頁面也會顯示這次執行。
 
 結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項（`--suite full`、`--categories`、
 `--one-shot`、`--regrade`）請見 [server README](server/README.md#baseline-evaluation)。

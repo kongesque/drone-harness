@@ -50,6 +50,22 @@ Results go to `server/runtime/models/` and `server/runtime/feedback/<time>/`; ea
 To put the local results in the same table, extract their zips into `server/runtime/models/` and run
 the first command again.
 
+## See the results in the web UI
+
+From `server/`, start the evaluation server and open the web UI's **Evaluation** page:
+
+```bash
+.venv/bin/python -m drone_harness --baseline
+```
+
+**Models** and **Feedback** read the results folders, also while an experiment is still running.
+There is nothing to import: extract a `results-<model>.zip` from the other computer into
+`server/runtime/models/` and its model shows up. A model that has only flown the quick check shows
+counts, such as 3 / 3, and gets a percentage when all 375 flights are in.
+
+**New run** on that page flies a single run to watch in 3D. Its result is listed on the page but is
+not part of the comparison.
+
 ## What is measured
 
 **Models.** The 75 Talk-to-Fly scenarios at TT scale, five times each, without faults, thinking off.

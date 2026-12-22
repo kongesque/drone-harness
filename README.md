@@ -117,12 +117,13 @@ For plain-English commands, run `cp server/.env.example server/.env`, add your
 (cd web/app && pnpm test)
 ```
 
-## Benchmark
+## Evaluation
 
 Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
-(simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
+(simple, compound, complex) in the simulator and grades each flight. DeepSeek models need
+`DEEPSEEK_API_KEY`; local models need [Ollama](https://ollama.com) running.
 
-It runs as a benchmark server, in place of the normal one (stop that first: both use port 8766).
+It runs as an evaluation server, in place of the normal one (stop that first: both use port 8766).
 
 **From the web UI**
 
@@ -131,9 +132,16 @@ cd server
 .venv/bin/python -m drone_harness --baseline
 ```
 
-**Benchmark** appears in the web UI's sidebar. Pick a model, thinking level and size (Quick
-check: 3 episodes, or Full: 75 scenarios × 5), press **Start**, and watch the flight in 3D, the
-score by category, and why each episode failed. Delete old runs from their page.
+**Evaluation** appears in the web UI's sidebar.
+
+- **Models** shows the simulator in 3D and compares the models, with the harness and with their first
+  plan only. Press **New run**, pick a model, plan, thinking level and size (Quick check: 3 flights,
+  or Full: 75 scenarios × 5), and press **Start** to watch the flights. Open a run to see its scores
+  and why each flight failed, or to delete it.
+- **Feedback** shows the experiment with simulated faults.
+
+The full comparison and the feedback experiment are flown from the terminal: see
+[docs/evaluation.md](docs/evaluation.md).
 
 **From the terminal**
 
@@ -146,7 +154,7 @@ DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start   
 ```
 
 The terminal prints the score when the run ends; Ctrl+C stops it. The run also shows on the
-Benchmark page if the web UI is open.
+Evaluation page if the web UI is open.
 
 Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
 `--categories`, `--one-shot`, `--regrade`) are in the
