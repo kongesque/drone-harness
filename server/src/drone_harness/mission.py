@@ -19,7 +19,7 @@ import time
 
 from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
-from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, check_takeoffs, compile_plan
+from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
@@ -603,14 +603,19 @@ class FlightSession:
                 return None
             if draft.kind == "plan":
                 try:
+                    if draft.call and draft.call.cut_off:
+                        raise PlanError("the reply was too long and its end is missing; write each part once, "
+                                        "and repeats as a loop")
                     steps, start = compile_plan(draft.text), self._pose()
                     check_plan(steps, start, self.envelope)
                     if self.plan_attempts > 1:  # one-shot flies the draft as it is written
-                        check_takeoffs(steps, start.flying)
+                        check_draft(steps, start.flying)
                 except PlanError as exc:
                     self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                      summary=f"Plan {draft.text} rejected: {exc}")
-                    refused = draft.text, str(exc)
+                    again, refused = refused, (draft.text, str(exc))
+                    if refused == again:  # told why, the model wrote the same plan: it would do so again
+                        break
                     continue
                 self._update(run, plan=draft.text)
                 self.history.append({"role": "user", "content": task})

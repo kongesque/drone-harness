@@ -300,13 +300,17 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
     return PlanCheck(final=s, path=path)
 
 
-def check_takeoffs(steps: list[Step], flying: bool):
-    """PlanError if a step takes off in the air. It is flown as a change of height, so `check_plan` lets it
-    pass, but nobody asked for one: `tk(1)` at 1.8 m would descend."""
+def check_draft(steps: list[Step], flying: bool):
+    """PlanError for what `check_plan` lets pass but nobody can have asked for: a takeoff in the air, which is
+    flown as a change of height (`tk(1)` at 1.8 m would descend), and a question with suggested answers
+    between commands, which is flown as a message that nobody can answer."""
     for i, step in enumerate(steps, start=1):
         if step.name == "tk" and flying:
             raise PlanError(f"Step {i} {step.rendered} takes off, but the drone is already flying; "
                             "leave it out, or change the height with mu or md")
+        if step.name == "l" and "|" in step.args[0] and len(steps) > 1:
+            raise PlanError(f"Step {i} asks a question, but the other steps would fly before it is answered; "
+                            "the plan is either commands or one question")
         flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
 
 

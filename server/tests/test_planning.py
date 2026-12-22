@@ -9,7 +9,7 @@ from conftest import FakeLLM, ok_review
 from test_mission import wait_idle
 from drone_harness.flight import Envelope
 from drone_harness.flight.describe import home_offset, in_words, short_dsl
-from drone_harness.flight.dsl import PlanError, PoseState, check_takeoffs, compile_plan
+from drone_harness.flight.dsl import PlanError, PoseState, check_draft, compile_plan
 from drone_harness.mission import FlightSession
 from drone_harness.planner import Planner
 from drone_harness.planner.llm import _examples, parse_worked
@@ -70,10 +70,18 @@ def test_the_examples_are_solved_right_and_asked_like_a_real_request():
         draft = parse_worked(answer["content"])
         assert (draft.kind == "question") == example["plan"].startswith("l(")
         if draft.kind == "plan":
-            check_takeoffs(compile_plan(draft.text), "height_m" in example)
+            check_draft(compile_plan(draft.text), "height_m" in example)
             # The parts alone say the same plan, so a reply without its plan line can still be read.
             assert compile_plan(parse_worked(answer["content"].split("\n")[0]).text) == compile_plan(draft.text)
     assert 0 < len(_examples(Envelope(max_height_m=1.0))) < len(turns)  # none that the limits now refuse
+
+
+@pytest.mark.parametrize("radius, answers", [(1.0, ["0.5 m", "1 m"]), (2.5, ["0.5 m", "1 m", "2 m"]),
+                                             (5.0, ["2 m", "3 m", "5 m"]), (10.0, ["2 m", "3 m", "5 m"])])
+def test_the_example_answers_fit_in_the_flight_area(radius, answers):
+    drafts = [parse_worked(turn["content"]) for turn in _examples(Envelope(max_radius_m=radius))[1::2]]
+    (too_far,) = [d for d in drafts if "beyond" in d.text]
+    assert too_far.options == answers and f"beyond the {radius:g} m flight area" in too_far.text
 
 
 @pytest.mark.parametrize("reply, kind, text", [
@@ -84,6 +92,8 @@ def test_the_examples_are_solved_right_and_asked_like_a_real_request():
     ("```\ntk(1);mf(1);\n```", "plan", "tk(1);mf(1);"),
     ("mf(1)", "plan", "mf(1)"),
     ("Plan:", "plan", ""),
+    ("Parts: up 1 m: mu(1)\r\n**Plan**: mu(1);\r\n\r\nThis climbs.", "plan", "mu(1);"),
+    ("Parts: back, but how far: l(\"How far?|1 m|2 m\")", "question", "How far?"),
 ])
 def test_the_plan_is_read_from_the_worked_reply(reply, kind, text):
     draft = parse_worked(reply)
@@ -113,6 +123,38 @@ def test_a_refused_plan_goes_back_with_the_reason_but_not_in_one_shot(sim_drone)
     assert run.plan is None and run.result == "failed" and len(requests) == 1
 
 
+def test_the_same_plan_refused_twice_ends_the_run(sim_drone):
+    sim_drone.takeoff()
+    run, requests, _ = plan(sim_drone, "mf(9);", "mf(9);", "mf(1);")
+    assert run.result == "failed" and len(requests) == 2 and "would fly 9.00 m" in run.summary
+
+
+def test_a_question_between_commands_is_not_flown(sim_drone):
+    sim_drone.takeoff()
+    run, requests, _ = plan(sim_drone, 'mr(1);l("How far back?|1 m|2 m");', "mr(1);mb(1);")
+    assert run.plan == "mr(1);mb(1);" and "or one question" in requests[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("one_shot", [True, False])
+def test_a_reply_that_was_cut_off_is_not_flown(sim_drone, one_shot):
+    sim_drone.takeoff()
+    llm = FakeLLM("Parts: forward: mf(1) | back: mb(1)", "Parts: forward: mf(1)\nPlan: mf(1);")
+    create = llm.chat.completions.create
+
+    def cut_first(**request):
+        reply = create(**request)
+        reply.choices[0].finish_reason = "length" if len(llm.requests) == 1 else "stop"
+        return reply
+
+    llm.chat.completions.create = cut_first
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), interactive=False, one_shot=one_shot)
+    session.submit("Fly forward 1 m and back, " + "and again, " * 40)
+    wait_idle(session)
+    session.close()
+    assert session.run.plan == (None if one_shot else "mf(1);")
+    assert llm.requests[0]["max_tokens"] > 700  # a long request gets a longer reply
+
+
 # ---- the situation in words ---------------------------------------------------------
 def test_the_situation_says_where_the_drone_is_and_what_each_command_was():
     text = situation("Go back", STATE, [
@@ -139,39 +181,6 @@ def test_history_is_read_as_commands(lines, expected):
     assert [(c.words, c.steps and short_dsl(c.steps), c.note) for c in commands] == expected
 
 
-def test_an_answered_question_belongs_to_its_request():
-    asked = [{"role": "user", "content": "Take off"}, {"role": "assistant", "content": 'l("How high?|1 m|2 m");'}]
-    assert situation("1.5 metres", {"flying": False}, asked).endswith(
-        'Request: Take off\nYou asked: "How high?" The operator answered: 1.5 metres')
-    flown = [*asked, {"role": "user", "content": "1.5 metres"},
-             {"role": "assistant", "content": "Executed: tk(1.5);. Outcome: completed. The drone is hovering."}]
-    (command,) = earlier_commands(flown)
-    assert command.words == 'Take off (you asked "How high?", the answer was "1.5 metres")'
-    assert short_dsl(command.steps) == "tk(1.5);"
-
-
-@pytest.mark.parametrize("dsl, short, words", [
-    ("tk(1);sq(1);ld;", "tk(1);sq(1);ld;", "took off to 1 m, flew a square with 1 m sides, turning right, landed"),
-    ("crcccw(0.5);", "crcccw(0.5);", "flew a circle of radius 0.5 m, turning left"),
-    ("3{mf(1);tcw(90)};", "3{mf(1);tcw(90)};",
-     "flew 3 of the 4 sides of a square with 1 m sides, turning right; the rest of it is mf(1);tcw(90);"),
-    ("3{mf(1);hv(2);tccw(120)};", "3{mf(1);hv(2);tccw(120)};",
-     "flew a triangle with 1 m sides, turning left, pausing 2 s at each corner"),
-    ("2{mu(0.3);hv(1)};", "2{mu(0.3);hv(1)};", "2 times: moved up 0.3 m, hovered 1 s"),
-    ("go(1,-0.5,0);", "go(1,-0.5,0);", "flew a straight line 1 m forward and 0.5 m left"),
-    ('l("hi");rtl;', "l('hi');rtl;", "wrote a message, flew back to the takeoff point and landed"),
-])
-def test_steps_in_words(dsl, short, words):
-    steps = compile_plan(dsl)
-    assert (short_dsl(steps), in_words(steps)) == (short, words)
-
-
-def test_the_way_home_and_takeoffs():
-    assert home_offset(PoseState(True, 2, 1, 1, 90)) == (pytest.approx(-1), pytest.approx(2))
-    check_takeoffs(compile_plan("tk(1);ld;tk(1);"), flying=False)
-    for dsl, flying in (("mf(1);tk(1);", True), ("tk(1);tk(2);", False)):
-        with pytest.raises(PlanError, match="already flying"):
-            check_takeoffs(compile_plan(dsl), flying)
 def said(*lines):
     """A history as the live session writes it: the operator's words, and in turn what came of them."""
     return [{"role": role, "content": line} for line, role in zip(lines, ("user", "assistant") * len(lines))]
@@ -204,3 +213,36 @@ def test_a_question_nobody_answered_does_not_take_the_next_request_for_its_answe
     assert text.endswith('"Go back" (nothing was flown: it was cancelled)\nRequest: Land now')
 
 
+def test_an_answered_question_belongs_to_its_request():
+    asked = [{"role": "user", "content": "Take off"}, {"role": "assistant", "content": 'l("How high?|1 m|2 m");'}]
+    assert situation("1.5 metres", {"flying": False}, asked).endswith(
+        'Request: Take off\nYou asked: "How high?" The operator answered: 1.5 metres')
+    flown = [*asked, {"role": "user", "content": "1.5 metres"},
+             {"role": "assistant", "content": "Executed: tk(1.5);. Outcome: completed. The drone is hovering."}]
+    (command,) = earlier_commands(flown)
+    assert command.words == 'Take off (you asked "How high?", the answer was "1.5 metres")'
+    assert short_dsl(command.steps) == "tk(1.5);"
+
+
+@pytest.mark.parametrize("dsl, short, words", [
+    ("tk(1);sq(1);ld;", "tk(1);sq(1);ld;", "took off to 1 m, flew a square with 1 m sides, turning right, landed"),
+    ("crcccw(0.5);", "crcccw(0.5);", "flew a circle of radius 0.5 m, turning left"),
+    ("3{mf(1);tcw(90)};", "3{mf(1);tcw(90)};",
+     "flew 3 of the 4 sides of a square with 1 m sides, turning right; the rest of it is mf(1);tcw(90);"),
+    ("3{mf(1);hv(2);tccw(120)};", "3{mf(1);hv(2);tccw(120)};",
+     "flew a triangle with 1 m sides, turning left, pausing 2 s at each corner"),
+    ("2{mu(0.3);hv(1)};", "2{mu(0.3);hv(1)};", "2 times: moved up 0.3 m, hovered 1 s"),
+    ("go(1,-0.5,0);", "go(1,-0.5,0);", "flew a straight line 1 m forward and 0.5 m left"),
+    ('l("hi");rtl;', "l('hi');rtl;", "wrote a message, flew back to the takeoff point and landed"),
+])
+def test_steps_in_words(dsl, short, words):
+    steps = compile_plan(dsl)
+    assert (short_dsl(steps), in_words(steps)) == (short, words)
+
+
+def test_the_way_home_and_takeoffs():
+    assert home_offset(PoseState(True, 2, 1, 1, 90)) == (pytest.approx(-1), pytest.approx(2))
+    check_draft(compile_plan("tk(1);ld;tk(1);"), flying=False)
+    for dsl, flying in (("mf(1);tk(1);", True), ("tk(1);tk(2);", False)):
+        with pytest.raises(PlanError, match="already flying"):
+            check_draft(compile_plan(dsl), flying)

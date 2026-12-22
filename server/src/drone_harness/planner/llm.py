@@ -56,8 +56,10 @@ def _prompt(name: str, envelope: Envelope, short: bool = False) -> str:
     """A prompt file with the skills and limits filled in. `short` leaves out what `sq`, `crc` and the like
     expand to, which small models copy instead of the skill, and writes 5 m, not 5.0 m."""
     text = files("drone_harness.planner").joinpath("prompts", name).read_text(encoding="utf-8")
+    offered = [f"{d:g} m" for d in (0.5, 1, 2, 3, 5) if d <= envelope.max_radius_m][-3:]
     values = {"skills": skills_for_prompt(expansions=not short), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
+              "distances": "|".join(offered),  # answers that fit in the flight area
               "max_hover": int(envelope.max_hover_s),
               "flips": ("Flips need more than 50% battery." if envelope.allow_flips else
                         "Flips are turned off in Settings: never plan `flip`. If one is requested, ask instead.")}
@@ -94,6 +96,7 @@ class LLMCall:
     latency_ms: int
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    cut_off: bool = False     # the reply ran into its length limit, so its end is missing
 
 
 @dataclass
@@ -154,14 +157,17 @@ def parse_draft(raw: str) -> Draft:
     return Draft("plan", line)
 
 
+_PLAN_LABEL = re.compile(r"Plan:|(?im:^\W*plan\W*:)")
+
+
 def parse_worked(raw: str) -> Draft:
     """The plan or question in a reply that works out the parts first: what follows `Plan:`. A model that
     leaves that line out has written the plan last, or only the parts, each ending in its command."""
-    if "Plan:" in raw:
-        return parse_draft(raw.rsplit("Plan:", 1)[1].strip(" *"))
+    if _PLAN_LABEL.search(raw):
+        return parse_draft(_PLAN_LABEL.split(raw)[-1].strip(" *"))
     draft = parse_draft("\n".join([line for line in raw.splitlines() if line.strip(" `")][-1:]))
     if draft.kind == "plan" and (draft.text.startswith("Parts:") or " | " in draft.text):
-        draft.text = "".join(part.rsplit(": ", 1)[-1].strip(" ;") + ";" for part in draft.text.split(" | "))
+        return parse_draft("".join(part.rsplit(": ", 1)[-1].strip(" ;") + ";" for part in draft.text.split(" | ")))
     return draft
 
 
@@ -247,9 +253,9 @@ class Planner:
                        int((time.monotonic() - started) * 1000),
                        getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
         choice = response.choices[0]
-        content = (choice.message.content or "").strip()
+        content, reason = (choice.message.content or "").strip(), getattr(choice, "finish_reason", None)
+        call.cut_off = reason == "length"
         if not content:
-            reason = getattr(choice, "finish_reason", None)
             raise LLMError(f"The {purpose} reply was empty" +
                            (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
         return content, call
@@ -263,8 +269,9 @@ class Planner:
         if refused:
             messages += [{"role": "assistant", "content": f"Plan: {refused[0]}"},
                          {"role": "user", "content": f"That plan is refused: {refused[1]}\n{REFUSED}"}]
-        # The plan is the last line, so the reply ends there; small models would go on.
-        raw, call = self._complete("plan", messages, max_tokens=400, stop=[";\n"])
+        # The plan is the last line, so the reply ends there; small models would go on. A request of many
+        # parts needs a longer reply: about 25 tokens a part, which takes some four words to ask for.
+        raw, call = self._complete("plan", messages, max_tokens=max(400, 10 * len(task.split())), stop=[";\n"])
         draft = parse_worked(raw)
         draft.call = call
         return draft

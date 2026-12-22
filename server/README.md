@@ -155,8 +155,9 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    shows over the message box. The run waits two minutes for the answer; nothing flies
    until it has one, and Skip ends the run.
 2. **Check.** The plan is parsed and dry-run from the current state. Plans that
-   leave the area (height, distance from takeoff, 0.2–5 m move sizes) or take off in the
-   air are sent back to the planner with the reason.
+   leave the area (height, distance from takeoff, 0.2–5 m move sizes), take off in the
+   air, or have a question between the commands are sent back to the planner with the
+   reason, up to three times. The same plan twice ends the request.
 3. **Approve.** Required on the real drone unless Settings, Safety turns Approve
    each plan off; the simulator does not ask.
 4. **Fly and verify.** Each step's result is read back from the TT's state packets:
