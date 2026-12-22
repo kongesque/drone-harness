@@ -385,3 +385,30 @@ def test_the_summary_says_why_moves_were_not_measured(sim_drone, monkeypatch, pa
         assert session.run.result == "completed" and says in session.run.summary, session.run.summary
     finally:
         session.close()
+
+
+@pytest.mark.parametrize("ending", ["not approved", "skipped", "refused"])
+def test_a_request_that_flew_nothing_is_remembered_as_such(sim_drone, ending):
+    """The next request must not take it for a flown one, nor for a question that is still open."""
+    replies = {"not approved": ["tk(1);"], "skipped": ['l("How high?");', 'l("How high is low?");'],
+               "refused": ['l("How high?");', "tk(9);", "tk(8);", "tk(7);"]}[ending]
+    llm = FakeLLM(*replies, "tk(1.5);")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
+    session.submit("Take off")
+    if ending == "not approved":
+        session.reply(_wait_prompt(session, "approval")["id"], approve=False)
+    else:
+        first = _wait_prompt(session, "question")["id"]
+        session.reply(first, text="low")
+        if ending == "skipped":
+            while (session.prompt or {"id": first})["id"] == first:
+                time.sleep(0.005)
+            session.reply(session.prompt["id"], skip=True)
+    wait_idle(session)
+    assert session.history[-1]["content"].startswith("Executed: nothing. Outcome: ")
+    session.submit("Take off to 1.5 metres")
+    session.reply(_wait_prompt(session, "approval")["id"], approve=False)
+    wait_idle(session)
+    session.close()
+    asked = llm.requests[-1]["messages"][-1]["content"]
+    assert "(nothing was flown: " in asked and asked.endswith("\nRequest: Take off to 1.5 metres")

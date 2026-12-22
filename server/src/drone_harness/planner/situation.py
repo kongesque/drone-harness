@@ -18,8 +18,9 @@ _PLAN = re.compile(rf"{_STATEMENT}(?:[\s;]*{_STATEMENT})*\s*;?")
 _ASKED = re.compile(r"""^\s*l\(\s*(['"])(.*)\1\s*\)\s*;?\s*$""", re.S)
 _LABEL = re.compile(r"^\s*[A-Z][A-Za-z ]{0,30}:\s*")          # "User: ", "Previous successful plan: "
 _EMPTY_LABEL = re.compile(r"\s*\b[A-Z][A-Za-z ]{0,30}:[\s.;]*$")  # what is left of "Plan: tk(1);" without the plan
-_RESULT = re.compile(r"^\s*Executed:", re.I)
-_OUTCOME = re.compile(r"Outcome:\s*(\w+)\.?\s*(.*)", re.S)
+_RESULT = re.compile(r"^\s*Executed:(.*?)(?:Outcome:\s*(\w+).*)?$", re.S | re.I)  # as FlightSession writes it
+_ENDS = {"cancelled": "it was cancelled", "failed": "it failed", "rejected": "it was refused"}
+SHOWN = 12           # the most earlier commands the planner is told of
 AT_HOME_M = 0.15     # nearer than this counts as over the takeoff point
 SAME_HEADING_DEG = 3
 
@@ -45,27 +46,38 @@ def _split(text: str) -> tuple[list[Step] | None, str]:
     return None, text
 
 
+def _flown(text: str) -> list[Step] | None:
+    """The steps in what follows `Executed:`, or None for nothing."""
+    try:
+        return compile_plan(text.strip(" ."))
+    except PlanError:
+        return _split(text)[0]
+
+
 def earlier_commands(history: list[dict]) -> list[Command]:
     """The commands in a conversation history, oldest first. A plan or a result that follows the
-    operator's words belongs to them; so do a question about them and its answer."""
+    operator's words belongs to them; so do a question about them and its answer. The operator's own
+    entries (role `user`) are taken as they are; a line of any other may have a label and hold a plan."""
     commands: list[Command] = []
     for entry in history:
         text, last = str(entry.get("content") or ""), commands[-1] if commands else None
-        question = _ASKED.match(text)
+        question, result = _ASKED.match(text), _RESULT.match(text)
         if question:
             if last:
                 last.asked = question.group(2).split("|")[0].strip()
             continue
-        steps, words = _split(text)
-        if _RESULT.match(text):
+        if result:
             if last is None or last.ended:
                 commands.append(last := Command())
-            outcome = _OUTCOME.search(text)
-            last.steps, last.ended = steps or last.steps, True
-            if outcome and outcome.group(1) != "completed":
-                last.note = f"it {'was cancelled' if outcome.group(1) == 'cancelled' else 'failed'}"
+            last.steps, last.ended, last.asked = _flown(result.group(1)), True, ""
+            why = _ENDS.get((result.group(2) or "").lower())
+            if why:
+                last.note = f"then {why}" if last.steps else f"nothing was flown: {why}"
             continue
-        words = _EMPTY_LABEL.sub("", _LABEL.sub("", words)).strip(" .;()\n")
+        steps, words = None, text.strip()
+        if entry.get("role") != "user":
+            steps, words = _split(text)
+            words = _EMPTY_LABEL.sub("", _LABEL.sub("", words)).strip(" .;()\n")
         if last and last.asked:
             last.words += f' (you asked "{last.asked}", the answer was "{words}")'
             last.asked = ""
@@ -103,6 +115,7 @@ def situation(task: str, state: dict, history: list[dict]) -> str:
         open_ = commands.pop()
         request = f'{open_.words}\nYou asked: "{open_.asked}" The operator answered: {task}'
     lines = [f"State: {_where(state)}"]
+    commands = commands[-SHOWN:]
     if commands:
         lines.append("Earlier commands, oldest first:")
     for ago, command in zip(range(len(commands), 0, -1), commands):

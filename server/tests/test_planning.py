@@ -55,10 +55,9 @@ def test_the_requests_are_byte_for_byte_the_measured_ones():
     assert digest(llm) == "3e68b36082eb6f8537c8b4b69aedec116a40bf987f682fd6db2290a85c1013b6"
 
 
-def test_a_long_conversation_is_shown_from_its_last_entries():
-    llm = FakeLLM("mf(1);")
-    Planner(llm, model="m").plan("Again", STATE, HISTORY * 20)
-    assert llm.requests[0]["messages"][-1]["content"].count("ago") == 6  # a request and its result are one command
+def test_a_long_conversation_is_shown_from_its_last_commands():
+    text = situation("Again", STATE, HISTORY * 20)
+    assert text.count("ago") == 12 and text.count("mu(0.2);") == 12  # each with its result, none cut in half
 
 
 def test_the_examples_are_solved_right_and_asked_like_a_real_request():
@@ -131,9 +130,9 @@ def test_the_situation_says_where_the_drone_is_and_what_each_command_was():
     (["User: Take off.", "Executed: tk(1);mf(2) Outcome: completed."], [("Take off", "tk(1);mf(2);", "")]),
     (["Previous command: Fly a square. Plan: sq(1);"], [("Fly a square", "sq(1);", "")]),
     (["User: Fly a square.", "User: Land."], [("Fly a square", None, ""), ("Land", None, "")]),
-    (["Go up", "Executed: nothing. Outcome: failed. Stopped at step 1."], [("Go up", None, "it failed")]),
+    (["Go up", "Executed: nothing. Outcome: failed. Stopped at step 1."], [("Go up", None, "nothing was flown: it failed")]),
     (["Take off & land (tk(1);hv(2);ld;)", "Executed: tk(1);. Outcome: cancelled. "],
-     [("Take off & land", "tk(1);", "it was cancelled")]),
+     [("Take off & land", "tk(1);", "then it was cancelled")]),
 ])
 def test_history_is_read_as_commands(lines, expected):
     commands = earlier_commands([{"role": "assistant", "content": line} for line in lines])
@@ -173,3 +172,35 @@ def test_the_way_home_and_takeoffs():
     for dsl, flying in (("mf(1);tk(1);", True), ("tk(1);tk(2);", False)):
         with pytest.raises(PlanError, match="already flying"):
             check_takeoffs(compile_plan(dsl), flying)
+def said(*lines):
+    """A history as the live session writes it: the operator's words, and in turn what came of them."""
+    return [{"role": role, "content": line} for line, role in zip(lines, ("user", "assistant") * len(lines))]
+
+
+@pytest.mark.parametrize("words", ["Fly a square: 1 m sides", "Fly forward (1 m)", "Fly an o shape", "Go on; then land."])
+def test_the_operators_own_words_are_kept_as_they_are(words):
+    (command,) = earlier_commands(said(words, "Executed: mf(1);. Outcome: completed. The drone is hovering."))
+    assert (command.words, short_dsl(command.steps), command.note) == (words, "mf(1);", "")
+
+
+@pytest.mark.parametrize("result, short, note", [
+    ("Executed: tk(1);. Outcome: failed. Stopped at step 2: no reply. No valid recovery plan after several attempts "
+     "(last problem: Step 1 go(1,1,2.5); would climb to 3.50 m, above the 2.5 m limit).", "tk(1);", "then it failed"),
+    ("Executed: nothing. Outcome: failed. The planner asked instead: fly mf(1); again?", None,
+     "nothing was flown: it failed"),
+    ("Executed: nothing. Outcome: rejected. Plan rejected: Step 1 mf(9); is too far", None,
+     "nothing was flown: it was refused"),
+    ("Executed: l('hi (you); there');mf(1);. Outcome: completed.", "l('hi (you); there');mf(1);", ""),
+])
+def test_only_what_was_executed_counts_as_flown(result, short, note):
+    (command,) = earlier_commands(said("Go", result))
+    assert (command.steps and short_dsl(command.steps), command.note) == (short, note)
+
+
+def test_a_question_nobody_answered_does_not_take_the_next_request_for_its_answer():
+    history = said("Go back", 'l("How far back?");') + [
+        {"role": "assistant", "content": "Executed: nothing. Outcome: cancelled. The question was skipped."}]
+    text = situation("Land now", STATE, history)
+    assert text.endswith('"Go back" (nothing was flown: it was cancelled)\nRequest: Land now')
+
+

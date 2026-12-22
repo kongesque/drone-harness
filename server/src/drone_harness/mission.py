@@ -750,15 +750,26 @@ class FlightSession:
             self.run = run
         self.events.emit("run.started", runId=run.id, instruction=text, source=source,
                          model=run.model, effort=run.effort, summary=f"New request: {text}")
+        known = len(self.history)
+        done = self._carry_out(run, text, source, dsl)
+        # The request is in the history from its first question or its plan on, so how it ended has to be
+        # too: the planner would take a plan that was not approved for a flown one.
+        if len(self.history) > known:
+            flown = "".join(r.step.rendered for r in done) or "nothing"
+            self.history.append({"role": "assistant",
+                                 "content": f"Executed: {flown}. Outcome: {run.result}. {run.summary}"})
+
+    def _carry_out(self, run: Run, text: str, source: str, dsl: str | None) -> list:
+        """Plan, check, approve and fly a request, and finish its run. The results of the steps that went well."""
         if self._cancel.is_set():
             self._finish(run, "cancelled", NOTHING_FLOWN)
-            return
+            return []
         if dsl is None:
             dsl = self._plan(run)
             if dsl is None:
                 if run.result is None and self._cancel.is_set():
                     self._finish(run, "cancelled", NOTHING_FLOWN)
-                return
+                return []
         else:
             self.history.append({"role": "user", "content": text if source == "dsl" else f"{text} ({dsl})"})
         try:
@@ -767,7 +778,7 @@ class FlightSession:
         except PlanError as exc:
             self._update(run, plan=dsl)
             self._finish(run, "rejected", f"Plan rejected: {exc}")
-            return
+            return []
         self._update(run, plan=dsl, steps=[{"command": s.rendered, "status": "pending", "reason": ""} for s in steps])
         self.events.emit("plan.created", runId=run.id, dsl=dsl, tasks=[s.rendered for s in steps],
                          summary=f"Plan: {dsl}")
@@ -776,7 +787,7 @@ class FlightSession:
             if not answer or not answer.get("approve"):
                 summary = NOTHING_FLOWN if self._cancel.is_set() else "The plan was cancelled; nothing was flown."
                 self._finish(run, "cancelled", summary)
-                return
+                return []
         self.events.emit("plan.approved", runId=run.id, by="operator" if self.require_approval else "auto",
                          summary="Plan approved" if self.require_approval else "Plan approved automatically")
         done: list = []      # results of the steps flown so far that went well
@@ -800,9 +811,7 @@ class FlightSession:
             if self._gave_up(wanted, recovery):
                 why = "the planner chose to land instead of finishing"
         self._close_run(run, report, base, tries, why)
-        done = [r.step.rendered for r in done]
-        self.history.append({"role": "assistant",
-                             "content": f"Executed: {''.join(done) or 'nothing'}. Outcome: {run.result}. {run.summary}"})
+        return done
 
     def _fly(self, run: Run, steps: list, base: int) -> ExecutionReport:
         """Fly `steps`, which are the run's steps from number `base` on."""

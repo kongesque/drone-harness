@@ -166,7 +166,7 @@ def parse_worked(raw: str) -> Draft:
 
 
 TITLE_LENGTH = 48
-HISTORY_ENTRIES = 12      # as much of the conversation as the model is shown
+HISTORY_ENTRIES = 12      # as much of the conversation as a recovery is shown
 
 
 def clean_title(raw: str) -> str:
@@ -259,7 +259,7 @@ class Planner:
         then writes the plan. `refused` is the last plan and why the drone cannot fly it."""
         messages = [{"role": "system", "content": _prompt("planner.txt", self.envelope, short=True)},
                     *_examples(self.envelope),
-                    {"role": "user", "content": situation(task, state, history[-HISTORY_ENTRIES:])}]
+                    {"role": "user", "content": situation(task, state, history)}]
         if refused:
             messages += [{"role": "assistant", "content": f"Plan: {refused[0]}"},
                          {"role": "user", "content": f"That plan is refused: {refused[1]}\n{REFUSED}"}]
