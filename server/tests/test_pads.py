@@ -592,6 +592,96 @@ def test_a_drone_knocked_round_during_a_move_is_not_corrected():
         drone.close()
 
 
+def lose_reply(drone, monkeypatch, lost: str, *, runs: bool):
+    """The reply to `lost` never arrives. With `runs` the drone flies it anyway."""
+    send = drone.tello.send_control_command
+
+    def weak_link(command, timeout=7):
+        if command != lost:
+            return send(command, timeout)
+        if runs:
+            send(command, timeout)
+        raise Exception(f"Aborting command '{command}'. Did not receive a response after {timeout} seconds")
+
+    monkeypatch.setattr(drone.tello, "send_control_command", weak_link)
+
+
+def test_a_move_whose_reply_is_lost_counts_when_the_pads_show_it(monkeypatch):
+    """The real TT flew forward 70 from pad 1 to pad 2, but its "ok" never came (2026-12-22)."""
+    drone = pad_drone(Sim(slide=(0, 15)), sign=-1)  # and drifted right on the way, as it did
+    try:
+        lose_reply(drone, monkeypatch, "forward 100", runs=True)
+        results = fly(drone, "tk(1);mf(1);mb(1);ld;")
+        assert [r.status for r in results] == ["verified"] * 4, [r.reason for r in results]
+        move = results[1]
+        assert move.reason.startswith("The drone sent no reply, but the pads show the move finished. "
+                                      "Mission pads 1→2: moved")
+        assert move.corrected and move.observed["right_m"] == pytest.approx(0, abs=0.07)
+        assert drone.tello.log.count("forward 100") == 1  # never resent
+    finally:
+        drone.close()
+
+
+def test_the_position_estimate_follows_a_move_whose_reply_is_lost(drone, monkeypatch):
+    lose_reply(drone, monkeypatch, "forward 100", runs=True)
+    fly(drone, "tk(1);mf(1);")
+    assert drone.position() == (pytest.approx(1.0, abs=0.1), pytest.approx(0.0, abs=0.1))
+    drone.land()
+
+
+@pytest.mark.parametrize("code, command", [("mf(1);", "forward 100"), ("mf(0.2);", "forward 20"),
+                                           ("go(1,1,0);", "go 100 -100 0 50")])
+def test_a_move_the_drone_never_got_stops_the_plan(drone, monkeypatch, code, command):
+    lose_reply(drone, monkeypatch, command, runs=False)
+    results = fly(drone, f"tk(1);{code}ld;")
+    assert [r.status for r in results] == ["verified", "failed"]
+    assert "sent no reply within" in results[1].reason and "the pads show it moved 0.0" in results[1].reason
+    assert command not in drone.tello.log and corrections(drone) == 0 and drone.flying
+    drone.land()
+
+
+def test_a_move_cut_short_with_no_reply_stops_the_plan(monkeypatch):
+    drone = pad_drone(Sim(reach=0.75), sign=-1)
+    try:
+        lose_reply(drone, monkeypatch, "forward 100", runs=True)
+        results = fly(drone, "tk(1);mf(1);ld;")
+        assert results[-1].status == "failed" and "the pads show it moved 0.7" in results[-1].reason
+        assert corrections(drone) == 0 and drone.flying
+    finally:
+        drone.land()
+        drone.close()
+
+
+@pytest.mark.parametrize("code, command, where", [("mf(1.5);", "forward 150", "after it"),
+                                                  ("mf(1.5);mb(1.5);", "back 150", "at the start")])
+def test_a_lost_reply_with_no_pad_to_show_the_move_stops_the_plan(drone, monkeypatch, code, command, where):
+    lose_reply(drone, monkeypatch, command, runs=True)
+    move = fly(drone, f"tk(1);{code}ld;")[-1]
+    assert move.status == "failed" and move.reason.endswith(f"no mission pad was in view {where}")
+    assert drone.flying
+    drone.land()
+
+
+def test_a_lost_reply_without_pads_stops_the_plan(drone, monkeypatch):
+    drone.mission_pads = False
+    lose_reply(drone, monkeypatch, "forward 100", runs=True)
+    move = fly(drone, "tk(1);mf(1);ld;")[-1]
+    assert move.status == "failed" and move.reason.startswith("forward 100: the drone sent no reply")
+    drone.land()
+
+
+def test_a_hold_while_a_lost_reply_is_judged_flies_nothing(monkeypatch):
+    drone = pad_drone(Sim(slide=(0, 15)), sign=-1)
+    try:
+        lose_reply(drone, monkeypatch, "forward 100", runs=True)
+        cancel = hold_at_pad_fix(drone, monkeypatch, 3)
+        results = fly(drone, "tk(1);mf(1);ld;", cancel=cancel)
+        assert results[-1].status == "cancelled" and corrections(drone) == 0
+    finally:
+        drone.land()
+        drone.close()
+
+
 def test_no_pad_at_the_end_leaves_the_move_unverified(drone):
     results = by_command(fly(drone, "tk(1);mf(1.5);mb(1.5);ld;"))
     assert results["mf(1.5);"].status == "unverified"

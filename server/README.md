@@ -96,7 +96,9 @@ is off on the computer's Wi-Fi profile for the drone (`802-11-wireless.powersave
 On 2026-12-21 the link first got lossy: a turn ran but its reply never came, then a
 turn never reached the drone, while the state packets kept arriving; a minute later
 the drone's Wi-Fi went silent. A turn whose reply is lost now counts if the heading
-shows it finished, and fails if the heading did not change. A `land` with no reply
+shows it finished, and fails if the heading did not change. A horizontal move with no
+reply counts the same way if the mission pads show the drone at its end (two of six
+`forward 70` lost it on 2026-12-22, and at least one of them had arrived). A `land` with no reply
 is judged the same way: a drone coming down is left to land, and one still hovering
 where it was gets `land` once more. The camera retries a failed stream after 2 s,
 then 4, 8, 16 and 30 s, to spare the command link. Every drop so far began within
@@ -160,7 +162,7 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    |---|---|---|
    | `tk`, `mu`, `md`, `ld` | height (downward ToF) | verified, corrected once if off by >0.2 m |
    | `tcw`, `tccw`, `o` | yaw | verified, corrected once if off by >4°; with no reply, judged by the heading |
-   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold; mission pads when on | **confirmed**, not measured; with a pad in view at both ends, verified within 0.2 m, corrected once if off by >0.1 m |
+   | `mf`, `mb`, `ml`, `mr`, `go` | drone acknowledgement + height hold; mission pads when on | **confirmed**, not measured; with a pad in view at both ends, verified within 0.2 m, corrected once if off by >0.1 m; with no reply, judged by the pads |
 
    The TT has no GPS, so without mission pads horizontal distance cannot be
    measured. The 3D view's horizontal position is dead-reckoned from completed

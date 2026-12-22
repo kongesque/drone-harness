@@ -27,6 +27,9 @@ over a pad, its reading sets the position estimate (the pad's centre is the take
 point), and a drone over PAD_CORRECT_M off the centre, or HEIGHT_TRIM_M or more from
 the height asked (the TT takes off to about 0.8 m and climbs no less than 0.2 m), is
 flown over it at that height with the pad `go`, so moves begin where the pad is in view.
+A horizontal move whose reply is lost counts when the pads show the drone at its end
+(as a turn's does when the heading shows it), and is then corrected like any other; it is
+never sent again, and without a pad to show it the step fails.
 One small correction is attempted when a height or yaw residual
 is out of tolerance. A height is not corrected when the ToF and `h` changed
 differently during the step (a table under the drone, or a sensor fault): the
@@ -253,17 +256,40 @@ def _set_position(drone: TelloDriver, origin: tuple[float, float], yaw: float, m
                                 origin[1] + moved_by[0] * math.sin(heading) + moved_by[1] * math.cos(heading))
 
 
+def _arrived(drone: TelloDriver, wanted: tuple[float, float], start: PadFix | None, lost: NoReply,
+             cancel: threading.Event) -> PadFix:
+    """Where the pads show the drone after a move, `wanted` as (forward, right) in metres from `start`,
+    whose reply was `lost`: at the move's end, within the tolerance. By the time the reply is overdue a
+    move that ran is over. Raises if they show it anywhere else, or cannot tell."""
+    end = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel) if start is not None else None
+    if cancel.is_set():
+        raise lost
+    if end is None:
+        why = _pad_miss(drone, "at the start" if start is None else "after it")
+        raise DroneError(f"{lost}, and the pads cannot show whether it moved: {why}") from lost
+    went = moved(start, end, drone.pad_spacing_m)
+    if isinstance(went, str):
+        raise DroneError(f"{lost}, and the pads cannot show whether it moved: {went}") from lost
+    left = (wanted[0] - went[0], wanted[1] - went[1])
+    # Nearer the end than the start too: a 0.2 m move not flown at all is within the tolerance.
+    if _off(left) or math.hypot(*left) >= math.hypot(*went):
+        raise DroneError(f"{lost}, and the pads show it moved {_offset(*went)} "
+                         f"(wanted {_offset(*wanted)})") from lost
+    return end
+
+
 def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float], start: PadFix | None,
                     ref: PadFix | None, origin: tuple[float, float], yaw: float, result: StepResult,
-                    cancel: threading.Event) -> StepResult:
+                    cancel: threading.Event, end: PadFix | None = None) -> StepResult:
     """Measure a horizontal move, `wanted` as (forward, right) in metres, with the mission pads, and
     correct it once. It is judged from `ref`, where the plan had the drone as it began (see
     _plan_ref), so a drift before the move is made up with its miss; `start` is the fix then. The
     position estimate becomes the measured one, from `origin` at heading `yaw`. `result` is its
-    height check, verified."""
+    height check, verified. `end` is the fix after the move, if it was read already."""
     if start is None or ref is None:
         return _unmeasured(result, _pad_miss(drone, "at the start"))
-    end = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+    if end is None:
+        end = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
     if cancel.is_set():
         return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
                           result.observed, result.corrected)
@@ -472,22 +498,32 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             return _held(drone, step, "Stopped before the move")
         origin, yaw = (drone.position(), _yaw(drone)) if pads else ((0.0, 0.0), 0.0)
         ref = _plan_ref(drone, start) if pads else None
-        if n == "go":
-            drone.go(*a)
-            target = before.best + a[2]
-        else:
-            drone.move({"mf": "forward", "mb": "back", "ml": "left", "mr": "right"}[n], a[0])
-            target = before.best
+        target = before.best + (a[2] if n == "go" else 0.0)
+        end, lost = None, ""
+        try:
+            if n == "go":
+                drone.go(*a)
+            else:
+                drone.move({"mf": "forward", "mb": "back", "ml": "left", "mr": "right"}[n], a[0])
+        except NoReply as exc:
+            if not pads:
+                raise
+            end = _arrived(drone, wanted, start, exc, cancel)
+            _set_position(drone, origin, yaw, moved(start, end, drone.pad_spacing_m))
+            lost = "The drone sent no reply, but the pads show the move finished. "
         if pads:  # the plan goes on from where this move should end; lost with nowhere to start it from
             drone.pad_spot = None if ref is None else (ref.pad, *pad_target(ref, ref, wanted))
         result = _check_height(drone, step, target, before, cancel)
         if result.status != "verified":
+            result.reason = lost + result.reason
             return result
         if not pads:
             result.status = "unverified"
             result.reason = "Drone confirmed the move; horizontal distance is not measured on the TT. " + result.reason
             return result
-        return _check_position(drone, step, wanted, start, ref, origin, yaw, result, cancel)
+        result = _check_position(drone, step, wanted, start, ref, origin, yaw, result, cancel, end)
+        result.reason = lost + result.reason
+        return result
     if n in ("tcw", "tccw"):
         degrees = a[0] % 360 or (360.0 if a[0] else 0.0)
         if degrees == 360:
