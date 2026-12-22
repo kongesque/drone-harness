@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from conftest import FakeLLM, ok_review, serve, speed, wait_until_done
+from conftest import FakeLLM, serve, speed, wait_until_done
 from drone_harness.eval import BaselineRunner, Scenario, grade, load_scenarios, plan_skills
 from drone_harness.flight import Envelope
 from drone_harness.planner import Planner
@@ -53,7 +53,7 @@ def test_runner_grades_ground_and_airborne_episodes(tmp_path):
                  initial_state={"mode": "airborne", "altitude_m": 1.5, "heading_deg": 90, "position_ne_m": [1.0, 0.5]},
                  visible_history=["Previous successful plan: tk(1.5);sq(1);ld;"]),
     ]
-    llm = FakeLLM("tk(1);mf(1);ld;", ok_review(), "sq(1);ld;", ok_review())
+    llm = FakeLLM(*["tk(1);mf(1);ld;"] * 2, *["sq(1);ld;"] * 2)
     runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=speed(0.01),
                             envelope=Envelope(max_height_m=3.0), runtime_dir=tmp_path)
     result = runner.run()
@@ -62,6 +62,7 @@ def test_runner_grades_ground_and_airborne_episodes(tmp_path):
     assert [r["scenario"] for r in rows] == ["forward", "air_square"]
     assert rows[1]["metrics"]["path_length_m"] == pytest.approx(4, abs=0.3)
     assert "Previous successful plan" in llm.requests[2]["messages"][1]["content"]
+    assert "1 command ago" in llm.requests[3]["messages"][1]["content"]  # the second look, in words
     assert (runner.folder / "results.csv").read_text().count("\n") == 3
 
 
@@ -120,7 +121,7 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
                           oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mf(1);ld;"]),
                  scenario(id="simple_backward_2_land", command="Take off to 1 m, fly backward 1 m, land.",
                           oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mb(1);ld;"])]
-    llm = FakeLLM("tk(1);mf(1);ld;", ok_review(), "tk(1);mf(1);ld;", ok_review())  # second goes the wrong way
+    llm = FakeLLM(*["tk(1);mf(1);ld;"] * 4)  # second goes the wrong way
     runner = BaselineRunner(Planner(llm, model="m"), scenarios, repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
     result = runner.run()
     assert (result["passed"], result["strict_passed"]) == (2, 1)
@@ -132,7 +133,7 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
 def test_regrade_uses_the_suite_the_run_was_flown_with(tmp_path):
     scenarios = [scenario(id="simple_forward_2_land", command="Take off to 2 m, fly forward 2 m, land.",
                           oracle={"min_alt_m": 1.5, "min_path_m": 1.5}, reference_plans=["tk(2);mf(2);ld;"])]
-    runner = BaselineRunner(Planner(FakeLLM("tk(2);mf(2);ld;", ok_review()), model="m"), scenarios, repetitions=1,
+    runner = BaselineRunner(Planner(FakeLLM(*["tk(2);mf(2);ld;"] * 2), model="m"), scenarios, repetitions=1,
                             time_scale=speed(0.01), runtime_dir=tmp_path, suite="full",
                             envelope=Envelope(max_height_m=6.5, max_radius_m=10))
     assert runner.run()["strict_passed"] == 1
@@ -178,7 +179,7 @@ def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
 
     scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
                  scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
-    planner = Planner(FakeLLM("tk(1);ld;", ok_review(), "tk(1);ld;", ok_review()), model="m")
+    planner = Planner(FakeLLM(*["tk(1);ld;"] * 4), model="m")
     runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
     runner.run()
     (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
@@ -220,7 +221,7 @@ def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, 
     from drone_harness.eval import BenchmarkHost
     from drone_harness.mission import FlightSession
 
-    replies = ["tk(1);ld;", ok_review()] * 8
+    replies = ["tk(1);ld;"] * 16
     app = WebApp(FlightSession(sim_drone), port=0)
     sessions = []
     host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path, time_scale=speed(0.01),
@@ -269,7 +270,7 @@ def test_benchmark_list_carries_server_defaults_and_validates_inputs(sim_drone, 
 
     with pytest.raises(ValueError, match="Unknown category"):
         load_scenarios(categories=("bogus",))
-    planner = Planner(FakeLLM("tk(1);ld;", ok_review()), model="deepseek-v4-pro", thinking=True)
+    planner = Planner(FakeLLM(*["tk(1);ld;"] * 2), model="deepseek-v4-pro", thinking=True)
     with pytest.raises(ValueError, match="positive"):
         BenchmarkHost(planner, runtime_dir=tmp_path, time_scale=0)
     with pytest.raises(ValueError, match="category"):
@@ -313,7 +314,7 @@ def test_benchmark_refuses_to_interrupt_an_active_flight_and_restores_idle_sessi
     from drone_harness.eval import BenchmarkHost
     from drone_harness.mission import FlightSession
 
-    replies = ["tk(1);ld;", ok_review()] * 4
+    replies = ["tk(1);ld;"] * 8
     app = WebApp(FlightSession(sim_drone), port=0)
     host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
                          categories=("simple",), time_scale=speed(0.01),
@@ -466,7 +467,7 @@ def test_symlinks_unicode_ids_corrupt_files_and_deleted_folders_are_handled_safe
     assert load_run(root, "٢٠٢٦٠١٠٢_١٢٠٠٠٠") is None
     assert load_run(root, "20260103_120000")["episodes"][0]["failedChecks"] == []
 
-    host = BenchmarkHost(Planner(FakeLLM("tk(1);ld;", ok_review()), model="deepseek-flash"),
+    host = BenchmarkHost(Planner(FakeLLM(*["tk(1);ld;"] * 2), model="deepseek-flash"),
                          runtime_dir=tmp_path, categories=("simple",), time_scale=speed(0.01))
     with pytest.raises(ValueError, match="No such run"):
         host.delete("20260102_120000")

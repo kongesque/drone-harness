@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM
 from drone_harness.planner import Planner, parse_draft
 from drone_harness.planner.llm import THINKING_MAX_TOKENS, THINKING_TIMEOUT_S, clean_title
 from drone_harness.drone.driver import DroneError
@@ -45,7 +45,7 @@ def wait_idle(session, timeout=10):
 
 
 def test_session_plans_reviews_and_flies(sim_drone):
-    llm = FakeLLM("tk(1);mf(1);", ok_review())
+    llm = FakeLLM("tk(1);mf(1);", "tk(1);mf(1);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("Take off and go forward a metre")
     wait_idle(session)
@@ -59,8 +59,8 @@ def test_session_plans_reviews_and_flies(sim_drone):
 
 
 def test_rejected_plan_is_replanned_with_feedback(sim_drone):
-    llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);", ok_review())
-    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
+    llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), review=False)
     session.submit("fly forward a lot")
     wait_idle(session)
     assert session.run.to_dict()["plan"] == "tk(1);mf(4);"
@@ -69,7 +69,7 @@ def test_rejected_plan_is_replanned_with_feedback(sim_drone):
 
 
 def test_question_then_answer_then_approval(sim_drone):
-    llm = FakeLLM('l("How high?");', "tk(1.5);", ok_review())
+    llm = FakeLLM(*['l("How high?");'] * 2, *["tk(1.5);"] * 2)
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     session.submit("take off")
     prompt = _wait_prompt(session, "question")

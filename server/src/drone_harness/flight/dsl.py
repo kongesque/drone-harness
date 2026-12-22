@@ -300,6 +300,16 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
     return PlanCheck(final=s, path=path)
 
 
+def check_takeoffs(steps: list[Step], flying: bool):
+    """PlanError if a step takes off in the air. It is flown as a change of height, so `check_plan` lets it
+    pass, but nobody asked for one: `tk(1)` at 1.8 m would descend."""
+    for i, step in enumerate(steps, start=1):
+        if step.name == "tk" and flying:
+            raise PlanError(f"Step {i} {step.rendered} takes off, but the drone is already flying; "
+                            "leave it out, or change the height with mu or md")
+        flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
+
+
 def skills_for_prompt() -> str:
     lines = []
     for skill in SKILLS.values():

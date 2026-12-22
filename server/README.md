@@ -152,8 +152,15 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 2. **Check.** The plan is parsed and dry-run from the current state. Plans that
    leave the area (height, distance from takeoff, 0.2–5 m move sizes) are sent
    back to the planner with the reason.
-3. **Review.** A second LLM pass can fix a clear mistake or ask a question.
-   Revisions are checked again (`--no-review` skips this).
+3. **Second look.** The model plans the request once more, without being shown its first
+   plan: asked to check its own plan, a model mostly repeats the mistake. This time code has
+   worked out the situation in words (`planner/situation.py`): whether the drone flies, where
+   the takeoff point is, how many commands ago each earlier command was, what its plan flew
+   ("3 of the 4 sides of a square, …") and what is missing. The second plan is checked the same
+   way and may not take off in the air; if it is refused, it goes back once with the reason.
+   It is the plan that flies. The first plan flies if there is no valid second one, and a
+   question of the first look is asked unless the second look can plan from what was said
+   (`--no-review` skips this).
 4. **Approve.** Required on the real drone unless Settings, Safety turns Approve
    each plan off; the simulator does not ask.
 5. **Fly and verify.** Each step's result is read back from the TT's state packets:
@@ -306,7 +313,7 @@ time. `--start` starts a run at launch with the options below and the server's d
   `--max-height` and `--max-radius` override either.
 - Every episode uses a fresh simulated TT and flight session. Complex scenarios
   seed conversation history and can start airborne at a given position and heading.
-- The full pipeline runs (plan, flight-area check, replan on rejection, review).
+- The full pipeline runs (plan, flight-area check, second look, replan on rejection).
   `--one-shot` flies the first plan instead. A clarification question fails the
   episode, since no operator answers.
 - Grading uses the upstream requirements oracle: max altitude, path length, end
@@ -420,7 +427,7 @@ server/
     record_fixture.py          Record a simulator flight as a UI replay fixture
   src/drone_harness/
     cli.py                     Command line entry point
-    mission.py                 Plan → review → approve → fly loop, events
+    mission.py                 Plan → second look → approve → fly loop, events
     chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)
     api/server.py              Local HTTP API
     api/bridge.py              Event-contract bridge for the React UI
@@ -428,9 +435,11 @@ server/
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)
     flight/dsl.py              DSL parser, skills, flight-area check
+    flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
-    planner/llm.py             LLM planning and plan review
-    planner/prompts/           Planner and reviewer prompts
+    planner/llm.py             LLM planning, second look and recovery
+    planner/situation.py       State and earlier commands in words, for the second look
+    planner/prompts/           The prompts
     eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
   runtime/                     Per-run JSON records and TT state logs (local, ignored)

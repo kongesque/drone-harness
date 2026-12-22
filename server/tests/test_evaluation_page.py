@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from conftest import FakeLLM, ok_review, serve, speed, wait_until_done
+from conftest import FakeLLM, serve, speed, wait_until_done
 from drone_harness.api.server import WebApp
 from drone_harness.eval import BenchmarkHost
 from drone_harness.eval.catalog import ModelCatalog
@@ -26,7 +26,7 @@ def nothing_set_up(monkeypatch):
 
 
 def deepseek(replies=8):
-    return Planner(FakeLLM(*["tk(1);ld;", ok_review()] * replies), model="deepseek-flash")
+    return Planner(FakeLLM(*["tk(1);ld;"] * 2 * replies), model="deepseek-flash")
 
 
 def new_host(planner, folder, **options):

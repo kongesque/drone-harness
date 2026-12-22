@@ -19,15 +19,13 @@ flowchart TD
     Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
     Budget -->|Yes| Draft[Ask DeepSeek for a draft]
     Budget -->|Exhausted| Stop([End run])
-    Draft -->|DSL plan| Check{Compile and dry-run draft}
-    Draft -->|Question| Reply[Resolve clarification]
+    Draft -->|DSL plan or question| Look[Compile and dry-run it, then plan again from the situation in words]
     Draft -->|Model error or cancellation| Stop
-    Check -->|Rejected — carry reason forward| Budget
-    Check -->|Valid| Review[Optional review and revision check]
-    Review -->|Question| Reply
+    Look -->|No valid plan — carry reason forward| Budget
+    Look -->|Question| Reply[Resolve clarification]
     Reply -->|Answer — update context| Budget
     Reply -->|Skipped, timed out, or unavailable| Stop
-    Review -->|Selected DSL plan| Gate
+    Look -->|Selected DSL plan| Gate
     Gate -->|Valid and approved when required| Execute([Start executor])
     Gate -->|Invalid or approval withheld| Stop
 ```
@@ -36,8 +34,10 @@ On each attempt, the planner gets the current aircraft state, allowed flight
 skills, and conversation history. The compiler expands the DSL into steps. The
 envelope check dry-runs those steps from the current estimated pose. Interactive
 planning allows four planner calls in total, including calls that lead to a
-clarification question. At most two questions are shown to the operator. If the
-review fails or its revision is invalid, the session keeps the valid draft. The
+clarification question. At most two questions are shown to the operator. After the
+draft, the model plans the request a second time from facts worked out in code (the
+state and the earlier commands in words), without seeing the draft. That plan flies;
+if there is no valid one, the session keeps the valid draft. The
 final check and approval policy also apply to presets and direct DSL. Real flights
 require approval by default.
 [Planning and approval code](server/src/drone_harness/mission.py) ·

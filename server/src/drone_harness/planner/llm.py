@@ -11,6 +11,7 @@ import time
 
 from drone_harness.flight.dsl import Envelope, skills_for_prompt
 from drone_harness.planner.ollama import OllamaClient, is_local
+from drone_harness.planner.situation import situation
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
@@ -90,12 +91,6 @@ class Review:
     summary: str = ""
     call: LLMCall | None = None
     valid: bool = True        # False when the reply could not be read, so the plan was kept unreviewed
-
-    def to_dict(self) -> dict:
-        return {"requires_clarification": self.requires_clarification,
-                "clarification_question": self.clarification_question,
-                "plan_issues": self.plan_issues, "safety_risks": self.safety_risks,
-                "revised_dsl": self.revised_dsl, "summary": self.summary}
 
 
 _QUESTION = re.compile(r"""^l\(\s*(['"])(.*)\1\s*\)\s*;?$""", re.S)
@@ -229,6 +224,19 @@ class Planner:
         draft.call = call
         return draft
 
+    def second_look(self, task: str, state: dict, history: list[dict], feedback: str | None = None) -> Draft:
+        """Plan the request again, from the situation in words (see situation.py) and without showing the
+        first plan: a model asked to check its own plan mostly repeats the mistake."""
+        user = situation(task, state, history)
+        if feedback:
+            user += f"\n\nYour last line was refused: {feedback}\nWrite the corrected line, or a question."
+        # One line is all that is read, so the reply ends there; small models would go on.
+        raw, call = self._complete("review", [{"role": "system", "content": _prompt("second_look", self.envelope)},
+                                              {"role": "user", "content": user}], max_tokens=400, stop=[";\n"])
+        draft = parse_draft(raw)
+        draft.call = call
+        return draft
+
     def recover(self, task: str, state: dict, history: list[dict], report: dict, feedback: str | None = None) -> Draft:
         """A plan that finishes `task` from the state a failed step left the drone in. `report` is what
         the harness knows of the failure (see FlightSession._failure_report)."""
@@ -251,15 +259,13 @@ class Planner:
             raise LLMError("The title reply was empty")
         return name
 
-    def review(self, task: str, dsl: str, state: dict, history: list[dict], report: dict | None = None) -> Review:
-        """Review a plan before it flies. With `report`, the plan recovers from that failure."""
-        user = f"{_context(state, history)}\n\nOperator request:\n{task}\n\n"
-        if report is not None:
-            user += (f"A step failed in flight. Report:\n{json.dumps(report, indent=1)}\n\n"
-                     "The plan below recovers from it. It must fly only what the failed step left undone and "
-                     "then the steps not flown yet, from the current state, or land. Steps already done must "
-                     "not be flown again, so do not ask for them.\n\n")
-        user += f"Plan to review:\n{dsl}"
+    def review(self, task: str, dsl: str, state: dict, history: list[dict], report: dict) -> Review:
+        """Review a plan that recovers from the failure in `report`, before it flies."""
+        user = (f"{_context(state, history)}\n\nOperator request:\n{task}\n\n"
+                f"A step failed in flight. Report:\n{json.dumps(report, indent=1)}\n\n"
+                "The plan below recovers from it. It must fly only what the failed step left undone and "
+                "then the steps not flown yet, from the current state, or land. Steps already done must "
+                f"not be flown again, so do not ask for them.\n\nPlan to review:\n{dsl}")
         raw, call = self._complete("review", [{"role": "system", "content": _prompt("review", self.envelope)},
                                               {"role": "user", "content": user}],
                                    max_tokens=600, response_format={"type": "json_object"})
