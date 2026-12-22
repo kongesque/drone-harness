@@ -117,6 +117,8 @@ The harness and the LLM never see the true position or that a fault was injected
 
 An extra test, outside those counts, pushes the drone 0.4 m sideways with mission pads on. It is
 judged by where the drone ends: the push alone takes it further off the path than the tolerance.
+It can also take the pad out of the camera's view; in the simulator the drone then looks for it (see
+[mission pads](../server/README.md#how-a-request-is-flown)).
 
 **Know when reading the results**
 

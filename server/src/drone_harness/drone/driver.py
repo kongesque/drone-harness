@@ -151,6 +151,9 @@ class TelloDriver:
         # Where the plan has the drone on the pads: (pad, x, y), metres in that pad's frame. The
         # executor keeps it, so a correction makes up a drift before the move as well as its miss.
         self.pad_spot: tuple[int, float, float] | None = None
+        # Look for the pads when none is in view where a move should have ended over one (see the
+        # executor's _look_for_pads). Off for the TT: it has only been flown in the simulator.
+        self.pad_search = kind == "sim"
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
         self._emergency = threading.Event()

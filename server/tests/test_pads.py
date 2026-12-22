@@ -684,6 +684,7 @@ def test_a_hold_while_a_lost_reply_is_judged_flies_nothing(monkeypatch):
 
 
 def test_no_pad_at_the_end_leaves_the_move_unverified(drone):
+    drone.pad_search = False  # as on the TT; see test_pad_search.py for the simulator
     results = by_command(fly(drone, "tk(1);mf(1.5);mb(1.5);ld;"))
     assert results["mf(1.5);"].status == "unverified"
     assert "no mission pad was in view at the end" in results["mf(1.5);"].reason

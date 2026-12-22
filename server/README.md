@@ -199,6 +199,16 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    are likelier: the step deviates and the plan stops with the drone hovering), and a
    move during which the drone turned more than 8°.
 
+   **Looking for a lost pad** (simulator only; `pad_search` in `drone/driver.py` is off
+   for the real drone). The camera sees a pad up to about 0.4 m away at 1 m up, so a push
+   of that size takes it out of view. When a move should have ended over a pad and none is
+   in view, the drone flies one short diagonal move toward the middle of the four pads,
+   where it sees one whichever way it was pushed, and is corrected from there by the rules
+   above. If there is still none, it looks back over the pad the move began from: seeing
+   that one means the other pad is missing, so it flies there again and goes on. If it
+   finds neither, the step says the position is lost and the plan stops with the drone
+   hovering, because every later move would start from a guess.
+
    The drone's heading on the pads comes from the flight's first reading (the pad
    yaw, `mpry`'s second value: 0 with the nose the way the rocket's tip points,
    counting counterclockwise) and then follows its own yaw; a reading that

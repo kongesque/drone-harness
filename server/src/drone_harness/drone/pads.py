@@ -51,6 +51,10 @@ PAD_HEADING_TOLERANCE_DEG = 20.0  # a pad heading this far from the one the dron
 FACING_DEG = 8.0
 LEARN_MIN_DEG = 30.0             # this far from 0 and 180, the pad yaw's sign is plain to see
 NO_PAD = "no mission pad was in view"
+READ_MAX_M = 1.2                 # the highest a pad is read from
+OVER_PAD_M = 0.2                 # a move that should end this near a pad's centre was meant to end over it
+VIEW_MARGIN_M = 0.1              # kept from the view's edge when looking for the pads
+MIN_LOOK_M = 0.21                # the TT refuses a `go` with every axis within 0.2 m
 
 
 def _wrap(deg: float) -> float:
@@ -213,6 +217,30 @@ def moved(start: PadFix, end: PadFix, spacing_m: float) -> tuple[float, float] |
             return f"pad {outside} is not in the layout (pads 1-4)"
         dx, dy = b[0] - a[0], b[1] - a[1]
     return _turned(dx, dy, _mean_angle([start.heading, end.heading]))
+
+
+def view_m(height_m: float) -> float:
+    """How far from the point under the drone the camera reads a pad, ahead and to the side, by DJI's
+    guide: a square 0.4 m across from 0.3 m high, 1 m across from 1.2 m. 0 above that."""
+    return 0.0 if height_m > READ_MAX_M else (0.4 + (height_m - 0.3) * 2 / 3) / 2
+
+
+def search_move(end: PadFix, height_m: float, spacing_m: float) -> tuple[float, float] | None:
+    """The move (forward, right) in metres that looks for the pads when none is in view where a move
+    should have ended, `end`. None if that is not over a pad, or too high to read one.
+
+    Every pad is a corner of the square, and inside the square the next pads come into view. So a
+    drone that sees none was most likely pushed out of it, and does not know to which side: a diagonal
+    move toward the middle brings it back whichever it was. It is short enough to keep a pad in view
+    that was only just out of it."""
+    at, view = mat_position(end, spacing_m), view_m(height_m)
+    if at is None or not view:
+        return None
+    if min(math.dist(at, (x * spacing_m, y * spacing_m)) for x, y in LAYOUT.values()) > OVER_PAD_M:
+        return None
+    far = max(MIN_LOOK_M, min(spacing_m / 2, view - VIEW_MARGIN_M))
+    middle = (spacing_m / 2, -spacing_m / 2)
+    return _turned(*(math.copysign(far, m - a) for m, a in zip(middle, at)), end.heading)
 
 
 def pad_target(start: PadFix, end: PadFix, more: tuple[float, float]) -> tuple[float, float]:

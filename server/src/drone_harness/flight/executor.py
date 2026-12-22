@@ -27,6 +27,11 @@ over a pad, its reading sets the position estimate (the pad's centre is the take
 point), and a drone over PAD_CORRECT_M off the centre, or HEIGHT_TRIM_M or more from
 the height asked (the TT takes off to about 0.8 m and climbs no less than 0.2 m), is
 flown over it at that height with the pad `go`, so moves begin where the pad is in view.
+In the simulator (`drone.pad_search`; the TT sends nothing for it) a move that should end over a
+pad with none in view there is not left unmeasured: the drone looks for the pads in one or two
+short moves (_look_for_pads), and the move is judged and corrected from what it finds. A move
+that began with no pad in view is judged the same way if it ends with one. If it finds none, the
+position is lost: the step deviates and the plan stops, as flying on would only guess where to.
 A horizontal move whose reply is lost counts when the pads show the drone at its end
 (as a turn's does when the heading shows it, and a climb's when the height does), and is
 then corrected like any other; it is never sent again, and without a pad to show it the
@@ -57,7 +62,7 @@ from typing import Callable
 
 from drone_harness.drone.driver import (MAX_MOVE_M, MIN_MOVE_M, PAD_WAIT_S, TOF_GAP_S, DroneError, Heights,
                                         NoReply, TelloDriver)
-from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target
+from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target, search_move
 from drone_harness.flight.dsl import Step
 
 HEIGHT_TOLERANCE_M = 0.2
@@ -333,6 +338,27 @@ def _arrived(drone: TelloDriver, wanted: tuple[float, float], start: PadFix | No
     return end
 
 
+def _look_for_pads(drone: TelloDriver, start: PadFix | None, ref: PadFix, wanted: tuple[float, float],
+                   cancel: threading.Event) -> tuple[PadFix | None, tuple[float, float] | None]:
+    """After a move, `wanted` as (forward, right) in metres from `ref`, with no pad in view at its end:
+    if the plan has it end over one, look from a little further inside the pads' square (search_move).
+    If there is none in view either, look back over the pad the move began from: that one was read, at
+    `start`, so a drone that sees it again is on its path, and the pad it flew to is missing. The fix,
+    if any, and how far (forward, right) from the move's end it was read; (None, None) without a look."""
+    end = PadFix(ref.pad, *pad_target(ref, ref, wanted), 0.0, 0.0, 0.0, ref.heading)
+    inward = None if drone.pads_doubtful else search_move(end, drone.fresh_height(), drone.pad_spacing_m)
+    if inward is None:
+        return None, None
+    at = (0.0, 0.0)
+    for look in (inward, (-wanted[0], -wanted[1]))[:1 if start is None else 2]:
+        drone.go(look[0] - at[0], look[1] - at[1], 0)
+        at = look
+        fix = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+        if fix is not None or cancel.is_set():
+            return fix, at
+    return None, at
+
+
 def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float], start: PadFix | None,
                     ref: PadFix | None, origin: tuple[float, float], yaw: float, result: StepResult,
                     cancel: threading.Event, end: PadFix | None = None, fixes: int = 1) -> StepResult:
@@ -340,14 +366,24 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
     correct it up to `fixes` times. It is judged from `ref`, where the plan had the drone as it began (see
     _plan_ref), so a drift before the move is made up with its miss; `start` is the fix then. The
     position estimate becomes the measured one, from `origin` at heading `yaw`. `result` is its
-    height check, verified. `end` is the fix after the move, if it was read already."""
-    if start is None or ref is None:
+    height check, verified. `end` is the fix after the move, if it was read already. With no pad in
+    view where the plan says one should be, the drone looks for them (see _look_for_pads)."""
+    if ref is None or (start is None and not drone.pad_search):
         return _unmeasured(result, _pad_miss(drone, "at the start"))
     if end is None:
         end = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+    looked = None
+    if end is None and drone.pad_search and not cancel.is_set() and drone.pad_miss == NO_PAD:
+        end, looked = _look_for_pads(drone, start, ref, wanted, cancel)
+    start = start or ref
     if cancel.is_set():
         return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
                           result.observed, result.corrected)
+    if end is None and looked is not None:
+        result.status = "deviated"
+        result.reason = ("The position is lost: a mission pad should be in view where this move ends, and none was, "
+                         f"nor where the drone looked for one, last {_offset(*looked)} from there. {result.reason}")
+        return result
     if end is None:
         return _unmeasured(result, _pad_miss(drone, "at the end"))
     got, went = moved(ref, end, drone.pad_spacing_m), moved(start, end, drone.pad_spacing_m)
@@ -362,8 +398,13 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
             _set_position(drone, origin, yaw, moved_by)
 
     pads = f"Mission pad {start.pad}" if start.pad == end.pad else f"Mission pads {start.pad}→{end.pad}"
-    residual = (wanted[0] - got[0], wanted[1] - got[1])
+    residual = miss = (wanted[0] - got[0], wanted[1] - got[1])
+    if looked is not None:  # what the move itself did, without the look for the pads after it
+        went = (went[0] - looked[0], went[1] - looked[1])
+        miss = (residual[0] + looked[0], residual[1] + looked[1])
     reason = f"{pads}: moved {_offset(*went)} (wanted {_offset(*wanted)})"
+    if looked is not None:
+        reason += f", saw no pad there and flew {_offset(*looked)} to find one"
     if ref is not start:
         drift = moved(ref, start, drone.pad_spacing_m)
         if not isinstance(drift, str):
@@ -376,7 +417,7 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
         reason += f": the drone turned {turned:.0f}° during the move, so it was not corrected"
     elif not _off(residual, PAD_TOLERANCE_M if drone.pads_doubtful else PAD_CORRECT_M):
         place(end)
-    elif max(abs(v) for v in residual) > MAX_PAD_CORRECTION_M:
+    elif max(abs(v) for v in miss) > MAX_PAD_CORRECTION_M:
         status = "deviated"
         reason += (f": more than {MAX_PAD_CORRECTION_M:g} m off, so it was not corrected. A pad misread, pads "
                    "laid out differently from Settings, or a move that really went this far wrong")
