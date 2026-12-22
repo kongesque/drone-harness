@@ -425,6 +425,7 @@ server/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone
     record_fixture.py          Record a simulator flight as a UI replay fixture
+    tune-planning.py           Planning accuracy on the commands in tuning/
   src/drone_harness/
     cli.py                     Command line entry point
     mission.py                 Plan → second look → approve → fly loop, events

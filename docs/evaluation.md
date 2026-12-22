@@ -50,6 +50,19 @@ Results go to `server/runtime/models/` and `server/runtime/feedback/<time>/`; ea
 To put the local results in the same table, extract their zips into `server/runtime/models/` and run
 the first command again.
 
+## Tuning commands
+
+The harness is never tuned on the 75 scenarios. `server/scripts/tuning/` has two other sets of
+commands with their own reference plans: `development.json` (100) to choose between variants, and
+`validation.json` (93), written before any tuning and used only for totals. From `server/`:
+
+```bash
+.venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --set validation
+```
+
+It plans each command with one-shot and with the harness and grades the plan without flying it, which
+takes minutes; `--fly` flies it. Both gave the same grade for 279 of 280 plans.
+
 ## See the results in the web UI
 
 From `server/`, start the evaluation server and open the web UI's **Evaluation** page:
