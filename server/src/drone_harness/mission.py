@@ -200,6 +200,7 @@ class FlightSession:
         self.drone.min_takeoff_battery = self.envelope.min_battery_pct
         self.drone.land_battery = self.envelope.land_battery_pct
         self.drone.max_height_m = self.envelope.max_height_m
+        self.drone.max_radius_m = self.envelope.max_radius_m
         self.drone.mission_pads = self.envelope.mission_pads
         self.drone.pad_spacing_m = self.envelope.pad_gap_m + PAD_SIZE_M  # from centre to centre
         lay_pads = getattr(self.drone.tello, "lay_pads", None)

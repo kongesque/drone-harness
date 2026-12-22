@@ -114,7 +114,7 @@ it is on the ground, and are kept in `runtime/limits.json`.
 | Setting | Default | Range | Enforced |
 |---|---|---|---|
 | Maximum altitude | 2.5 m | 1–6.5 m | Before flight, and in flight: a climb that would end more than 0.2 m above it is refused |
-| Maximum distance from takeoff | 5 m | 1–10 m | Before flight |
+| Maximum distance from takeoff | 5 m | 1–10 m | Before flight, and for the look for a lost pad (simulator) |
 | Minimum battery for takeoff | 20% | 10–90% | At takeoff |
 | Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
 | Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
@@ -204,10 +204,10 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    of that size takes it out of view. When a move should have ended over a pad and none is
    in view, the drone flies one short diagonal move toward the middle of the four pads,
    where it sees one whichever way it was pushed, and is corrected from there by the rules
-   above. If there is still none, it looks back over the pad the move began from: seeing
-   that one means the other pad is missing, so it flies there again and goes on. If it
-   finds neither, the step says the position is lost and the plan stops with the drone
-   hovering, because every later move would start from a guess.
+   above. If there is still none, it looks back over the pad it last saw: seeing that one
+   means the other pad is missing, so it flies there again and goes on. If it finds
+   neither, the step says the position is lost and fails, because every later move would
+   start from a guess. A look that would leave the flight area is not flown.
 
    The drone's heading on the pads comes from the flight's first reading (the pad
    yaw, `mpry`'s second value: 0 with the nose the way the rocket's tip points,

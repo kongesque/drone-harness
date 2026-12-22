@@ -122,6 +122,7 @@ class TelloDriver:
         self.land_battery = land_battery
         self.min_takeoff_battery = 20         # the session sets it from its flight limits
         self.max_height_m: float | None = None  # likewise; climbs past it are refused in flight
+        self.max_radius_m: float | None = None  # likewise; the look for a lost pad stays inside it
         self.mission_pads = False             # likewise (Settings): measure horizontal moves with pads
         self.pad_spacing_m = 1.0              # likewise: the side of the pad square (see `pads`)
         self.time_scale = time_scale          # <1 only for an accelerated simulator
@@ -151,6 +152,7 @@ class TelloDriver:
         # Where the plan has the drone on the pads: (pad, x, y), metres in that pad's frame. The
         # executor keeps it, so a correction makes up a drift before the move as well as its miss.
         self.pad_spot: tuple[int, float, float] | None = None
+        self.pad_seen: tuple[int, float, float] | None = None  # the last such spot where a pad was read
         # Look for the pads when none is in view where a move should have ended over one (see the
         # executor's _look_for_pads). Off for the TT: it has only been flown in the simulator.
         self.pad_search = kind == "sim"
@@ -434,7 +436,7 @@ class TelloDriver:
         forward camera on). If the drone refuses, the flight goes on without pads and says so."""
         self._pads.reset()
         self._pads_on = False
-        self.pad_spot = None
+        self.pad_spot = self.pad_seen = None
         if not self.mission_pads:
             self._pads.problem = "mission pads are off in Settings"
             return

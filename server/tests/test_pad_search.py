@@ -116,6 +116,29 @@ def test_a_missing_pad_is_told_from_a_push_by_the_pad_before_it(fly):
     assert off(sim, 1, 1) < 0.2
 
 
+def test_with_only_the_first_pad_there_it_goes_back_to_that_one_and_flies_on(fly):
+    sim, results = fly("tk(1);4{mf(1);tcw(90)};ld;", missing=[2, 3, 4])
+    assert all(r.ok for r in results), [r.reason for r in results]
+    assert off(sim, 0, 0) < 0.2
+
+
+def test_a_look_too_short_for_the_drone_is_left_out(fly):
+    """The pad it came from lies where the first look went, so the second would be a move of 5 cm."""
+    sim, results = fly("tk(1);go(0.3,0.3,0);go(-0.3,-0.3,0);", {"go -30 30 0 50": (-1.0, 0.0)})
+    assert results[2].status == "deviated" and results[2].reason.startswith("The position is lost")
+    assert len(moves(sim)) == 3
+
+
+def test_it_does_not_look_outside_the_flight_area(fly):
+    def limit(driver):  # a takeoff 1 m behind pad 1: pad 4 is 1.41 m away, and the middle of the pads 1.58 m
+        execute(driver, compile_plan("tk(1);mb(1);ld;"))
+        driver.max_radius_m = 1.42
+
+    sim, results = fly("tk(1);mf(1);mr(1);", {"right 100": (0.0, 0.6)}, watch=limit)
+    assert results[2].status == "deviated"
+    assert moves(sim)[3:] == ["go 0 100 0 50"]  # only back over pad 1, not on toward the middle
+
+
 @pytest.mark.parametrize("plan", ["tk(1);mf(1.5);mb(0.5);", "tk(1.5);mf(1);", "tk(1);mf(1);mu(0.5);mr(1);"])
 def test_a_move_not_meant_to_end_over_a_pad_in_view_is_followed_by_nothing(fly, plan):
     sim, results = fly(plan)
