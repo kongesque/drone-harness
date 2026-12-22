@@ -1,0 +1,109 @@
+"""Local models through Ollama's own HTTP API, behind the same calls the planner makes to DeepSeek.
+
+Ollama also has an OpenAI-compatible endpoint, but it cannot set the context length, which then
+depends on how each computer is set up, and a prompt that does not fit is cut without a word.
+Every setting that changes an answer is therefore sent with each request (OPTIONS).
+"""
+from __future__ import annotations
+
+import json
+import os
+from types import SimpleNamespace
+import urllib.error
+import urllib.request
+
+PREFIX = "ollama/"            # `ollama/qwen3.5:9b-q4_K_M` names a local model
+DEFAULT_URL = "http://127.0.0.1:11434"
+TIMEOUT_S = 300.0             # a model that does not fit on the GPU is slow, not broken
+OPTIONS = {"num_ctx": 8192, "seed": 1, "temperature": 0,
+           # Some models ship with penalties on repeated words, and flight plans repeat commands.
+           "presence_penalty": 0, "frequency_penalty": 0, "repeat_penalty": 1.0}
+
+
+class OllamaError(RuntimeError):
+    """Ollama could not be reached or refused the request."""
+
+
+def is_local(model: str | None) -> bool:
+    return bool(model) and model.startswith(PREFIX)
+
+
+class OllamaClient:
+    """The part of the OpenAI client the planner uses: `chat.completions.create(...)`."""
+
+    def __init__(self, url: str | None = None, *, timeout: float = TIMEOUT_S):
+        self.url = (url or os.getenv("DRONE_HARNESS_OLLAMA_URL") or DEFAULT_URL).rstrip("/")
+        self.timeout = timeout
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def request(self, path: str, body: dict | None = None, *, timeout: float | None = None):
+        """An open response; a body makes it a POST."""
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "application/json"})
+        try:
+            return urllib.request.urlopen(request, timeout=timeout or self.timeout)
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read()).get("error", "")
+            except (ValueError, AttributeError, OSError):
+                detail = ""
+            raise OllamaError(f"Ollama answered {exc.code}: {detail or exc.reason}") from exc
+        except OSError as exc:  # URLError and timeouts included
+            raise OllamaError(f"No answer from Ollama at {self.url} ({getattr(exc, 'reason', None) or exc})") from exc
+
+    def json(self, path: str, body: dict | None = None, *, timeout: float | None = None) -> dict:
+        with self.request(path, body, timeout=timeout) as response:
+            try:
+                return json.loads(response.read())
+            except (ValueError, OSError) as exc:
+                raise OllamaError(f"Ollama's answer could not be read ({exc})") from exc
+
+    def _create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float = 0,
+                reasoning_effort: str | None = None, **ignored):
+        # `response_format` is among the ignored: with it, some local models return nothing useful.
+        reply = self.json("/api/chat", {
+            "model": model.removeprefix(PREFIX), "messages": messages, "stream": False,
+            "think": reasoning_effort is not None, "keep_alive": "30m",
+            "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens}})
+        content = (reply.get("message") or {}).get("content") or ""
+        return SimpleNamespace(
+            model=PREFIX + (reply.get("model") or model.removeprefix(PREFIX)),
+            usage=SimpleNamespace(prompt_tokens=reply.get("prompt_eval_count"),
+                                  completion_tokens=reply.get("eval_count")),
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content),
+                                     finish_reason=reply.get("done_reason"))])
+
+    # ---- setting up an evaluation ---------------------------------------------
+    def version(self) -> str:
+        return self.json("/api/version", timeout=5).get("version", "unknown")
+
+    def installed(self) -> dict[str, str]:
+        """The models on this computer, each with the digest that identifies its exact weights."""
+        return {m["name"]: m.get("digest", "") for m in self.json("/api/tags", timeout=10).get("models", [])}
+
+    def pull(self, model: str, on_progress=lambda done, total: None):
+        """Download a model, reporting the bytes of all its parts so far."""
+        parts: dict[str, tuple[int, int]] = {}
+        with self.request("/api/pull", {"model": model.removeprefix(PREFIX)}, timeout=600) as response:
+            for line in response:
+                update = json.loads(line)
+                if update.get("error"):
+                    raise OllamaError(f"Could not download {model}: {update['error']}")
+                if update.get("total"):
+                    parts[update.get("digest", "")] = (update.get("completed", 0), update["total"])
+                    on_progress(*(sum(p[i] for p in parts.values()) for i in (0, 1)))
+
+    def load(self, model: str):
+        """Load a model ready to answer, so that its first reply is not timed with the loading."""
+        self.json("/api/generate", {"model": model.removeprefix(PREFIX), "keep_alive": "30m", "options": OPTIONS})
+
+    def gpu_share(self, model: str) -> float | None:
+        """How much of a loaded model sits on the GPU, 0 to 1. None if it is not loaded."""
+        for m in self.json("/api/ps", timeout=10).get("models", []):
+            if m.get("name") == model.removeprefix(PREFIX) and m.get("size"):
+                return m.get("size_vram", 0) / m["size"]
+        return None
+
+    def unload(self, model: str):
+        """Free the GPU before the next model loads."""
+        self.json("/api/generate", {"model": model.removeprefix(PREFIX), "keep_alive": 0}, timeout=60)

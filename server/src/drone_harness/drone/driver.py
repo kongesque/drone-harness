@@ -17,7 +17,7 @@ All flight commands go through `TelloDriver`, which:
 from __future__ import annotations
 
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import math
 import threading
@@ -162,10 +162,12 @@ class TelloDriver:
 
     # ---- construction --------------------------------------------------------
     @classmethod
-    def open(cls, kind: str, *, host: str = "192.168.10.1", time_scale: float = 1.0, **options):
+    def open(cls, kind: str, *, host: str = "192.168.10.1", time_scale: float = 1.0, seed: int | None = None,
+             **options):
+        """`seed` makes a simulated drone's small random errors repeatable."""
         if kind == "sim":
             from .simulator import SimTello
-            return cls(SimTello(time_scale=time_scale), kind="sim", time_scale=time_scale, **options)
+            return cls(SimTello(time_scale=time_scale, seed=seed), kind="sim", time_scale=time_scale, **options)
         if kind == "tt":
             from djitellopy import Tello  # imported lazily: it pulls in PyAV and NumPy
 
@@ -345,6 +347,18 @@ class TelloDriver:
             self.tello.send_command_without_return("stop")
         except Exception as exc:
             self.notices.append(f"Stop command failed: {exc}")
+
+    def stay_awake(self):
+        """Reset the TT's 15 s auto-land timer with a zero-stick `rc` (no reply): the drone hovers on.
+        For between two commands that each wait out a missing reply, which together pass 15 s."""
+        with self._lock:
+            self.tello.send_command_without_return("rc 0 0 0 0")
+            self._last_command = time.monotonic()
+
+    def real_time(self):
+        """A context for waits in real time (a language model's reply): an accelerated simulator runs
+        its battery at the real rate meanwhile. Nothing on the real drone."""
+        return getattr(self.tello, "real_time", nullcontext)()
 
     def raw(self, command: str, timeout: float = 7) -> str:
         """Send a raw SDK command (diagnostics). Motion commands bypass pose tracking."""

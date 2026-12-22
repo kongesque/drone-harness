@@ -1,6 +1,6 @@
 import { sendCommand } from '@/commands/channel'
 import { visibleRunIds } from '@/lib/status'
-import { benchmarkPath, chatPath, parseRoute } from '@/lib/routes'
+import { chatPath, evaluationPath, parseRoute, type EvaluationTab } from '@/lib/routes'
 import { useChatsStore } from './chats'
 import { modelChoice } from './layout'
 import { newMission, openChat, useLiveStore } from './live'
@@ -10,7 +10,7 @@ import { usePlayerStore } from './player'
 
 /**
  * The address bar follows the open page, like a chat app: `/` is New mission, `/c/<id>` is a
- * saved mission and `/benchmark` the Benchmark page. Choosing a mission or New mission changes
+ * saved mission and `/evaluation` the Evaluation page. Choosing a mission or New mission changes
  * the address (and Back and Forward work); a new live mission takes its address when the server
  * opens its chat; and loading `/c/<id>` opens that mission.
  */
@@ -33,10 +33,14 @@ export function goHome(): void {
   newMission()
 }
 
-/** The Benchmark page: the list of runs, or one run. */
-export function goToBenchmark(id: string | null = null, options?: { replace?: boolean }): void {
-  push(benchmarkPath(id), options?.replace)
-  showPage({ kind: 'benchmark', id })
+/** The Evaluation page: one of its tabs, or one run. */
+export function goToEvaluation({
+  tab = 'models',
+  id = null,
+  replace,
+}: { tab?: EvaluationTab; id?: string | null; replace?: boolean } = {}): void {
+  push(evaluationPath({ tab, id }), replace)
+  showPage({ kind: 'evaluation', tab, id })
 }
 
 /** Opens a saved mission; if it cannot be opened, says why in the sidebar and goes home. */
@@ -64,16 +68,17 @@ export async function continueMission(id: string, instruction: string): Promise<
 
 /**
  * Opens what the address says. Without a flight server there is nothing saved to open, and the
- * Benchmark page opens only on a benchmark server.
+ * Evaluation page opens only on an evaluation server.
  */
 export async function openCurrentRoute(): Promise<void> {
   const route = parseRoute(window.location.pathname)
-  if (route.kind === 'benchmark' && useLiveStore.getState().available && useChatsStore.getState().benchmark) {
+  if (route.kind === 'evaluation' && useLiveStore.getState().available && useChatsStore.getState().benchmark) {
+    push(evaluationPath(route), true) // an old `/benchmark` address becomes the new one
     showPage(route)
     return
   }
   showPage({ kind: 'missions' })
-  if (route.kind === 'benchmark') push('/', true)
+  if (route.kind === 'evaluation') push('/', true)
   if (route.kind === 'chat' && useLiveStore.getState().available) {
     const reason = await openAndReport(route.id)
     if (reason === null) return

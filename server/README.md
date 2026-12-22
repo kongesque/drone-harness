@@ -139,6 +139,7 @@ or when it refuses `/land`.
 ```text
 python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
                       [--approve | --no-approve] [--no-review]
+                      [--strategy open_loop | rule_based | llm_replan]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
 
@@ -228,6 +229,19 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    `runtime/runs/<session>/state.csv`, about ten rows a second, from the ground
    before the takeoff to the ground after the landing.
 
+6. **Recover.** When a step still fails after the executor's own correction, the drone hovers
+   and `--strategy` decides:
+
+   | Strategy | When a step fails |
+   |---|---|
+   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed) and the steps left. Its plan for the rest goes through steps 2 and 3, and flies. At most two recoveries per run |
+   | `rule_based` (real drone default) | The plan stops |
+   | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
+
+   On the real drone a recovery plan always waits for approval. There is no recovery after
+   Hold, Land or an emergency stop, at the landing battery, without fresh telemetry, or for
+   presets and `/dsl` plans. A recovery that only lands is reported as not finished.
+
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
 15-second auto-land (as the toolkit does), and
@@ -258,9 +272,14 @@ planner asks when a request uses north, south, east, or west.
 
 ## Baseline evaluation
 
+The final project's experiments (local models, and feedback under injected faults) have their own
+command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evaluation.md). This section
+is the scenario suite they build on, and the Evaluation page.
+
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
 scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. Needs `DEEPSEEK_API_KEY`.
+375 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
+models need Ollama running. Without either, the server still starts and shows earlier results.
 
 ```bash
 .venv/bin/python -m drone_harness --baseline                       # start runs from the web UI
@@ -268,11 +287,13 @@ scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
 .venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
 ```
 
-`--baseline` makes this a benchmark server: the React UI's sidebar shows **Benchmark**, where
-you choose a model, a thinking level and a size (Quick check: the first 3 scenarios once; Full:
-every scenario 5 times) and press **Start**. One run goes at a time. `--start` starts a run at
-launch with the options below and the server's default model (`DRONE_HARNESS_MODEL`), for use
-without the UI.
+`--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
+run** there takes a model, a plan (Harness, or First plan only), a thinking level and a size (Quick
+check: one scenario of each category, once; Full: every scenario 5 times). A local model is loaded
+when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
+time. `--start` starts a run at launch with the options below and the server's default model
+(`DRONE_HARNESS_MODEL`), for use without the UI. The page also shows the results of
+`python -m drone_harness.eval`, read from `runtime/models/` and `runtime/feedback/`.
 
 - Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
   - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
@@ -301,12 +322,14 @@ without the UI.
   Fréchet distance within 0.3 m in position and height, 108° in heading; the same
   absolute tolerance in both suites). Each
   scenario lists its reference plans; ambiguous ones list every reasonable reading.
+- `scripts/check-grading.py` flies every reference plan and must report 75/75: it shows that a
+  computer's timing is good enough to grade on.
 - Re-grade a finished run from its stored ground truth, with no flights or API
   calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.
   This writes `regrade.csv` and `regrade.json` next to the original results.
 - The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
   real time. `--categories` limits every run; with `--start`, `--repetitions` and `--limit` shorten it.
-- The terminal reports each finished run. The Benchmark page shows the run going (its
+- The terminal reports each finished run. The Evaluation page shows the run going (its
   progress, score and the current flight in 3D) and past runs with every episode, and
   deletes finished runs. Stop, or Hold or Land, cancels the baseline and lands; Ctrl+C lands
   and exits.
@@ -343,13 +366,17 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
 | `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
 | `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
+| `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
+| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with its first plan only |
+| `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:
 
 - `session.started`, link states, and pre-flight checks when the server starts.
 - Task ids, actions, and expectations (target, tolerance, baseline) from the compiled plan
-  and the drone state when each step starts. The strategy is `rule_based` with a retry cap
-  of 1: the executor's one residual correction is reported as `correction.chosen`.
+  and the drone state when each step starts. The executor's
+  own corrections (`residual`, `resend`) and the LLM's (`replan`, followed by `plan.revised`)
+  are reported as `correction.chosen`.
 - `telemetry.sample` at 5 Hz while a run is active or the drone flies, and, in the
   simulator only, `truth.sample` (including world position, heading, and flight state for
   the 3D view) and a ground-truth verdict on each run: did the drone end

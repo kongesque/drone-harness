@@ -424,3 +424,50 @@ describe('session.started benchmark flag', () => {
     expect(idle.session?.benchmark).toBeUndefined()
   })
 })
+
+describe('a revised plan', () => {
+  const base = { runId: 'r1', t: 1 }
+  const plan = (version: number, ids: string[], requiresApproval: boolean) => ({
+    id: 'p1',
+    version,
+    requiresApproval,
+    tasks: ids.map((id) => ({ id, action: { kind: 'land' as const }, label: id, verifiable: true })),
+  })
+  const events = (requiresApproval: boolean): UiEvent[] => [
+    { type: 'session.started', seq: 1, t: 0, schemaVersion: 1, mode: 'real', limits: { maxAltitudeCm: 250, minBatteryPct: 20 } },
+    { ...base, type: 'run.started', seq: 2, instruction: 'x', strategy: 'llm_replan', retryCap: 2 },
+    { ...base, type: 'plan.created', seq: 3, plan: plan(1, ['t1', 't2'], false) },
+    { ...base, type: 'plan.revised', seq: 4, plan: plan(2, ['t1', 't3'], requiresApproval), reason: 'It failed' },
+  ]
+
+  it('waits for approval when the backend asks for it, then flies', () => {
+    const waiting = reduceAll(events(true))
+    expect(waiting.runs.r1.phase).toBe('awaiting_approval')
+    expect(waiting.runs.r1.tasks.t2.status).toBe('replaced')
+    const approved = reduce(waiting, { ...base, type: 'plan.approved', seq: 5, planId: 'p1', by: 'user' })
+    expect(approved.runs.r1.phase).toBe('executing')
+  })
+
+  it('flies at once otherwise', () => {
+    expect(reduceAll(events(false)).runs.r1.phase).toBe('executing')
+  })
+})
+
+describe('a recorded recovery', () => {
+  const run = selectRuns(reduceAll(loadFixture('sim-recovery.llm-replan')))[0]
+
+  it('keeps the failed step, strikes out the steps it replaced, and finishes the new ones', () => {
+    expect(selectTasks(run).map((task) => [task.id, task.status])).toEqual([
+      ['t1', 'verified'],
+      ['t2', 'deviated'],
+      ['t3', 'replaced'],
+      ['t4', 'replaced'],
+      ['t5', 'verified'],
+      ['t6', 'unverified'],
+      ['t7', 'verified'],
+    ])
+    expect(run.tasks.t2.correction).toMatchObject({ source: 'llm', kind: 'replan', attempt: 1 })
+    expect(run.tasks.t2.faults).toHaveLength(2)
+    expect(run.finished?.truth).toBe('success')
+  })
+})

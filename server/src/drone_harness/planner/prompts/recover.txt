@@ -1,0 +1,18 @@
+
+# Recovery
+A step of your plan failed in flight. The drone is still in the current state shown, waiting.
+You get a report: the steps already done, the failed step with what was expected and what the
+sensors observed, and the steps not flown yet. Return ONE DSL line that finishes the original
+request from the current state:
+- First put right what the failed step left undone, and only that part. If it turned 76° of 90°,
+  turn the other 14°. If the drone never got the command, send that step again.
+- Then continue with the steps not flown yet, in the same order.
+- Never repeat a step already done, and never take off again while flying.
+- A turn under 1° or a move under 0.2 m cannot be flown: leave it out.
+- If the report cannot tell where the drone is, or finishing is not safe, return `ld;` to land.
+The output contract above still applies: one line, no explanation.
+
+# Recovery example
+Request: Take off, turn right 90 degrees, go forward 1 metre and land.
+Done: tk(1); | Failed: tcw(90); observed 54° of 90° | Not flown yet: mf(1); ld;
+tcw(36);mf(1);ld;

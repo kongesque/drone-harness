@@ -65,13 +65,13 @@ def ui_limits(envelope: Envelope) -> dict:
 
 def save_limits(path: Path, envelope: Envelope):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(ui_limits(envelope)) + "\n")
+    path.write_text(json.dumps(ui_limits(envelope)) + "\n", encoding="utf-8")
 
 
 def load_limits(path: Path) -> dict:
     """The saved Envelope fields; none if nothing was saved. ValueError if the file cannot be used."""
     try:
-        saved = json.loads(path.read_text())
+        saved = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
     except OSError as exc:

@@ -51,7 +51,7 @@ def test_invalid_motion_is_rejected(distance, speed, acceleration):
 @pytest.fixture
 def flight(monkeypatch):
     clock = SimpleNamespace(now=0.0)
-    monkeypatch.setattr(simulator, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(simulator, "time", SimpleNamespace(perf_counter=lambda: clock.now))
     sim = simulator.SimTello(time_scale=0, noise=False)
     sim.connect()
     sim.send_control_command("takeoff")

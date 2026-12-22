@@ -2,27 +2,44 @@ import { describe, expect, it } from 'vitest'
 import {
   STATUS_LABEL,
   categoryLabel,
-  duration,
+  comparedModels,
+  countsAsScore,
   episodeNote,
   failedCheck,
+  interval,
   percent,
   runDate,
-  runSetup,
-  score,
+  runError,
+  runTitle,
   sortCategories,
-} from './benchmark.ts'
+  unfinished,
+} from './evaluation.ts'
 
-describe('benchmark labels', () => {
+describe('evaluation labels', () => {
   it('scores and rounds, with a dash before anything has finished', () => {
-    expect(score(340, 375)).toBe('340 / 375 · 91%')
-    expect(percent(0, 0)).toBe('—')
+    expect(percent(340, 375)).toBe('91%')
+    expect(percent(0, 0)).toBe('–')
+    expect(interval([0.8712, 0.9349])).toBe('87–93%')
   })
 
-  it('says how long a run took', () => {
-    expect(duration(40)).toBe('40 s')
-    expect(duration(8 * 60 + 10)).toBe('8 min')
-    expect(duration(72 * 60)).toBe('1 h 12 min')
-    expect(duration(120 * 60)).toBe('2 h')
+  it('gives a percentage only to a finished run of the whole suite', () => {
+    expect(countsAsScore({ status: 'completed', completed: 3 })).toBe(false)
+    expect(countsAsScore({ status: 'cancelled', completed: 300 })).toBe(false)
+    expect(countsAsScore({ status: 'completed', completed: 375 })).toBe(true)
+  })
+
+  it('compares every model once, with those only installed at the end', () => {
+    const row = { id: 'ollama/a', local: true, quickCheck: true, harness: null, firstPlan: null }
+    const listed = [
+      { id: 'ollama/a', local: true, available: true, reason: null },
+      { id: 'ollama/b', local: true, available: true, reason: null },
+    ]
+    expect(comparedModels([row], listed)).toEqual([row, { ...row, id: 'ollama/b', quickCheck: false }])
+  })
+
+  it('says why a run ended without the name of the error', () => {
+    expect(runError('OllamaError: Ollama answered 500: not enough memory')).toBe('Ollama answered 500: not enough memory')
+    expect(runError('The server stopped.')).toBe('The server stopped.')
   })
 
   it('dates a run from its start, or its folder name', () => {
@@ -34,13 +51,11 @@ describe('benchmark labels', () => {
     expect(runDate({ id: 'odd', started: null })).toBe('odd')
   })
 
-  it('names the setup, status, and ordered categories', () => {
-    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'deepseek-flash' })).toBe('TT suite · Agentic · deepseek-v4.1-flash')
-    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'deepseek-v4-pro', thinking: 'high' })).toBe(
-      'TT suite · Agentic · deepseek-v4-pro · High thinking',
-    )
-    expect(runSetup({ suite: 'tt', mode: 'agentic', model: 'm', thinking: 'instant' })).toBe('TT suite · Agentic · m')
-    expect(runSetup({ suite: 'full', mode: 'one_shot', model: null })).toBe('Full-length suite · One-shot')
+  it('names a run, its status, and ordered categories', () => {
+    expect(runTitle({ suite: 'tt', mode: 'agentic', model: 'deepseek-flash', thinking: 'instant' })).toBe('deepseek-v4.1-flash')
+    expect(runTitle({ suite: 'tt', mode: 'one_shot', model: 'ollama/m:1b' })).toBe('m:1b, first plan only')
+    expect(runTitle({ suite: 'full', mode: 'agentic', model: null, thinking: 'high' })).toBe('Unknown model, high thinking, full lengths')
+    expect(unfinished({ status: 'cancelled', completed: 2, total: 3 })).toBe('Stopped, 2 of 3 flown')
     expect(categoryLabel('compound')).toBe('Compound')
     expect(STATUS_LABEL.error).toBe('Error')
     expect(
@@ -71,7 +86,7 @@ describe('benchmark labels', () => {
     expect(failedCheck({ name: 'min_path_m', target: 1.5, observed: 0.8234 })).toBe(
       'Path length: needs at least 1.5 m, flew 0.82 m',
     )
-    expect(failedCheck({ name: 'min_yaw_abs_deg', target: 90, observed: null })).toBe('Total turn: needs at least 90°, flew —')
+    expect(failedCheck({ name: 'min_yaw_abs_deg', target: 90, observed: null })).toBe('Total turn: needs at least 90°, flew –')
     expect(failedCheck({ name: 'forbids_tk', target: false, observed: true })).toBe('The plan must not use tk')
     expect(failedCheck({ name: 'requires_hv', target: true, observed: false })).toBe('The plan must use hv')
   })

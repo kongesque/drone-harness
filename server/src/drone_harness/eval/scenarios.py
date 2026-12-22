@@ -48,3 +48,8 @@ def load_scenarios(categories: tuple[str, ...] = CATEGORIES, suite: str = "tt") 
                 timeout_s=float(raw.get("timeout_s", 90)), upstream_command=raw.get("upstream_command", ""),
                 reference_plans=list(raw.get("reference_plans") or [])))
     return scenarios
+
+
+def quick_scenarios(categories: tuple[str, ...] = CATEGORIES, suite: str = "tt") -> list[Scenario]:
+    """The quick check: the first scenario of each category."""
+    return [load_scenarios((category,), suite)[0] for category in categories]

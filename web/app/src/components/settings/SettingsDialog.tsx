@@ -1,17 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { sendCommand } from '@/commands/channel'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
-import { ChevronDown, Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
+import { Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Picker } from '@/components/ui/picker'
 import { DIALOG_SURFACE } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import { useDroneReading } from '@/hooks/useDroneReading'
@@ -48,47 +42,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <span>{label}</span>
       <span className="text-text-secondary tabular-nums">{children}</span>
     </div>
-  )
-}
-
-/** A row's value as a menu of choices. */
-function Picker({
-  label,
-  value,
-  choices,
-  disabled,
-  onChange,
-}: {
-  label: string
-  value: string
-  choices: { value: string; label: string }[]
-  disabled?: boolean
-  onChange: (value: string) => void
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="secondary" aria-label={label} disabled={disabled} className="pr-2.5 font-normal tabular-nums">
-          {choices.find((choice) => choice.value === value)?.label ?? '—'}
-          <ChevronDown className="text-muted-foreground" aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="w-36"
-        onEscapeKeyDown={(event) => {
-          if (requestHoldIfPossible()) event.preventDefault()
-        }}
-      >
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {choices.map((choice) => (
-            <DropdownMenuRadioItem key={choice.value} value={choice.value}>
-              {choice.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 

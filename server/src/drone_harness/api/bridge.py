@@ -39,7 +39,7 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.flight.limits import ui_limits
-from drone_harness.mission import PRESETS, Busy, FlightSession
+from drone_harness.mission import MAX_RECOVERIES, PRESETS, Busy, FlightSession
 from drone_harness.planner.llm import EFFORTS
 
 SCHEMA_VERSION = 1
@@ -150,6 +150,7 @@ def _failure(status: str, reason: str, expected: dict | None, observed: float | 
 class _Task:
     id: str
     step: Step
+    attempt: int = 0          # 0 in the plan first approved; else the recovery that added it
     command_id: str | None = None
     expected: dict | None = None
     started: bool = False
@@ -162,10 +163,13 @@ class _Run:
     started_t: int
     tasks: list[_Task] = field(default_factory=list)
     plan_id: str | None = None
+    version: int = 1
+    task_ids: itertools.count = field(default_factory=lambda: itertools.count(1))
     current: int | None = None
     llm_ms: int = 0
     rejections: int = 0
     corrections: int = 0
+    recovering: bool = False  # a step failed and the LLM is being asked how to go on
     approved_t: int | None = None
     finished: bool = False
     expected_final: PoseState | None = None
@@ -210,6 +214,8 @@ class ContractBridge:
         self._drone_checks: dict[str, tuple[str, str]] = {}
         self._stop = threading.Event()
         self._start_session()
+        if self.mode == "sim":
+            self.drone.tello.on_fault = self._fault_injected
         session.events.subscribe(self._on_session_event)
         self._sampler = threading.Thread(target=self._sample_loop, name="contract-telemetry", daemon=True)
         self._sampler.start()
@@ -429,15 +435,16 @@ class ContractBridge:
             chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
             if chat is not None:
                 chat.runs.add(run.id)
-            self._emit("run.started", runId=run.id, instruction=e["instruction"], strategy="rule_based",
-                       retryCap=1, **model, **({"chatId": chat.id} if chat else {}))
+            self._emit("run.started", runId=run.id, instruction=e["instruction"], 
+                       strategy=self.session.strategy, retryCap=self._retry_cap(run), **model, **({"chatId": chat.id} if chat else {}))
             return
         run = self._runs.get(e.get("runId"))
         if run is None:
             return
         rid = run.id
         if kind == "llm.call_started":
-            self._emit("llm.call_started", runId=rid, callId=f"c{e['callId']}", purpose="plan")
+            self._emit("llm.call_started", runId=rid, callId=f"c{e['callId']}",
+                       purpose="correct" if run.recovering else "plan")
         elif kind == "llm.call_finished":
             latency = int(e.get("latency_ms") or 0)
             run.llm_ms += latency
@@ -458,10 +465,15 @@ class ContractBridge:
                        options=e.get("options", []), timeoutS=e.get("timeoutS"))
         elif kind == "plan.created":
             self._plan_created(run, e)
+        elif kind == "recovery.started":
+            run.recovering = True
+        elif kind == "recovery.planned":
+            self._plan_recovered(run, e)
         elif kind == "plan.approved":
             if run.plan_id:
-                run.approved_t = self._now()
-                run.start_truth = self._truth()
+                if run.approved_t is None:  # a recovery goes on with the flight already under way
+                    run.approved_t = self._now()
+                    run.start_truth = self._truth()
                 self._emit("plan.approved", runId=rid, planId=run.plan_id,
                            by="user" if e.get("by") == "operator" else "auto")
         elif kind == "task.started":
@@ -477,7 +489,7 @@ class ContractBridge:
         except PlanError:
             return
         run.plan_id = f"p{run.id[1:]}"
-        run.tasks = [_Task(f"t{i + 1}", step) for i, step in enumerate(steps)]
+        run.tasks = [_Task(f"t{next(run.task_ids)}", step) for step in steps]
         # Takeoff resets the driver's position estimate and heading reference, so a plan
         # flown from the ground starts at the origin of a new takeoff frame.
         flying = self.drone.flying
@@ -491,6 +503,26 @@ class ContractBridge:
             run.expected_final = check_plan(steps, start, self.session.envelope).final
         except PlanError:
             run.expected_final = None
+        self._emit("plan.created", runId=run.id,
+                   plan=self._plan(run, e["dsl"], self.session.require_approval))
+
+    def _plan_recovered(self, run: _Run, e: dict):
+        """The LLM replanned after a failed step: the steps flown stay, and its plan follows them.
+        The run is still judged by where the first plan should have ended."""
+        run.recovering = False
+        if not run.tasks:
+            return
+        kept, dsl = e["kept"], e["dsl"]
+        run.corrections += 1
+        run.version += 1
+        self._emit("correction.chosen", runId=run.id, taskId=run.tasks[kept - 1].id, attempt=e["attempt"],
+                   source="llm", kind="replan", rationale=f"New plan for the rest: {dsl}")
+        run.tasks = run.tasks[:kept] + [_Task(f"t{next(run.task_ids)}", step, e["attempt"])
+                                        for step in compile_plan(dsl)]
+        self._emit("plan.revised", runId=run.id, reason=e.get("reason", ""),
+                   plan=self._plan(run, dsl, e["requiresApproval"]))
+
+    def _plan(self, run: _Run, dsl: str, requires_approval: bool) -> dict:
         tasks = []
         for task in run.tasks:
             action, label = describe_step(task.step)
@@ -499,10 +531,23 @@ class ContractBridge:
             verifiable = step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o") or (
                 self.session.envelope.mission_pads and sideways)
             tasks.append({"id": task.id, "action": action, "label": label, "verifiable": verifiable})
-        requires = self.session.require_approval
-        self._emit("plan.created", runId=run.id, plan={
-            "id": run.plan_id, "version": 1, "tasks": tasks, "requiresApproval": requires,
-            "dsl": e["dsl"]})  # no rationale: the DSL would only repeat the steps
+        return {"id": run.plan_id, "version": run.version, "tasks": tasks, "requiresApproval": requires_approval,
+                "dsl": dsl}  # no rationale: the DSL would only repeat the steps
+
+    def _retry_cap(self, run: _Run) -> int:
+        """How many corrections a step may get: the rule's one, or the LLM's for the run on top."""
+        strategy = self.session.strategy
+        if strategy == "open_loop":
+            return 0
+        return MAX_RECOVERIES if strategy == "llm_replan" and run.source == "operator" else 1
+
+    def _fault_injected(self, description: str):
+        """The simulator hit a command with a fault armed on purpose (see drone/faults.py)."""
+        run = self._latest
+        if run is None or run.finished:
+            return
+        task = {} if run.current is None else {"taskId": run.tasks[run.current].id}
+        self._emit("fault.injected", runId=run.id, faultId="simulated", description=description, **task)
 
     def _task_started(self, run: _Run, e: dict):
         index = e.get("index")
@@ -511,9 +556,10 @@ class ContractBridge:
         task = run.tasks[index]
         run.current = index
         task.started = True
-        task.expected = expectation(task.step, self.drone.height(), self.drone.yaw())
+        task.expected = (None if self.session.strategy == "open_loop" else
+                         expectation(task.step, self.drone.height(), self.drone.yaw()))
         task.command_id = f"{task.id}.{run.id}"
-        self._emit("task.started", runId=run.id, taskId=task.id, attempt=0, expected=task.expected)
+        self._emit("task.started", runId=run.id, taskId=task.id, attempt=task.attempt, expected=task.expected)
         self._emit("command.sent", runId=run.id, taskId=task.id, commandId=task.command_id, raw=task.step.rendered)
 
     def _task_finished(self, run: _Run, e: dict):
@@ -560,6 +606,11 @@ class ContractBridge:
         elif expected and expected["metric"] == "yaw_delta_deg" and "yaw_deg" in observed_raw:
             observed = round(_wrap(observed_raw["yaw_deg"] - expected["baseline"]), 1)
             residual = round(_wrap(expected["target"] - observed), 1)
+        if e.get("resent"):
+            run.corrections += 1
+            self._emit("correction.chosen", runId=run.id, taskId=task.id, attempt=run.corrections,
+                       source="rule", kind="resend", ruleId="resend_once",
+                       rationale="No reply came and the drone had not moved, so the command was sent once more.")
         if e.get("corrected"):
             run.corrections += 1
             self._emit("correction.chosen", runId=run.id, taskId=task.id, attempt=run.corrections,
@@ -572,7 +623,8 @@ class ContractBridge:
         if verdict == "deviated":
             self._emit("diagnosis.created", runId=run.id, taskId=task.id,
                        failure=_failure(status, reason, expected, observed),
-                       summary=f"{reason}. The plan stopped here; the drone holds its position.")
+                       summary=f"{reason.rstrip('.')}. " + ("The drone holds its position." if self.drone.flying else
+                                                             "The drone is on the ground."))
 
     def _run_finished(self, run: _Run, e: dict):
         run.finished = True

@@ -4,13 +4,14 @@ import threading
 
 import pytest
 
+from conftest import speed
 from drone_harness.api.bridge import _failure
 from drone_harness.drone import DroneError, SimTello, TelloDriver, simulator
 from drone_harness.drone.driver import PAD_WAIT_S
 from drone_harness.drone.pads import LAYOUT, PadFix, PadTracker, moved, parse_fix
 from drone_harness.flight import compile_plan, execute, executor
 
-SCALE = 0.005
+SCALE = speed(0.005)
 
 
 class Sim(SimTello):

@@ -72,7 +72,7 @@ class TruthRecorder:
         self._thread = threading.Thread(target=self._run, name="truth-recorder", daemon=True)
 
     def __enter__(self):
-        self._t0 = time.monotonic()
+        self._t0 = time.perf_counter()
         self._sample()
         self._thread.start()
         return self
@@ -84,7 +84,7 @@ class TruthRecorder:
 
     def _sample(self):
         truth = self.sim.truth()
-        self.samples.append({"t": round((time.monotonic() - self._t0) / self.time_scale, 3),
+        self.samples.append({"t": round((time.perf_counter() - self._t0) / self.time_scale, 3),
                              "x": round(truth["x"], 4), "y": round(truth["y"], 4), "z": round(truth["z"], 4),
                              "yaw": round(truth["yaw"], 2), "flying": truth["flying"],
                              "active": bool(self.active())})

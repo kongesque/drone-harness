@@ -1,0 +1,4 @@
+# Windows' cmd misreads a batch file with Unix line endings.
+*.bat text eol=crlf
+# Filled in with the commit when GitHub makes a zip, which has no .git to ask.
+server/src/drone_harness/eval/commit.txt export-subst

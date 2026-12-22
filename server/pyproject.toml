@@ -23,7 +23,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-drone_harness = ["planner/prompts/*.txt", "eval/scenarios/*.json", "eval/scenarios/full/*.json"]
+drone_harness = ["planner/prompts/*.txt", "eval/scenarios/*.json", "eval/scenarios/full/*.json", "eval/commit.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

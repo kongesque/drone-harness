@@ -55,8 +55,19 @@ flowchart TD
     Check -->|Correction unnecessary or unavailable| Result{Step result}
     Correct --> Result
     Result -->|Accepted and more steps remain| Ready
-    Result -->|Last step finished, failure, or cancellation| Report
+    Result -->|Last step finished or cancellation| Report
+    Result -->|Step failed| Replan{LLM replanning on and a try left}
+    Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, review, approval]
+    Replan -->|No| Report
+    Recovery -->|Accepted| Ready
+    Recovery -->|None| Report
 ```
+
+When a step fails, the drone hovers and the planner is told what was expected, what the
+sensors observed, and which steps are left. Its recovery plan passes the same envelope
+check and review as any plan. A run gets at most two recoveries, then stops and reports
+why. This is on by default in the simulator (`--strategy llm_replan`). On the real drone
+it must be asked for, and the operator approves every recovery plan.
 
 The same driver interface serves the simulator and the physical TT. For a
 horizontal move, the executor still verifies height using fresh telemetry. It marks
@@ -106,12 +117,13 @@ For plain-English commands, run `cp server/.env.example server/.env`, add your
 (cd web/app && pnpm test)
 ```
 
-## Benchmark
+## Evaluation
 
 Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
-(simple, compound, complex) in the simulator and grades each flight. Needs `DEEPSEEK_API_KEY`.
+(simple, compound, complex) in the simulator and grades each flight. DeepSeek models need
+`DEEPSEEK_API_KEY`; local models need [Ollama](https://ollama.com) running.
 
-It runs as a benchmark server, in place of the normal one (stop that first: both use port 8766).
+It runs as an evaluation server, in place of the normal one (stop that first: both use port 8766).
 
 **From the web UI**
 
@@ -120,9 +132,16 @@ cd server
 .venv/bin/python -m drone_harness --baseline
 ```
 
-**Benchmark** appears in the web UI's sidebar. Pick a model, thinking level and size (Quick
-check: 3 episodes, or Full: 75 scenarios × 5), press **Start**, and watch the flight in 3D, the
-score by category, and why each episode failed. Delete old runs from their page.
+**Evaluation** appears in the web UI's sidebar.
+
+- **Models** shows the simulator in 3D and compares the models, with the harness and with their first
+  plan only. Press **New run**, pick a model, plan, thinking level and size (Quick check: 3 flights,
+  or Full: 75 scenarios × 5), and press **Start** to watch the flights. Open a run to see its scores
+  and why each flight failed, or to delete it.
+- **Feedback** shows the experiment with simulated faults.
+
+The full comparison and the feedback experiment are flown from the terminal: see
+[docs/evaluation.md](docs/evaluation.md).
 
 **From the terminal**
 
@@ -135,7 +154,7 @@ DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start   
 ```
 
 The terminal prints the score when the run ends; Ctrl+C stops it. The run also shows on the
-Benchmark page if the web UI is open.
+Evaluation page if the web UI is open.
 
 Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
 `--categories`, `--one-shot`, `--regrade`) are in the

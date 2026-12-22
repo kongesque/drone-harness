@@ -26,7 +26,7 @@ export interface ChatList {
   /** The chat new runs go into, or null until the next run opens one. */
   current: string | null
   chats: ChatSummary[]
-  /** True on a benchmark server (started with --baseline): the sidebar offers Benchmark. */
+  /** True on an evaluation server (started with --baseline): the sidebar offers Evaluation. */
   benchmark: boolean
 }
 

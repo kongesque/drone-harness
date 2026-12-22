@@ -13,7 +13,7 @@ export const MODELS: readonly ModelOption[] = [
   { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro', short: 'Pro' },
 ]
 
-/** The name to show for an id the server reports. An id the list does not know shows as is. */
+/** The name to show for an id the server reports: a local model by its name in Ollama. */
 export function modelName(id: string): string {
-  return MODELS.find((model) => model.id === id)?.name ?? id
+  return MODELS.find((model) => model.id === id)?.name ?? id.replace(/^ollama\//, '')
 }

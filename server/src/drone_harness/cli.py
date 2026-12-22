@@ -30,14 +30,18 @@ def main(argv: list[str] | None = None) -> int:
     approval.add_argument("--no-approve", dest="approve", action="store_false",
                           help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
     parser.add_argument("--no-review", action="store_true", help="Skip the LLM plan-review pass")
+    parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
+                        help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
+                             "corrects or resends it once, then stops; llm_replan then also asks the LLM for a new "
+                             "plan, up to twice. Default: llm_replan in the simulator, rule_based on the drone")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
     parser.add_argument("--speed", type=int,
                         help="Move speed in cm/s, 10–100 (default 50, or as set in Settings, Safety)")
     baseline = parser.add_argument_group("baseline evaluation (simulator only)")
     baseline.add_argument("--baseline", action="store_true",
-                          help="Benchmark server: start runs of the 75-scenario suite from the web UI's Benchmark "
-                               "page, flown in the simulator and graded from ground truth")
+                          help="Evaluation server: the web UI's Evaluation page shows the experiments' results and "
+                               "starts runs of the 75-scenario suite, flown in the simulator")
     baseline.add_argument("--start", action="store_true",
                           help="With --baseline: start a run right away with the options below (no UI needed)")
     baseline.add_argument("--suite", choices=("tt", "full"), default="tt",
@@ -56,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--start needs --baseline")
     if args.baseline and args.drone:
         parser.error("--baseline runs in the simulator only")
+    if args.drone and args.strategy == "open_loop":
+        parser.error("open_loop is for the simulator only")
     if args.time_scale <= 0:
         parser.error("--time-scale must be positive")
     # Baseline flight areas fit the suite's reference plans (tt: 3.0 m high, 3.9 m out; full: 6.0 m, 7.8 m).
@@ -89,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from drone_harness.planner import Planner, api_key, create_client
+    from drone_harness.planner import create_planner
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
@@ -115,9 +121,9 @@ def main(argv: list[str] | None = None) -> int:
           f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}, "
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
-    planner = Planner(create_client(), envelope=envelope) if api_key() else None
+    planner = create_planner(envelope)
     if planner is None:
-        print("No DEEPSEEK_API_KEY in .env: presets and /dsl plans work; natural language is off.")
+        print("No DEEPSEEK_API_KEY in .env, nor a local model: presets and /dsl plans work; natural language is off.")
 
     def open_drone(drone_kind: str) -> TelloDriver:
         # The envelope's speed, which Settings may have changed since the server started.
@@ -135,7 +141,9 @@ def main(argv: list[str] | None = None) -> int:
         approve = (True if args.approve else
                    False if args.approve is False and drone.kind == kind else None)
         return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
-                             review=not args.no_review, runtime_dir=ROOT / "runtime")
+                             review=not args.no_review,
+                             # A strategy named for one drone does not follow a switch to the other.
+                             strategy=args.strategy if drone.kind == kind else None, runtime_dir=ROOT / "runtime")
 
     def drone_nearby() -> bool:
         # Only the drone's own Wi-Fi can be told apart; on a custom host or without `ip`, say no.
@@ -179,9 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"HTTP API: {app.url}  (Ctrl+C lands and quits)", flush=True)
     print("Start the React UI separately; see web/README.md.", flush=True)
     if args.baseline:
-        if planner is None:
+        if planner is None and args.start:
             app.shutdown()
-            print("--baseline needs DEEPSEEK_API_KEY in .env.", file=sys.stderr)
+            print("--start needs DEEPSEEK_API_KEY or an ollama/ model in .env.", file=sys.stderr)
             return 1
         from drone_harness.eval import BenchmarkHost
 
@@ -197,10 +205,10 @@ def main(argv: list[str] | None = None) -> int:
                                  on_session=lambda s: setattr(app, "session", s), on_done=finished)
         except ValueError as exc:
             app.shutdown()
-            print(f"Could not configure the benchmark server: {exc}", file=sys.stderr)
+            print(f"Could not configure the evaluation server: {exc}", file=sys.stderr)
             return 1
         app.benchmark = host
-        print(f"Benchmark server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
+        print(f"Evaluation server ({args.suite} suite, flight area {args.max_height} m high, {args.max_radius} m out). "
               f"Results go to {host.root}", flush=True)
         if args.start:
             try:
@@ -212,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Baseline: {runner.progress['total']} episodes ({runner.progress['mode']}, "
                   f"{runner.progress['model']}). Results: {runner.folder}", flush=True)
         else:
-            print("Open Benchmark in the web UI to choose a model and start a run.", flush=True)
+            print("Open Evaluation in the web UI (/evaluation) to see results and start a run.", flush=True)
     try:
         app.serve_forever()
     except KeyboardInterrupt:

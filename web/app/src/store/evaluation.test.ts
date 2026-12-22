@@ -3,10 +3,10 @@ import { startChatSync, useChatsStore } from './chats.ts'
 import { startFollowingServerSession } from './droneSwitch.ts'
 import { useLiveStore } from './live.ts'
 import { useMissionStore } from './mission.ts'
-import { goToBenchmark } from './navigation.ts'
+import { goToEvaluation } from './navigation.ts'
 import { showPage, usePageStore } from './page.ts'
 
-describe('benchmark session and navigation state', () => {
+describe('evaluation session and navigation state', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     useMissionStore.getState().replace([])
@@ -20,7 +20,7 @@ describe('benchmark session and navigation state', () => {
     useLiveStore.setState({ active: false, since: 0 })
   })
 
-  it('skips saved-chat refreshes across benchmark episodes and refreshes on an interactive session', () => {
+  it('skips saved-chat refreshes across evaluation episodes and refreshes on an interactive session', () => {
     let refreshes = 0
     vi.spyOn(useChatsStore.getState(), 'refresh').mockImplementation(async () => {
       refreshes++
@@ -51,7 +51,7 @@ describe('benchmark session and navigation state', () => {
     vi.advanceTimersByTime(500)
     expect(refreshes).toBe(0)
 
-    // Next episode replaces the session with another benchmark session: still no chat refresh.
+    // Next episode replaces the session with another evaluation session: still no chat refresh.
     useMissionStore.getState().push([
       {
         type: 'session.started',
@@ -83,10 +83,10 @@ describe('benchmark session and navigation state', () => {
     stopSession()
   })
 
-  it('replaces history when returning to the benchmark list after deleting a run', () => {
+  it('replaces history when returning to the model comparison after deleting a run', () => {
     const pushed: string[] = []
     const replaced: string[] = []
-    const location = { pathname: '/benchmark' }
+    const location = { pathname: '/evaluation' }
     vi.stubGlobal('window', {
       location,
       history: {
@@ -101,13 +101,13 @@ describe('benchmark session and navigation state', () => {
       },
     })
 
-    goToBenchmark('20261220_140301')
-    expect(pushed).toEqual(['/benchmark/20261220_140301'])
-    expect(usePageStore.getState().page).toEqual({ kind: 'benchmark', id: '20261220_140301' })
+    goToEvaluation({ id: '20261220_140301' })
+    expect(pushed).toEqual(['/evaluation/20261220_140301'])
+    expect(usePageStore.getState().page).toEqual({ kind: 'evaluation', tab: 'models', id: '20261220_140301' })
 
-    goToBenchmark(null, { replace: true })
-    expect(replaced).toEqual(['/benchmark'])
-    expect(pushed).toEqual(['/benchmark/20261220_140301'])
-    expect(usePageStore.getState().page).toEqual({ kind: 'benchmark', id: null })
+    goToEvaluation({ replace: true })
+    expect(replaced).toEqual(['/evaluation'])
+    expect(pushed).toEqual(['/evaluation/20261220_140301'])
+    expect(usePageStore.getState().page).toEqual({ kind: 'evaluation', tab: 'models', id: null })
   })
 })

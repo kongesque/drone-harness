@@ -1,0 +1,112 @@
+# Running the final evaluation
+
+Everything here flies in the simulator. Both experiments show their progress, write results as
+they go, and continue where they stopped when the same command is run again.
+
+## Local models, on the Windows computer
+
+You need Windows 11, about 30 GB of free disk space, and an NVIDIA GPU with 8 GB.
+
+1. Install [Ollama](https://ollama.com/download/windows) and start it. Do not update it until all
+   runs are finished.
+2. Install uv: open PowerShell and run `winget install --id=astral-sh.uv -e`.
+3. Download the project's `eval-v1` version as a zip from GitHub (Tags, `eval-v1`, zip) and
+   extract it to a short path such as `C:\drone-harness`.
+4. Close games, browsers and other programs that use the GPU.
+5. Double-click `server\scripts\run-models.bat`.
+
+It downloads five models (24 GB), checks each one on three scenarios, and then flies the full
+suite: 75 scenarios × 5, with the harness and with the model's first plan only. That is 750
+flights per model. Leave the computer on and plugged in. The window shows the time left.
+
+| You see | Do this |
+|---|---|
+| `95% on the GPU` or more | Good |
+| Less than 95% | It works but is slow. Close other programs and start again |
+| `PROBLEM:` | Send a photo of the window. Models without a problem still run |
+| `fail` in the quick check | Nothing: a wrong plan is a result |
+| `Send this file now:` | Send that zip. The rest keeps running |
+
+To stop, press Ctrl+C once and wait. Double-click the file again to go on. Do not change or move
+the files in `server\runtime\models` in between.
+
+Options go after the file name in a terminal, for example `run-models.bat --quick` for only the
+check, or `run-models.bat --models qwen3.5:9b-q4_K_M` for one model.
+
+On macOS and Linux, from `server/` with the [setup](../server/README.md) done:
+`.venv/bin/python -m drone_harness.eval models`.
+
+## DeepSeek
+
+With `DEEPSEEK_API_KEY` in `server/.env`, from `server/`:
+
+```bash
+.venv/bin/python -m drone_harness.eval models --models deepseek-flash   # the reference model
+.venv/bin/python -m drone_harness.eval feedback                         # the feedback experiment
+```
+
+Results go to `server/runtime/models/` and `server/runtime/feedback/<time>/`; each has a
+`summary.md` with the tables. To go on with a stopped feedback run, name its folder with `--out`.
+To put the local results in the same table, extract their zips into `server/runtime/models/` and run
+the first command again.
+
+## See the results in the web UI
+
+From `server/`, start the evaluation server and open the web UI's **Evaluation** page:
+
+```bash
+.venv/bin/python -m drone_harness --baseline
+```
+
+**Models** and **Feedback** read the results folders, also while an experiment is still running.
+There is nothing to import: extract a `results-<model>.zip` from the other computer into
+`server/runtime/models/` and its model shows up. A model that has only flown the quick check shows
+counts, such as 3 / 3, and gets a percentage when all 375 flights are in.
+
+**New run** on that page flies a single run to watch in 3D. Its result is listed on the page but is
+not part of the comparison.
+
+## What is measured
+
+**Models.** The 75 Talk-to-Fly scenarios at TT scale, five times each, without faults, thinking off.
+*Harness* is the whole pipeline: plan, flight-area check, LLM review, step checks, replanning. *First
+plan only* flies the first plan as written, with the step checks but no review or replanning. The
+main score needs both the Talk-to-Fly requirements and a flown path that follows a reference plan
+(see [the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
+apart, so a setup fault does not look like a bad model.
+
+**Feedback.** Ten missions × six tests × four repeats = 240 flights for each of three strategies,
+which start from the same correct plan and meet the same faults with the same random seed.
+
+| Test | What the simulator does |
+|---|---|
+| No fault | Flies normally |
+| Lost command | The first turn or climb command never arrives, once or twice in a row |
+| Lost reply | That command is flown, but its reply never arrives |
+| Incomplete turn or climb | Only 60% of it is flown, once or twice in a row |
+| Incomplete sideways move | Only 60% of the first or last horizontal move is flown, without pads |
+| Noisy telemetry | Height and heading readings are off by a random error: a standard deviation of 5 cm and 3°, or twice that |
+
+| Strategy | When a step fails |
+|---|---|
+| `open_loop` | Nothing is checked; it flies on |
+| `rule_based` | The executor corrects it or sends it again, once; then the plan stops |
+| `llm_replan` | The same, and then the LLM plans the rest, at most twice |
+
+A flight passes when the simulator's true position shows the path flown in order within 0.3 m, the
+end within 0.3 m and 10°, landed, inside the flight limits. What the harness reports does not
+count, and a flight it calls completed that did not pass is counted as "said done, but was not".
+The harness and the LLM never see the true position or that a fault was injected.
+
+An extra test, outside those counts, pushes the drone 0.4 m sideways with mission pads on. It is
+judged by where the drone ends: the push alone takes it further off the path than the tolerance.
+
+**Know when reading the results**
+
+- Faults were chosen so that a fault nobody repairs fails the flight. Success rates here say how
+  strategies compare on these faults, not how often a real drone fails.
+- Without pads the TT cannot measure horizontal distance, so no strategy can notice an incomplete
+  sideways move.
+- The checks allow 0.2 m in height and 8° in heading, and two small errors can add up to more than
+  0.3 m.
+- The simulator is a simple motion model ([its limits](simulator.md)).
