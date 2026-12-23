@@ -10,7 +10,7 @@ You need Windows 11, about 30 GB of free disk space, and an NVIDIA GPU with 8 GB
 1. Install [Ollama](https://ollama.com/download/windows) and start it. Do not update it until all
    runs are finished.
 2. Install uv: open PowerShell and run `winget install --id=astral-sh.uv -e`.
-3. Download the project's `eval-v1` version as a zip from GitHub (Tags, `eval-v1`, zip) and
+3. Download the project's `eval-v2` version as a zip from GitHub (Tags, `eval-v2`, zip) and
    extract it to a short path such as `C:\drone-harness`.
 4. Close games, browsers and other programs that use the GPU.
 5. Double-click `server\scripts\run-models.bat`.
