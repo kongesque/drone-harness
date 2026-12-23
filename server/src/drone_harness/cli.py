@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import queue
 import shutil
 import signal
 import sys
 import threading
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from drone_harness.drone.faults import ShortTurns
+
 
 def _project_dir() -> Path:
     """server/ when run from a source checkout (holds .env and runtime/), else the current folder."""
@@ -15,10 +21,44 @@ def _project_dir() -> Path:
 
 
 ROOT = _project_dir()
+RECOVERY = {"open_loop": "nothing is checked", "rule_based": "the rules correct it, then the plan stops",
+            "llm_replan": "the rules correct it once, then the LLM plans the rest"}
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="drone-harness", description=__doc__)
+class Terminal:
+    """Prints what the operator must see of the runs: the test fault, and where each run is saved. From its
+    own thread, so a terminal that is stopped (Ctrl+S) never holds up a flight."""
+
+    def __init__(self):
+        self._lines: queue.SimpleQueue = queue.SimpleQueue()
+        threading.Thread(target=self._write, name="terminal", daemon=True).start()
+
+    def _write(self):
+        while True:
+            print(self._lines.get(), flush=True)
+
+    def follow(self, session):
+        """Say what `session` flies and how, then report its runs."""
+        name = "RoboMaster TT (real drone)" if session.drone.kind == "tt" else "Simulator"
+        cut = session.drone.short_turns
+        self._lines.put(f"Flying: {name}. When a step fails ({session.strategy}): {RECOVERY[session.strategy]}.\n"
+                        + (f"*** TEST FAULT IS ON: {cut}. This is not a normal flight. ***" if cut else
+                           "Test fault: off."))
+        session.events.subscribe(self._on_event)
+
+    def _on_event(self, event: dict):
+        if event["type"] == "run.started" and event.get("test_fault"):
+            self._lines.put(f"*** Run {event['runId']}: TEST FAULT IS ON: {event['test_fault']}. ***")
+        elif event["type"] == "fault.injected":
+            self._lines.put(f"*** Run {event['runId']}: {event['summary']}. ***")
+        elif event["type"] == "run.finished":
+            saved = f" Saved in {event['record']}" if event.get("record") else ""
+            self._lines.put(f"Run {event['runId']} {event['outcome']}: {event['summary']}{saved}")
+
+
+def _parse(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="drone-harness", description=__doc__,
+                                     allow_abbrev=False)  # `--test` must not turn the test fault on
     parser.add_argument("--drone", action="store_true",
                         help="Start on the real RoboMaster TT (join its Wi-Fi first). Default: start on the "
                              "built-in simulator; the web UI can switch either way")
@@ -34,6 +74,14 @@ def main(argv: list[str] | None = None) -> int:
                              "corrects or resends it (up to three times in the simulator when named here, else "
                              "once), then stops; llm_replan then also asks the LLM for a new "
                              "plan, up to twice. Default: llm_replan in the simulator, rule_based on the drone")
+    parser.add_argument("--test-short-turns", action="store_true",
+                        help="Test only: cut the first turns after each takeoff short on purpose, so a recovery can "
+                             "be shown. Holds for the drone this server starts on, until the server stops")
+    parser.add_argument("--short-turn-percent", type=int, metavar="N",
+                        help="With --test-short-turns: how much of the turn is flown, 10-90 (default 60)")
+    parser.add_argument("--short-turn-times", type=int, metavar="N",
+                        help="With --test-short-turns: how many turns in a row are cut, 1-5 (default 2: the turn "
+                             "and its automatic correction)")
     parser.add_argument("--max-height", type=float, help="Height limit in metres (default 2.5)")
     parser.add_argument("--max-radius", type=float, help="Distance limit from takeoff in metres (default 5)")
     parser.add_argument("--speed", type=int,
@@ -41,12 +89,37 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.drone and args.strategy == "open_loop":
         parser.error("open_loop is for the simulator only")
-    given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius),
+    percent, times = args.short_turn_percent, args.short_turn_times
+    if not args.test_short_turns and (percent is not None or times is not None):
+        parser.error("--short-turn-percent and --short-turn-times need --test-short-turns")
+    args.short_turn_percent = percent = 60 if percent is None else percent
+    args.short_turn_times = times = 2 if times is None else times
+    if not 10 <= percent <= 90 or not 1 <= times <= 5:
+        parser.error("--short-turn-percent must be 10-90 and --short-turn-times 1-5")
+    args.given = {name for name, value in (("max_height_m", args.max_height), ("max_radius_m", args.max_radius),
                                       ("speed_cm_s", args.speed)) if value is not None}
     args.max_height = 2.5 if args.max_height is None else args.max_height
     args.max_radius = 5.0 if args.max_radius is None else args.max_radius
     if args.speed is not None and not 10 <= args.speed <= 100:
         parser.error("--speed must be 10–100 cm/s")
+    args.kind = "tt" if args.drone else "sim"
+    return args
+
+
+def _named_for(args: argparse.Namespace, kind: str) -> tuple[bool | None, str | None, ShortTurns | None]:
+    """The approval, the strategy and the test fault for a session on the drone `kind`. What was named on the
+    command line is for the drone the server started on: it does not follow a switch to the other, except
+    --approve, which asks everywhere. Without --approve or --no-approve, Settings decides."""
+    from drone_harness.drone.faults import TURNS, Fault, ShortTurns
+
+    if kind != args.kind:
+        return True if args.approve else None, None, None
+    cut = ShortTurns(Fault("short", TURNS, times=args.short_turn_times, amount=args.short_turn_percent / 100))
+    return args.approve, args.strategy, cut if args.test_short_turns else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse(argv)
 
     from dotenv import load_dotenv
 
@@ -59,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     from drone_harness.api.server import WebApp
     from drone_harness.mission import FlightSession
 
-    kind = "tt" if args.drone else "sim"
+    kind = args.kind
     envelope = Envelope(max_height_m=args.max_height, max_radius_m=args.max_radius)
     if args.speed is not None:
         envelope.speed_cm_s = args.speed
@@ -70,13 +143,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ignoring the saved flight limits, using the defaults. {exc}", file=sys.stderr)
         saved = {}
     for name, value in saved.items():
-        if name not in given:  # a limit named on the command line wins
+        if name not in args.given:  # a limit named on the command line wins
             setattr(envelope, name, value)
     print(f"Flight limits: {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out, takeoff from "
           f"{envelope.min_battery_pct}% battery, landing at {envelope.land_battery_pct}%, "
           f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}, "
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
+    terminal = Terminal()
     planner = create_planner(envelope)
     if planner is None:
         print("No DEEPSEEK_API_KEY in .env, nor a local model: presets and /dsl plans work; natural language is off.")
@@ -92,13 +166,11 @@ def main(argv: list[str] | None = None) -> int:
         return opened
 
     def new_session(drone: TelloDriver) -> FlightSession:
-        # --approve asks everywhere, and --no-approve skips asking on the drone this server started
-        # with. Otherwise Settings decides: the drone asks unless Approve plans is off there.
-        approve = (True if args.approve else
-                   False if args.approve is False and drone.kind == kind else None)
-        return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
-                             # A strategy named for one drone does not follow a switch to the other.
-                             strategy=args.strategy if drone.kind == kind else None, runtime_dir=ROOT / "runtime")
+        approve, strategy, drone.short_turns = _named_for(args, drone.kind)
+        session = FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
+                                strategy=strategy, runtime_dir=ROOT / "runtime")
+        terminal.follow(session)
+        return session
 
     def drone_nearby() -> bool:
         # Only the drone's own Wi-Fi can be told apart; on a custom host or without `ip`, say no.

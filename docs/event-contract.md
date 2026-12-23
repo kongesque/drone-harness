@@ -32,7 +32,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `task.started` | A task began, with the **expectation** the verifier derived in code (target, tolerance, baseline), or null if unverifiable |
 | Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
 | Run | `command.sent`, `command.result` | The raw drone command and its outcome |
-| Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
+| Run | `fault.injected` | A fault was injected on purpose: `faultId` is `simulated` (the simulator's) or `short_turns` (the server was started with `--test-short-turns`, also on the real drone; `run.started` then carries `fault`). The UI must label it |
 | Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch. While mission pads are on, `missionPad` is the number of the pad in view, or null when none is; it is left out without a reading (pads off, old telemetry, or a real drone on the ground that sees none: it is too close to its pad) |
 | Run | `truth.sample` | Simulator ground truth: altitude and relative yaw; optionally `xCm`, `yCm`, `headingDeg`, `flying`, `pitchDeg`, and `rollDeg` for the 3D view. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |

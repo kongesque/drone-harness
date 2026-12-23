@@ -28,6 +28,7 @@ import time
 
 from .camera import TelloCamera
 from .connection import battery_reply
+from .faults import ShortTurns
 from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, pad_fields, parse_fix
 
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
@@ -176,6 +177,10 @@ class TelloDriver:
         self._emergency = threading.Event()
         self._halted_at = float("-inf")
         self._keepalive: threading.Thread | None = None
+        # A test, off unless the server was started with `--test-short-turns`: turns cut short on purpose
+        # (see faults.ShortTurns). `on_short_turn(asked, sent)` hears of each, for the run's log.
+        self.short_turns: ShortTurns | None = None
+        self.on_short_turn = lambda asked, sent: None
         self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
         self.notices: deque[str] = deque(maxlen=20)
         self.camera = TelloCamera(self._send_camera, tello.get_udp_video_address) if kind == "tt" else None
@@ -363,14 +368,18 @@ class TelloDriver:
             self._may_send(command, cancel)
             if self.emergency_requested and command != "land":
                 raise DroneError("Emergency stop was used. Restart the flight server to fly again.")
+            sent = command if self.short_turns is None else self.short_turns.apply(command)
+            if sent != command:
+                self.on_short_turn(command, sent)
             try:
-                self.tello.send_control_command(command, timeout=_seconds(timeout))
+                self.tello.send_control_command(sent, timeout=_seconds(timeout))
             except Exception as exc:
                 if self._halt.is_set():
                     raise DroneError(f"{command}: stopped by the operator") from exc
                 if "Did not receive a response" in str(exc):  # djitellopy's timeout
                     raise NoReply(f"{command}: the drone sent no reply within {_seconds(timeout)} s") from exc
-                raise DroneError(f"{command}: {exc}") from exc
+                # Its words name the command it sent. The checks and the LLM hear of the one asked for.
+                raise DroneError(f"{command}: {str(exc).replace(sent, command)}") from exc
             finally:
                 self._last_command = time.monotonic()
             if self._halt.is_set():
@@ -433,6 +442,8 @@ class TelloDriver:
         stops it before the takeoff command."""
         if self._flying:
             raise DroneError("Already flying")
+        if self.short_turns is not None:
+            self.short_turns.rearm()  # every flight meets the same fault
         battery = self.battery()
         if battery is not None and battery < self.min_takeoff_battery:
             raise DroneError(f"Battery {battery}% is too low to take off (needs {self.min_takeoff_battery}%)")

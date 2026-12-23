@@ -434,8 +434,11 @@ class ContractBridge:
             chat = self._chat or self._open_chat(e["instruction"], name_it=run.source != "preset")
             if chat is not None:
                 chat.runs.add(run.id)
+            # Turns cut short on purpose (`--test-short-turns`): the page labels the run.
+            fault = {"fault": {"id": "short_turns", "label": e["test_fault"]}} if e.get("test_fault") else {}
             self._emit("run.started", runId=run.id, instruction=e["instruction"], 
-                       strategy=self.session.strategy, retryCap=self._retry_cap(run), **model, **({"chatId": chat.id} if chat else {}))
+                       strategy=self.session.strategy, retryCap=self._retry_cap(run), **model, **fault,
+                       **({"chatId": chat.id} if chat else {}))
             return
         run = self._runs.get(e.get("runId"))
         if run is None:
@@ -465,6 +468,8 @@ class ContractBridge:
                        options=e.get("options", []), timeoutS=e.get("timeoutS"))
         elif kind == "plan.created":
             self._plan_created(run, e)
+        elif kind == "fault.injected":
+            self._fault_injected(e["summary"], "short_turns")
         elif kind == "recovery.started":
             run.recovering = True
         elif kind == "recovery.planned":
@@ -547,13 +552,14 @@ class ContractBridge:
             return 0
         return MAX_RECOVERIES if strategy == "llm_replan" and run.source == "operator" else self.session.rule_fixes
 
-    def _fault_injected(self, description: str):
-        """The simulator hit a command with a fault armed on purpose (see drone/faults.py)."""
+    def _fault_injected(self, description: str, fault_id: str = "simulated"):
+        """A command was hit by a fault armed on purpose, by the simulator or by the driver's test of
+        turns cut short (see drone/faults.py)."""
         run = self._latest
         if run is None or run.finished:
             return
         task = {} if run.current is None else {"taskId": run.tasks[run.current].id}
-        self._emit("fault.injected", runId=run.id, faultId="simulated", description=description, **task)
+        self._emit("fault.injected", runId=run.id, faultId=fault_id, description=description, **task)
 
     def _task_started(self, run: _Run, e: dict):
         index = e.get("index")

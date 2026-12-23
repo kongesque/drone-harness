@@ -83,6 +83,25 @@ flight command until the camera's reply or 2 s, and Hold and `/kill` do not wait
 was waiting for the link when Hold came is not flown. The backend receives the camera stream on
 UDP `11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
 
+**Recovery on the drone.** By default a failed step is corrected once and then the plan stops,
+with the drone hovering. `--strategy llm_replan` lets the LLM plan the rest; that plan always
+waits for approval. While the LLM thinks or a plan waits, the drone hovers and the server's
+keepalive stops its 15-second auto-land. Esc, `/land` and `/kill` work the whole time, an answer
+that comes after them is thrown away, and at the landing battery the drone lands by itself, which
+ends the run. An LLM that has not answered after 10 s is reported once under the step; if it
+cannot be reached, the run ends, says so, and the drone hovers.
+
+**A turn cut short on purpose.** `--test-short-turns` is a test, so that a recovery can be shown on
+the real drone. The first 2 turns after each takeoff (the turn and its automatic correction) are
+sent as 60% of what was asked; later turns are normal. It arms itself again at the next takeoff.
+It can only make a turn smaller and touches no other command. Only this option turns it on, for the
+drone the server was started on, until the server stops: nothing in the web page or in a request
+can. The checks and the LLM are not told; they see the drone's heading. The terminal, the web page
+and the saved run name every turn it changed. `--short-turn-percent` (10-90) and
+`--short-turn-times` (1-5) change it. Use turns of 60-180°: after two cuts a turn under about 50°
+is within the tolerance, and a full turn is not measured by the check (its end heading equals its
+start). The step-by-step guide is in [docs/real-drone-tests.md](../docs/real-drone-tests.md).
+
 **Wi-Fi drops.** In the first real flights (2026-12-20), the drone's Wi-Fi stopped
 answering three times a few seconds into a takeoff, and once on the ground after a
 landing. Its network stayed visible but carried nothing until the drone was
@@ -140,6 +159,7 @@ or when it refuses `/land`.
 python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
                       [--approve | --no-approve]
                       [--strategy open_loop | rule_based | llm_replan]
+                      [--test-short-turns [--short-turn-percent 60] [--short-turn-times 2]]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
 
@@ -263,6 +283,11 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    On the real drone a recovery plan always waits for approval. There is no recovery after
    Hold, Land or an emergency stop, at the landing battery, without fresh telemetry, or for
    presets and `/dsl` plans. A recovery that only lands is reported as not finished.
+
+Each run is saved as `runtime/runs/<session>/run_NNN.json` when it ends: the request, the plan, each
+step with what was expected and measured and how often it was corrected, the recoveries with their
+plans, each LLM call with its time, the battery at the start and end, the strategy, the test fault
+(if on) and the turns it changed, the result, and every event of the run in order.
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
