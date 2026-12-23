@@ -52,9 +52,10 @@ the first command again.
 
 ## Tuning commands
 
-The harness is never tuned on the 75 scenarios. `server/scripts/tuning/` has two other sets of
-commands with their own reference plans: `development.json` (100) to choose between variants, and
-`validation.json` (93), written before any tuning and used only for totals. From `server/`:
+The harness is never tuned on the 75 scenarios. `server/scripts/tuning/` has three other sets of
+commands with their own reference plans: `development.json` (100) to choose between variants,
+`validation.json` (93), written before any tuning and used only for totals, and `check.json` (42),
+written later as a fresh set for the changes after that. From `server/`:
 
 ```bash
 .venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --set validation

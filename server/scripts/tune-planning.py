@@ -3,8 +3,8 @@
     .venv/bin/python scripts/tune-planning.py --model deepseek-flash --set validation
     .venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --fly
 
-`tuning/development.json` was used to choose the harness's planning steps and `tuning/validation.json`
-to check them. Each command is planned by the real session, with the harness and one-shot. Only the
+`tuning/development.json` was used to choose the harness's planning steps, `tuning/validation.json` to
+check them, and `tuning/check.json` to check the later ones. Each command is planned by the real session, with the harness and one-shot. Only the
 plan is graded, which takes no flight: its path must follow a reference plan as in `eval/strict.py`,
 turn and hover as long, and not take off in the air. Commands of the category "unclear" lack a detail or
 cannot be flown, so there the planner has to ask; they are counted apart. `--fly` flies every plan in the
@@ -139,7 +139,7 @@ def report(label: str, records: list[dict], scenarios: list[Scenario]):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True, help="deepseek-flash, or ollama/<name>")
-    parser.add_argument("--set", default="development", choices=("development", "validation"))
+    parser.add_argument("--set", default="development", choices=("development", "validation", "check"))
     parser.add_argument("--setting", choices=("harness", "one-shot"), help="only this one")
     parser.add_argument("--fly", action="store_true", help="fly the plans in the simulator")
     parser.add_argument("--out", type=Path, help="write every plan and its grade to this file")
