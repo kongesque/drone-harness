@@ -64,7 +64,7 @@ flowchart TD
 ```
 
 When a step fails, the drone hovers and the planner is told what was expected, what the
-sensors observed, and which steps are left. Its recovery plan passes the same envelope
+sensors observed, what is still to fly of the step, and which steps are left. Its recovery plan passes the same envelope
 check as any plan and is reviewed by the model. A run gets at most two recoveries, then stops and reports
 why. This is on by default in the simulator (`--strategy llm_replan`). On the real drone
 it must be asked for, and the operator approves every recovery plan.

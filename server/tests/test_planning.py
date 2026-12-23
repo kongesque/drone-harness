@@ -39,8 +39,7 @@ def digest(llm) -> str:
 
 
 def test_the_requests_are_byte_for_byte_the_measured_ones():
-    """A changed prompt changes the results of the evaluation: measure it again before updating a digest.
-    The requests after a failed step are the ones of commit 7066de8."""
+    """A changed prompt changes the results of the evaluation: measure it again before updating a digest."""
     llm = FakeLLM("tk(1);", "tk(1);", "tk(1);", "ld;", "ld;", ok_review())
     planner, task, report = Planner(llm, model="m", thinking=False), "Fly 1 m forward", {"failed_step": "mf(1);"}
     planner.plan(task, STATE, HISTORY)
@@ -50,9 +49,9 @@ def test_the_requests_are_byte_for_byte_the_measured_ones():
     planner.plan(task, STATE, HISTORY, None, ("mf(2);", "the request says 1 m"))
     assert digest(llm) == "90fd40a3defde9d7d91b0bb357e7f3a503add5e2d9b7fea1174702c9add9b285"
     planner.recover(task, STATE, HISTORY, report)
-    assert digest(llm) == "40bab510eccb4fafc2f6ddf9ad951a752e1e8dc001490165872dd3665e24fd5e"
+    assert digest(llm) == "f01f47404d9d4877d21dd5626d17481fdb0dc122f215a8a7b4f8e4fa4a036f40"
     planner.recover(task, STATE, HISTORY, report, "too far")
-    assert digest(llm) == "5ac52bc7c56ad5096c2b2b19d255530f109e4d550254de94b0841b21a1cae99c"
+    assert digest(llm) == "cd6f4f5dcec10240bec72bea9152cf420c08c9ca8d507bd0fdca5f0df7308fdd"
     planner.review(task, "mf(1);", STATE, HISTORY, report)
     assert digest(llm) == "3e68b36082eb6f8537c8b4b69aedec116a40bf987f682fd6db2290a85c1013b6"
 

@@ -60,7 +60,8 @@ You get a report: the steps already done, the failed step with what was expected
 sensors observed, and the steps not flown yet. Return ONE DSL line that finishes the original
 request from the current state:
 - First put right what the failed step left undone, and only that part. If it turned 76° of 90°,
-  turn the other 14°. If the drone never got the command, send that step again.
+  turn the other 14°. If the drone never got the command, send that step again. `still_to_fly_of_it`
+  in the report is that part, where the sensors can tell.
 - Then continue with the steps not flown yet, in the same order.
 - Never repeat a step already done, and never take off again while flying.
 - A turn under 1° or a move under 0.2 m cannot be flown: leave it out.
@@ -69,5 +70,5 @@ The output contract above still applies: one line, no explanation.
 
 # Recovery example
 Request: Take off, turn right 90 degrees, go forward 1 metre and land.
-Done: tk(1); | Failed: tcw(90); observed 54° of 90° | Not flown yet: mf(1); ld;
+Done: tk(1); | Failed: tcw(90); observed 54° of 90°, still to fly of it: tcw(36); | Not flown yet: mf(1); ld;
 tcw(36);mf(1);ld;

@@ -9,7 +9,9 @@ from test_mission import wait_idle
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
 from drone_harness.drone.faults import CLIMBS, TURNS
-from drone_harness.mission import MAX_RECOVERIES, FlightSession
+from drone_harness.flight.dsl import Step
+from drone_harness.flight.executor import StepResult
+from drone_harness.mission import MAX_RECOVERIES, FlightSession, _still_to_fly
 from drone_harness.planner import Planner
 
 PLAN = "tk(1);tcw(90);mf(1);ld;"
@@ -62,12 +64,13 @@ def test_the_llm_finishes_the_request_after_a_failed_step(drone):
 
     events = bridge.events_after(0)
     kinds = [e["type"] for e in events if e["type"] not in ("telemetry.sample", "truth.sample")]
-    order = ["fault.injected", "diagnosis.created", "llm.call_started", "correction.chosen", "plan.revised"]
+    order = ["fault.injected", "correction.chosen", "diagnosis.created", "llm.call_started", "plan.revised"]
     assert [kinds.index(k) for k in order] == sorted(kinds.index(k) for k in order)
     one = {e["type"]: e for e in events}
     assert one["run.started"]["strategy"] == "llm_replan" and one["run.started"]["retryCap"] == MAX_RECOVERIES
     assert one["llm.call_started"]["purpose"] == "correct"
-    assert (one["correction.chosen"]["source"], one["correction.chosen"]["kind"]) == ("llm", "replan")
+    chosen = [(e["source"], e["kind"]) for e in events if e["type"] == "correction.chosen"]
+    assert chosen[0][0] == "rule" and chosen[1:] == [("llm", "replan")]  # sent again by the executor first
     revised = one["plan.revised"]["plan"]
     assert [t["id"] for t in revised["tasks"]] == ["t1", "t2", "t5", "t6", "t7"] and revised["version"] == 2
     assert [e["taskId"] for e in events if e["type"] == "task.started"] == ["t1", "t2", "t5", "t6", "t7"]
@@ -79,7 +82,8 @@ def test_the_llm_finishes_the_request_after_a_failed_step(drone):
 def test_a_short_turn_gets_a_plan_for_the_rest_of_it(drone):
     run, llm = fly(drone, "tcw(14);mf(1);ld;", fault=Fault("short", TURNS, times=2))
     assert run.result == "completed" and run.steps[1]["status"] == "deviated"
-    assert '"residual_deg": 14' in llm.requests[0]["messages"][1]["content"]
+    asked = llm.requests[0]["messages"][1]["content"]
+    assert '"residual_deg": 14' in asked and '"still_to_fly_of_it": "tcw(14' in asked
 
 
 def test_a_recovery_that_fails_too_gets_one_more_try_and_then_the_run_ends(drone):
@@ -128,6 +132,15 @@ def test_a_recovery_plan_is_reviewed_as_one(drone):
                    review=True)
     assert run.result == "completed" and run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;"
     assert "A step failed in flight" in llm.requests[1]["messages"][1]["content"]
+
+
+@pytest.mark.parametrize("name, args, left, dsl", [
+    ("tcw", (90,), 14.2, "tcw(14.2);"), ("tcw", (90,), -20, "tccw(20);"), ("tccw", (90,), 0.4, ""), ("o", (), -45, "tccw(45);"),
+    ("mu", (1,), 0.4, "mu(0.4);"), ("md", (1,), -0.4, "md(0.4);"), ("mu", (1,), 0.1, ""), ("tk", (1.5,), 0.5, "mu(0.5);"),
+    ("mu", (1,), None, None), ("mf", (1,), 0.5, None),
+])
+def test_what_is_left_of_a_failed_step(name, args, left, dsl):
+    assert _still_to_fly(StepResult(Step(name, args), "deviated", "", left=left)) == dsl
 
 
 @pytest.mark.parametrize("stop", ["hold", "land"])
