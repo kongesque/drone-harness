@@ -82,15 +82,16 @@ not part of the comparison.
 ## What is measured
 
 **Models.** The 75 Talk-to-Fly scenarios at TT scale, three times each, without faults, thinking off, in
-three settings. Each one adds a layer to the one before, so the table shows what each layer brings.
+three settings. Drone Harness adds two layers to a plain LLM, context and feedback, and each setting
+adds one of them, so the table shows what each layer brings.
 
 | Setting | Folder | What the model gets | What happens to its plan |
 |---|---|---|---|
 | Plain LLM | `plain` | A basic prompt, with the drone's state and the earlier commands as raw data | One try, flown as written |
 | LLM + Context | `context` | The same facts worked out in words by code, solved examples, and the task to write the parts of the request before the plan | One try, flown as written |
-| Harness | `harness` | The same as LLM + Context | Compared with the request and sent back with the reason when something is wrong; replanning when a step fails |
+| LLM + Context + Feedback | `harness` | The same as LLM + Context | Compared with the request and sent back with the reason when something is wrong; replanning when a step fails |
 
-In all three, a plan outside the flight limits is never flown, and the executor checks each step.
+Feedback here is feedback to the LLM. In all three, a plan outside the flight limits is never flown, and the executor checks each step.
 The plain prompt is the project's planner from before it was tuned, and stays as it is.
 Three repeats are enough because the models run at temperature 0 and nearly repeat themselves: they
 show how steady a model is, and do not count as new commands. The main score needs both the Talk-to-Fly

@@ -68,11 +68,11 @@ export function runDate(run: Pick<EvaluationRun, 'id' | 'started'>, locale?: str
   return date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-/** The plan settings, each with one layer more than the one before. */
+/** The plan settings, each with one layer more than the one before. The last is LLM + Context + Feedback, the whole harness. */
 export const PLANS: readonly { value: PlanSetting; label: string }[] = [
   { value: 'plain', label: 'Plain LLM' },
   { value: 'context', label: 'LLM + Context' },
-  { value: 'harness', label: 'Harness' },
+  { value: 'harness', label: '+ Feedback' },
 ]
 
 /** "deepseek-v4-pro", or "deepseek-v4-pro, plain LLM": what a run flew. `one_shot` is in runs from before the plain LLM. */

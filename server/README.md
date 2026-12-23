@@ -310,7 +310,7 @@ models need Ollama running. Without either, the server still starts and shows ea
 ```
 
 `--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
-run** there takes a model, a plan (Plain LLM, LLM + Context, or Harness), a thinking level and a size (Quick
+run** there takes a model, a plan (Plain LLM, LLM + Context, or + Feedback, the whole harness), a thinking level and a size (Quick
 check: one scenario of each category, once; Full: every scenario 3 times). A local model is loaded
 when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
 time. `--start` starts a run at launch with the options below and the server's default model

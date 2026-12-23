@@ -25,7 +25,7 @@ from drone_harness.planner.ollama import OPTIONS, PREFIX
 LOCAL_MODELS = ("qwen3.5:9b-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:8b-q4_K_M", "qwen3.5:2b-q4_K_M",
                 "gemma4:e2b-it-qat", "qwen3.5:0.8b")
 # The folder of each setting and its name in the tables; every one adds a layer to the one before.
-SETTINGS = {"plain": "Plain LLM", "context": "LLM + Context", "harness": "Harness"}
+SETTINGS = {"plain": "Plain LLM", "context": "LLM + Context", "harness": "LLM + Context + Feedback"}
 REPETITIONS = 3  # at temperature 0 a model nearly repeats itself, so more add little
 ENVELOPE = dict(max_height_m=3.0, max_radius_m=5.0)  # as `--baseline --suite tt`
 MAX_FAILED_REQUESTS = 3
