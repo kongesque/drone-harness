@@ -63,6 +63,14 @@ written later as a fresh set for the changes after that. From `server/`:
 It plans each command with the harness and with its planner alone, and grades the plan without flying it, which
 takes minutes; `--fly` flies it. Both gave the same grade for 279 of 280 plans.
 
+`new.txt` is for 30 commands that a person writes once the harness is finished, as a last check on requests nobody
+tuned it for. The file says how to write them. Check the lines, then fly them in all three settings:
+
+```bash
+.venv/bin/python scripts/tune-planning.py --set new --check
+.venv/bin/python scripts/tune-planning.py --set new --fly --model deepseek-flash
+```
+
 ## See the results in the web UI
 
 From `server/`, start the evaluation server and open the web UI's **Evaluation** page:

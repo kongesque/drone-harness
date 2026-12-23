@@ -1,0 +1,26 @@
+# New commands, to test the finished harness on requests nobody tuned it for.
+#
+# Who writes them: a person, not an AI, after the final version is locked, without looking at the
+# other command files or the 75 scenarios. Aim for 10 in each part, 30 in all.
+#
+# One line each: what you would say to the drone  =>  the right plan
+# If two plans are right, put "or" between them. The drone always starts on the floor.
+# The limits: 5 m from the start, 3 m high, one move at least 0.2 m.
+#
+#   tk(1)  take off to 1 m        mf mb ml mr  move forward, back, left, right (metres)
+#   ld     land                   mu md        go up, go down (metres)
+#   hv(3)  hover for 3 seconds    tcw tccw     turn right, turn left (degrees)
+#   rtl    go back to the start and land       3{mf(1);tcw(120)}  do it 3 times
+#
+# An example (lines that start with # do not count):
+#   Take off to 1 metre, fly 2 metres forward and land.  =>  tk(1);mf(2);ld;
+#
+# Check your lines:  .venv/bin/python scripts/tune-planning.py --set new --check
+# Fly them:          .venv/bin/python scripts/tune-planning.py --set new --fly --model deepseek-flash
+
+[simple]
+
+[compound]
+
+[complex]
+

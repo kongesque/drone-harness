@@ -2,6 +2,7 @@
 
     .venv/bin/python scripts/tune-planning.py --model deepseek-flash --set validation
     .venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --fly
+    .venv/bin/python scripts/tune-planning.py --set new --check
 
 `tuning/development.json` was used to choose the harness's planning steps, `tuning/validation.json` to
 check them, and `tuning/check.json` to check the later ones. Each command is planned by the real
@@ -10,12 +11,16 @@ is the evaluation's plain LLM. Only the plan is graded, which takes no flight: i
 turn and hover as long, and not take off in the air. Commands of the category "unclear" lack a detail or
 cannot be flown, so there the planner has to ask; they are counted apart. `--fly` flies every plan in the
 simulator with the evaluation's own runner and grading instead.
+
+`tuning/new.txt` is for commands a person writes after the harness is finished; the file says how. `--check`
+only checks its lines. It is measured in all three settings.
 """
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -23,9 +28,9 @@ from dotenv import load_dotenv
 
 from drone_harness.drone.driver import TelloDriver
 from drone_harness.eval.files import read_lines, stable_seed
-from drone_harness.eval.models import ENVELOPE
+from drone_harness.eval.models import ENVELOPE, SETTINGS
 from drone_harness.eval.runner import BaselineRunner, llm_counts
-from drone_harness.eval.scenarios import Scenario
+from drone_harness.eval.scenarios import CATEGORIES, Scenario, load_scenarios
 from drone_harness.eval.strict import POSITION_TOL_M, frechet, reference_path, start_pose
 from drone_harness.flight.describe import home_offset
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
@@ -44,8 +49,57 @@ def totals(dsl: str) -> tuple[float, float]:
             sum(s.args[0] for s in steps if s.name == "hv"))
 
 
+def read_new(text: str, known: set[str] = frozenset()) -> tuple[list[dict], list[str]]:
+    """The commands of `tuning/new.txt`, and what is wrong with its lines. `known`: commands used before."""
+    episodes, problems, category, seen = [], [], None, set()
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            category = line.strip("[] ").lower()
+            if category not in CATEGORIES:
+                problems.append(f"Line {number}: the parts are {', '.join(f'[{c}]' for c in CATEGORIES)}")
+            continue
+        command, arrow, plans = (part.strip() for part in line.partition("=>"))
+        references = [plan.strip() for plan in re.split(r"\s+or\s+", plans) if plan.strip()]
+        if not arrow or not command or not references:
+            problems.append(f"Line {number}: write the command, then =>, then the right plan")
+            continue
+        if category not in CATEGORIES:
+            problems.append(f"Line {number}: put it under [simple], [compound] or [complex]")
+            continue
+        for plan in references:
+            try:
+                check_plan(compile_plan(plan), PoseState(), Envelope(**ENVELOPE))
+            except PlanError as exc:
+                problems.append(f"Line {number}: {plan} cannot be flown: {exc}")
+        if plain(command) in seen:
+            problems.append(f"Line {number}: this command is there twice")
+        if plain(command) in known:
+            problems.append(f"Line {number}: this command was used before, so it is not new")
+        seen.add(plain(command))
+        episodes.append({"id": f"new-{number:03}", "category": category, "command": command, "reference_plans": references})
+    return episodes, problems
+
+
+def plain(command: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9.]+", command.lower())).rstrip(".")
+
+
+def used_before() -> set[str]:
+    """Every command of the tuning sets and the 75 scenarios."""
+    sets = [json.loads(path.read_text("utf-8"))["episodes"] for path in (SERVER / "scripts/tuning").glob("*.json")]
+    return {plain(e["command"]) for episodes in sets for e in episodes} | {plain(s.command) for s in load_scenarios()}
+
+
 def load(name: str) -> list[Scenario]:
-    episodes = json.loads((SERVER / f"scripts/tuning/{name}.json").read_text("utf-8"))["episodes"]
+    if name == "new":
+        episodes, problems = read_new((SERVER / "scripts/tuning/new.txt").read_text("utf-8"), used_before())
+        if problems or not episodes:
+            sys.exit("\n".join(problems) or "scripts/tuning/new.txt has no commands yet. It says how to write them.")
+    else:
+        episodes = json.loads((SERVER / f"scripts/tuning/{name}.json").read_text("utf-8"))["episodes"]
     for episode in episodes:
         turned, hovered = zip(*map(totals, episode["reference_plans"] or ["hv(0)"]))
         # The least any reference does, as the evaluation's requirements state it.
@@ -131,20 +185,25 @@ def report(label: str, records: list[dict], scenarios: list[Scenario]):
     parts = [f"{c} {sum(r['ok'] for r, s in clear if s.category == c)}/{sum(s.category == c for _, s in clear)}"
              for c in ("simple", "compound", "complex")]
     ms = sorted(r["llm_ms"] for r, _ in clear)
-    print(f"{label:9} {sum(r['ok'] for r, _ in clear)}/{len(clear)} ({', '.join(parts)}), "
-          f"asks when unclear {sum(unclear)}/{len(unclear)}; LLM {sum(ms) / len(ms) / 1000:.2f} s, 95th percentile "
+    asks = f", asks when unclear {sum(unclear)}/{len(unclear)}" if unclear else ""
+    print(f"{label:9} {sum(r['ok'] for r, _ in clear)}/{len(clear)} ({', '.join(parts)}){asks}; LLM {sum(ms) / len(ms) / 1000:.2f} s, 95th percentile "
           f"{ms[int(0.95 * (len(ms) - 1))] / 1000:.2f} s, {sum(r['llm_calls'] for r, _ in clear) / len(clear):.2f} calls",
           flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", required=True, help="deepseek-flash, or ollama/<name>")
-    parser.add_argument("--set", default="development", choices=("development", "validation", "check"))
+    parser.add_argument("--model", default="deepseek-flash", help="deepseek-flash (the default), or ollama/<name>")
+    parser.add_argument("--set", default="development", choices=("development", "validation", "check", "new"))
+    parser.add_argument("--check", action="store_true", help="only check that the commands of the set can be used")
     parser.add_argument("--setting", choices=("plain", "context", "harness"), help="only this one")
     parser.add_argument("--fly", action="store_true", help="fly the plans in the simulator")
     parser.add_argument("--out", type=Path, help="write every plan and its grade to this file")
     args = parser.parse_args()
+    scenarios, results = load(args.set), {}
+    if args.check:
+        counts = ", ".join(f"{c} {sum(s.category == c for s in scenarios)}" for c in CATEGORIES)
+        return print(f"{len(scenarios)} commands, all fine ({counts})")
     load_dotenv(SERVER / ".env")
     planner = create_planner(Envelope(**ENVELOPE), model=args.model)
     if planner is None:
@@ -152,12 +211,11 @@ def main():
     planner = planner.with_effort("instant")
     if is_local(args.model):
         OllamaClient().load(args.model)  # so that loading is not timed
-    scenarios, results = load(args.set), {}
-    for setting in [args.setting] if args.setting else ["context", "harness"]:
+    for setting in [args.setting] if args.setting else list(SETTINGS) if args.set == "new" else ["context", "harness"]:
         results[setting] = (fly(planner, scenarios, setting) if args.fly else
                             [plan_only(planner.as_plain() if setting == "plain" else planner, s, setting) for s in scenarios])
         report(setting, results[setting], scenarios)
-    if len(results) == 2:
+    if len(results) > 1:
         pairs = [(a["ok"], b["ok"]) for a, b, s in zip(results["context"], results["harness"], scenarios)
                  if s.reference_plans]
         print(f"harness against context: {pairs.count((False, True))} fixed, {pairs.count((True, False))} broken")
