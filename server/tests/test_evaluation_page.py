@@ -105,7 +105,7 @@ def test_a_local_model_is_loaded_flown_and_unloaded(ollama, sim_drone, tmp_path)
         calls = [(path, body.get("keep_alive")) for path, body in ollama.requests if path != "/api/show"]
         assert calls[0] == ("/api/generate", "30m") and calls[-1] == ("/api/generate", 0)  # loaded, then unloaded
         chats = [body for path, body in ollama.requests if path == "/api/chat"]
-        assert len(chats) == 3 and not any(body["think"] for body in chats)  # the first plan only, without a review
+        assert len(chats) == 3 and not any(body["think"] for body in chats)  # the first plan only
         config = json.loads((host.runner.folder / "config.json").read_text("utf-8"))
         assert config["provider"]["digest"] == "a1"
     finally:

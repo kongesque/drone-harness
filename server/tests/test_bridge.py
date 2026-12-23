@@ -463,7 +463,7 @@ def test_session_names_the_model_that_plans(sim_drone):
 @pytest.mark.parametrize("kind", ["run.start", "user.message"])
 def test_a_request_can_set_the_thinking_level(sim_drone, kind):
     llm = FakeLLM("tk(1);ld;")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=False), review=False)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=False))
     bridge = ContractBridge(session)
     try:
         key = "instruction" if kind == "run.start" else "text"
@@ -482,7 +482,7 @@ def test_a_request_can_set_the_thinking_level(sim_drone, kind):
 
 def test_a_request_can_choose_the_model(sim_drone):
     llm = FakeLLM("tk(1);ld;")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False), review=False)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False))
     bridge = ContractBridge(session)
     try:
         request = {"type": "run.start", "instruction": "hop"}

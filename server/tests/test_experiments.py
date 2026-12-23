@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from conftest import FakeLLM, ok_review, speed
+from conftest import FakeLLM, speed
 from drone_harness.drone.faults import TURNS
 from drone_harness.eval import models
 from drone_harness.eval.feedback import (MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, FeedbackExperiment, Flight,
@@ -74,11 +74,11 @@ def test_what_each_strategy_makes_of_a_turn_cut_short_twice():
     for strategy in ("open_loop", "rule_based", "llm_replan"):
         flight = Flight(BY_ID["corner"], "short", 2, strategy)
         assert flight.fault.commands == TURNS and flight.fault.times == 2
-        records[strategy] = fly(flight, planner("tcw(14);mu(1);mf(1);ld;", ok_review()), time_scale=speed(0.02))
+        records[strategy] = fly(flight, planner("tcw(14);mu(1);mf(1);ld;"), time_scale=speed(0.02))
     loop, rules, llm = records.values()
     assert not loop["passed"] and loop["silent_failure"] and loop["detected"] is None
     assert rules["passed"] and rules["detected"] and not rules["llm_calls"], rules["summary"]  # its second fix does it
-    assert llm["passed"] and llm["recoveries"] == 1 and llm["llm_calls"] == 2, llm["summary"]
+    assert llm["passed"] and llm["recoveries"] == 1 and llm["llm_calls"] == 1, llm["summary"]
     # The fault hits one step only: open loop sends the turn once, the others twice.
     assert [len(r["faults"]) for r in records.values()] == [1, 2, 2]
     text = as_markdown(summarise([{**r} for r in records.values()]))
@@ -138,7 +138,7 @@ def test_a_run_stops_when_the_model_server_is_gone(tmp_path):
 def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
     class Always(FakeLLM):
         def create(self, **request):
-            self.replies = [ok_review()] if "response_format" in request else ["tk(1);"]
+            self.replies = ["tk(1);"]
             return super().create(**request)
 
     monkeypatch.setattr(models, "_planner", lambda model: Planner(Always(), model=model))

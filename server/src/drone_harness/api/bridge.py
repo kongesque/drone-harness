@@ -459,8 +459,6 @@ class ContractBridge:
         elif kind == "plan.doubted":
             self._emit("system.notice", level="info", code="plan_doubted", runId=rid,
                        text=f"Asked the planner to look at {e['dsl']} again: {e['reason']}.")
-        elif kind == "plan.revised":
-            self._emit("message.agent", runId=rid, text=e.get("summary") or f"Revised the plan to {e['dsl']}")
         elif kind in ("message.agent", "message.user"):
             self._emit(kind, runId=rid, text=e["text"])
         elif kind == "question.asked":

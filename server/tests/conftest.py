@@ -39,12 +39,6 @@ class FakeLLM:
                                choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
 
 
-def ok_review(**extra):
-    return {"requires_clarification": False, "clarification_question": "", "plan_issues": [],
-            "safety_risks": [], "suggested_revision_needed": False, "revised_dsl": "",
-            "summary": "Plan matches the request.", **extra}
-
-
 def serve(app):
     """Serves `app` on a free port; returns get and post helpers for its HTTP API."""
     from urllib.error import HTTPError
@@ -83,7 +77,7 @@ def sim_drone():
 
 
 class StubOllama:
-    """Ollama's API as far as the harness uses it. Without scripted `replies` it plans and reviews well."""
+    """Ollama's API as far as the harness uses it. Without scripted `replies` it plans well."""
 
     def __init__(self):
         self.requests, self.replies, self.status = [], [], 200
@@ -125,8 +119,7 @@ class StubOllama:
                     return self._send(b'{"done": true}')
                 if stub.status != 200:
                     return self._send(json.dumps({"error": "model not found"}).encode(), stub.status)
-                review = body["messages"][0]["content"].startswith("You review")
-                reply = stub.replies.pop(0) if stub.replies else json.dumps(ok_review()) if review else "tk(1);ld;"
+                reply = stub.replies.pop(0) if stub.replies else "tk(1);ld;"
                 self._send(json.dumps({"model": body["model"], "message": {"content": reply}, "done_reason": "stop",
                                        "prompt_eval_count": 900, "eval_count": 12}).encode())
 

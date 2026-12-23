@@ -57,17 +57,19 @@ flowchart TD
     Result -->|Accepted and more steps remain| Ready
     Result -->|Last step finished or cancellation| Report
     Result -->|Step failed| Replan{LLM replanning on and a try left}
-    Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, review, approval]
+    Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, compare, approval]
     Replan -->|No| Report
     Recovery -->|Accepted| Ready
     Recovery -->|None| Report
 ```
 
 When a step fails, the drone hovers and the planner is told what was expected, what the
-sensors observed, what is still to fly of the step, and which steps are left. Its recovery plan passes the same envelope
-check as any plan and is reviewed by the model. A run gets at most two recoveries, then stops and reports
-why. This is on by default in the simulator (`--strategy llm_replan`). On the real drone
-it must be asked for, and the operator approves every recovery plan.
+sensors observed, what is still to fly of the step, and which steps are left. Its recovery
+plan passes the same envelope check as any plan. Code also compares it on paper with the
+rest of the original plan, and sends it back once if it ends somewhere else. A run gets at
+most two recoveries, then stops and reports why. This is on by default in the simulator
+(`--strategy llm_replan`). On the real drone it must be asked for, and the operator
+approves every recovery plan.
 
 The same driver interface serves the simulator and the physical TT. For a
 horizontal move, the executor still verifies height using fresh telemetry. It marks

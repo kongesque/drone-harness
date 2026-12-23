@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM
 from test_mission import wait_idle
 from drone_harness.flight import Envelope
 from drone_harness.flight.describe import home_offset, in_words, short_dsl
@@ -40,7 +40,7 @@ def digest(llm) -> str:
 
 def test_the_requests_are_byte_for_byte_the_measured_ones():
     """A changed prompt changes the results of the evaluation: measure it again before updating a digest."""
-    llm = FakeLLM("tk(1);", "tk(1);", "tk(1);", "ld;", "ld;", ok_review())
+    llm = FakeLLM("tk(1);", "tk(1);", "tk(1);", "ld;", "ld;")
     planner, task, report = Planner(llm, model="m", thinking=False), "Fly 1 m forward", {"failed_step": "mf(1);"}
     planner.plan(task, STATE, HISTORY)
     assert digest(llm) == "743d6f70022d7e6abd811c4f4f08fa60ec6d7ab6ca27365336c4c097e0de9529"
@@ -52,8 +52,6 @@ def test_the_requests_are_byte_for_byte_the_measured_ones():
     assert digest(llm) == "f01f47404d9d4877d21dd5626d17481fdb0dc122f215a8a7b4f8e4fa4a036f40"
     planner.recover(task, STATE, HISTORY, report, "too far")
     assert digest(llm) == "cd6f4f5dcec10240bec72bea9152cf420c08c9ca8d507bd0fdca5f0df7308fdd"
-    planner.review(task, "mf(1);", STATE, HISTORY, report)
-    assert digest(llm) == "3e68b36082eb6f8537c8b4b69aedec116a40bf987f682fd6db2290a85c1013b6"
 
 
 def test_a_long_conversation_is_shown_from_its_last_commands():

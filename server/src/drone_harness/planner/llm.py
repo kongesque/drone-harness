@@ -1,4 +1,4 @@
-"""LLM planning and plan review: DeepSeek by default, or a local model through Ollama."""
+"""LLM planning and replanning: DeepSeek by default, or a local model through Ollama."""
 from __future__ import annotations
 
 import copy
@@ -107,18 +107,6 @@ class Draft:
     options: list[str] = field(default_factory=list)  # suggested answers to a question
 
 
-@dataclass
-class Review:
-    requires_clarification: bool = False
-    clarification_question: str = ""
-    plan_issues: list[str] = field(default_factory=list)
-    safety_risks: list[str] = field(default_factory=list)
-    revised_dsl: str = ""
-    summary: str = ""
-    call: LLMCall | None = None
-    valid: bool = True        # False when the reply could not be read, so the plan was kept unreviewed
-
-
 _QUESTION = re.compile(r"""^l\(\s*(['"])(.*)\1\s*\)\s*;?$""", re.S)
 
 
@@ -131,16 +119,6 @@ def _question(text: str) -> Draft:
     question, *rest = (part.strip() for part in text.split("|"))
     options = [option[:OPTION_LENGTH].rstrip() for option in rest if option]
     return Draft("question", question, options=options[:MAX_OPTIONS])
-
-
-def _json_object(raw: str) -> dict | None:
-    """The JSON object in a reply, also when a model wraps it in a code fence or a sentence."""
-    start, end = raw.find("{"), raw.rfind("}")
-    try:
-        data = json.loads(raw[start:end + 1])
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def parse_draft(raw: str) -> Draft:
@@ -306,24 +284,3 @@ class Planner:
         if not name:
             raise LLMError("The title reply was empty")
         return name
-
-    def review(self, task: str, dsl: str, state: dict, history: list[dict], report: dict) -> Review:
-        """Review a plan that recovers from the failure in `report`, before it flies."""
-        user = (f"{_context(state, history)}\n\nOperator request:\n{task}\n\n"
-                f"A step failed in flight. Report:\n{json.dumps(report, indent=1)}\n\n"
-                "The plan below recovers from it. It must fly only what the failed step left undone and "
-                "then the steps not flown yet, from the current state, or land. Steps already done must "
-                f"not be flown again, so do not ask for them.\n\nPlan to review:\n{dsl}")
-        raw, call = self._complete("review", [{"role": "system", "content": _prompt("review.txt", self.envelope)},
-                                              {"role": "user", "content": user}],
-                                   max_tokens=600, response_format={"type": "json_object"})
-        data = _json_object(raw)
-        if data is None:
-            return Review(summary="The review reply was not valid JSON; the plan was kept.", call=call, valid=False)
-        as_list = lambda v: [str(x) for x in v] if isinstance(v, list) else []
-        revised = str(data.get("revised_dsl") or "").strip() if data.get("suggested_revision_needed") else ""
-        return Review(requires_clarification=bool(data.get("requires_clarification")),
-                      clarification_question=str(data.get("clarification_question") or "").strip(),
-                      plan_issues=as_list(data.get("plan_issues")), safety_risks=as_list(data.get("safety_risks")),
-                      revised_dsl=revised if revised != dsl else "", summary=str(data.get("summary") or ""),
-                      call=call)

@@ -138,7 +138,7 @@ or when it refuses `/land`.
 
 ```text
 python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
-                      [--approve | --no-approve] [--no-review]
+                      [--approve | --no-approve]
                       [--strategy open_loop | rule_based | llm_replan]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
@@ -256,7 +256,7 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 
    | Strategy | When a step fails |
    |---|---|
-   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed, and what is still to fly of it where the sensors can tell) and the steps left. Its plan for the rest goes through step 2 and a review by the model (`--no-review` skips it), and flies. At most two recoveries per run |
+   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed, and what is still to fly of it where the sensors can tell) and the steps left. Its plan for the rest goes through the flight-area check. Code also flies it on paper: if it does not end where the rest of the request does, it goes back once with that remark. Then it flies. At most two recoveries per run |
    | `rule_based` (real drone default) | The plan stops. Named with `--strategy` in the simulator, the executor may first fix a step up to three times, as many tries as `llm_replan` gets |
    | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
 
@@ -453,9 +453,9 @@ server/
     flight/dsl.py              DSL parser, skills, flight-area check
     flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
-    planner/llm.py             LLM planning, recovery and its review
+    planner/llm.py             LLM planning and recovery
     planner/situation.py       State and earlier commands in words
-    planner/doubts.py          Compares a plan with the words of its request
+    planner/doubts.py          Compares a plan with its request, and a recovery with the rest of the plan
     planner/prompts/           The prompts and the planner's solved examples
     eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)

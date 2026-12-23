@@ -293,8 +293,7 @@ class WebApp:
         tello_scale = getattr(session.drone.tello, "time_scale", None)
         sim_time_scale = (tello_scale if isinstance(tello_scale, (int, float)) and not isinstance(tello_scale, bool)
                           else session.drone.time_scale)
-        self._sim_defaults = (sim_time_scale, session.drone.keepalive_s,
-                              session._approval, session.review_enabled)
+        self._sim_defaults = (sim_time_scale, session.drone.keepalive_s, session._approval)
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
@@ -349,15 +348,14 @@ class WebApp:
                 self.bridge.store = None
 
     def _idle_sim_session(self) -> FlightSession:
-        time_scale, keepalive_s, approval, review = self._sim_defaults
+        time_scale, keepalive_s, approval = self._sim_defaults
         host = self._benchmark
         envelope = host.envelope if host is not None else self._session.envelope
         planner = host.planner if host is not None else self._session.planner
         driver = TelloDriver.open("sim", time_scale=time_scale, speed_cm_s=envelope.speed_cm_s,
                                   keepalive_s=keepalive_s)
         driver.connect()
-        return FlightSession(driver, planner=planner, envelope=envelope,
-                             require_approval=approval, review=review)
+        return FlightSession(driver, planner=planner, envelope=envelope, require_approval=approval)
 
     def _restore_idle_session(self):
         if not self.stopped.is_set():

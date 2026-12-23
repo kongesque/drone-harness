@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from conftest import FakeLLM, ok_review, speed
+from conftest import FakeLLM, speed
 from test_mission import wait_idle
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
@@ -28,7 +28,6 @@ def drone():
 
 
 def start(drone, *replies, **options):
-    options.setdefault("review", False)
     llm = FakeLLM(*replies)
     session = FlightSession(drone, planner=Planner(llm, model="m"), **options)
     return session, llm
@@ -127,11 +126,14 @@ def test_a_question_or_a_failed_request_ends_the_recovery(drone):
     assert run.result == "failed" and "recovery request failed" in run.summary
 
 
-def test_a_recovery_plan_is_reviewed_as_one(drone):
-    run, llm = fly(drone, "tcw(90);mf(1);", ok_review(suggested_revision_needed=True, revised_dsl="tcw(90);mf(1);ld;"),
-                   review=True)
-    assert run.result == "completed" and run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;"
-    assert "A step failed in flight" in llm.requests[1]["messages"][1]["content"]
+def test_a_recovery_that_does_not_finish_the_plan_goes_back_once(drone):
+    short = Fault("short", TURNS, times=2)  # 14 of the 90 degrees are left
+    for draft in ("tcw(90);mf(1);ld;", "mf(1);ld;", "tcw(14);mf(1);", "tcw(14);ld;", "tcw(14);mf(1);mf(1);ld;"):
+        run, llm = fly(drone, draft, "tcw(14);mf(1);ld;", fault=short)
+        assert run.result == "completed" and run.recoveries[0]["plan"] == "tcw(14);mf(1);ld;" and len(llm.requests) == 2
+        assert "does not end where the rest of the request does" in llm.requests[1]["messages"][1]["content"]
+    run, llm = fly(drone, "tcw(90);mf(1);ld;", "tcw(90);mf(1);ld;", fault=short)
+    assert len(llm.requests) == 2 and run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;"  # the model keeps it
 
 
 @pytest.mark.parametrize("name, args, left, dsl", [

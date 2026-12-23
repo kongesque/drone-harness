@@ -241,7 +241,7 @@ def fly(flight: Flight, planner, *, time_scale: float = 0.1) -> dict:
 
 FIELDS = ["mission", "test", "repeat", "variant", "strategy", "passed", "run_result", "silent_failure", "failed_checks",
           "detected", "false_alarms", "recoveries", "recovery_plans", "path_distance_m", "end_off_m", "heading_off_deg",
-          "flight_s", "llm_calls", "llm_ms", "plans_rejected", "replies_empty", "reviews_invalid", "requests_failed",
+          "flight_s", "llm_calls", "llm_ms", "plans_rejected", "replies_empty", "requests_failed",
           "summary"]
 
 

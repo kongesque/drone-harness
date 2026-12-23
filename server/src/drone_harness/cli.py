@@ -29,7 +29,6 @@ def main(argv: list[str] | None = None) -> int:
                           help="Ask before flying each plan, also in the simulator and whatever Settings say")
     approval.add_argument("--no-approve", dest="approve", action="store_false",
                           help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
-    parser.add_argument("--no-review", action="store_true", help="Skip the LLM review of recovery plans")
     parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
                         help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
                              "corrects or resends it (up to three times in the simulator when named here, else "
@@ -142,7 +141,6 @@ def main(argv: list[str] | None = None) -> int:
         approve = (True if args.approve else
                    False if args.approve is False and drone.kind == kind else None)
         return FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
-                             review=not args.no_review,
                              # A strategy named for one drone does not follow a switch to the other.
                              strategy=args.strategy if drone.kind == kind else None, runtime_dir=ROOT / "runtime")
 

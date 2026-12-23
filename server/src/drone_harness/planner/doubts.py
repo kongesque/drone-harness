@@ -13,7 +13,7 @@ import math
 import re
 
 from drone_harness.flight.describe import CIRCLE_SIDES, SHAPES, home_offset, number, polygons, short_dsl
-from drone_harness.flight.dsl import Envelope, PoseState, Step, check_plan
+from drone_harness.flight.dsl import Envelope, PlanError, PoseState, Step, check_plan
 from drone_harness.planner.situation import Command, earlier_commands
 
 NEAR_M = 0.3                 # as near to a spot counts as over it, the tolerance flights are judged by
@@ -232,3 +232,21 @@ def doubt(task: str, steps: list[Step], start: PoseState, history: list[dict], e
              _direction(request, steps, start, poses), _side(request, steps, earlier), _shape(request, steps),
              _each(request, steps), _size(request, steps, start, poses, earlier))
     return "; ".join(filter(None, found)) or None
+
+
+def strays(recovery: list[Step], rest: list[Step], start: PoseState, envelope: Envelope) -> str | None:
+    """Why a plan that recovers from a failed step does not finish the plan: `rest` is what was left of it.
+    None if it does, if it only lands, or if the rest itself cannot be flown from here."""
+    if all(step.name in ("ld", "rtl", "l") for step in recovery):
+        return None
+    try:
+        want, got = check_plan(rest, start, envelope).final, check_plan(recovery, start, envelope).final
+    except PlanError:
+        return None
+    flown = lambda steps: sum(math.hypot(*step.args) for step in steps if step.name in (*MOVES, "mu", "md"))
+    turned = abs((want.yaw - got.yaw + 180) % 360 - 180)
+    if math.dist((want.x, want.y, want.z), (got.x, got.y, got.z)) <= NEAR_M and turned <= 10 \
+            and want.flying == got.flying and abs(flown(rest) - flown(recovery)) <= NEAR_M:
+        return None
+    return ("it does not end where the rest of the request does: fly `still_to_fly_of_it`, then all of "
+            "`steps_not_flown_yet`, and nothing that is done already")

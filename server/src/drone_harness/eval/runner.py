@@ -28,7 +28,7 @@ CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "strict_p
               "run_result", "provider_error",
               "plan", "path_length_m", "end_distance_m", "max_alt_m", "yaw_total_abs_deg",
               "hover_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary",
-              "plans_rejected", "replies_empty", "reviews_invalid", "requests_failed", "recoveries",
+              "plans_rejected", "replies_empty", "requests_failed", "recoveries",
               "prompt_tokens", "completion_tokens"]
 # What must match for a run to go on: anything else would mix two experiments in one table.
 RESUME_KEYS = ("mode", "suite", "model", "thinking", "repetitions", "time_scale", "speed_cm_s", "envelope",
@@ -44,8 +44,7 @@ def llm_counts(events: list[dict]) -> dict:
             "prompt_tokens": sum(e.get("prompt_tokens") or 0 for e in calls),
             "completion_tokens": sum(e.get("completion_tokens") or 0 for e in calls),
             "plans_rejected": sum(e["type"] == "plan.rejected" for e in events),
-            "replies_empty": failed.count("empty"), "requests_failed": failed.count("request"),
-            "reviews_invalid": sum(e.get("valid") is False for e in calls)}
+            "replies_empty": failed.count("empty"), "requests_failed": failed.count("request")}
 
 
 class FlightClock:
@@ -231,7 +230,7 @@ class BaselineRunner:
             driver.set_position_estimate(north, east)
         else:
             sim.teleport(x_m=north, y_m=east, yaw_deg=heading or 0.0)
-        session = FlightSession(driver, planner=self.planner, envelope=self.envelope, review=True,
+        session = FlightSession(driver, planner=self.planner, envelope=self.envelope,
                                 interactive=False, one_shot=self.one_shot, strategy=self.strategy)
         session.history = [{"role": "assistant", "kind": "history_seed", "content": line}
                            for line in scenario.visible_history]

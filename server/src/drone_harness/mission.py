@@ -22,7 +22,7 @@ from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.describe import number
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.executor import ExecutionReport, StepResult, execute
-from drone_harness.planner.doubts import doubt
+from drone_harness.planner.doubts import doubt, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 
@@ -65,7 +65,7 @@ class Run:
     id: int
     text: str
     source: str                       # "operator", "preset", or "dsl"
-    phase: str = "planning"           # planning | reviewing | awaiting_reply | awaiting_approval | executing | finished
+    phase: str = "planning"           # planning | awaiting_reply | awaiting_approval | executing | finished
     summary: str = "Planning…"
     plan: str | None = None
     steps: list[dict] = field(default_factory=list)
@@ -129,7 +129,7 @@ def _still_to_fly(failed: StepResult) -> str | None:
 
 class FlightSession:
     def __init__(self, drone: TelloDriver, *, planner=None, envelope: Envelope | None = None,
-                 require_approval: bool | None = False, review: bool = True, runtime_dir: Path | None = None,
+                 require_approval: bool | None = False, runtime_dir: Path | None = None,
                  interactive: bool = True, one_shot: bool = False, strategy: str | None = None):
         """`interactive=False` fails a run instead of waiting for an operator's answer.
         `one_shot=True` flies the first plan as drafted: no correction and no replanning.
@@ -149,7 +149,6 @@ class FlightSession:
         self.envelope = envelope or Envelope()
         self._limit_drone()
         self._approval = require_approval
-        self.review_enabled = review and not one_shot
         self.interactive = interactive
         self.plan_attempts = 1 if one_shot else 4
         self.events = EventLog()
@@ -526,12 +525,12 @@ class FlightSession:
                          error="empty" if isinstance(exc, LLMError) else "request",
                          summary=f"{purpose.capitalize()} request failed: {exc}")
 
-    def _llm_event(self, run: Run, call, call_id: int | None = None, *, valid: bool = True):
+    def _llm_event(self, run: Run, call, call_id: int | None = None):
         if call:
             self.events.emit("llm.call_finished", runId=run.id, callId=call_id, outcome="ok",
                              purpose=call.purpose, model=call.model,
                              latency_ms=call.latency_ms, prompt_tokens=call.prompt_tokens,
-                             completion_tokens=call.completion_tokens, valid=valid,
+                             completion_tokens=call.completion_tokens,
                              summary=f"{call.purpose.capitalize()} answered in {call.latency_ms / 1000:.1f} s")
 
     def _await(self, call):
@@ -566,35 +565,8 @@ class FlightSession:
         except Exception as exc:
             self._llm_failed(run, call_id, purpose, exc)
             raise
-        self._llm_event(run, answer.call, call_id, valid=getattr(answer, "valid", True))
+        self._llm_event(run, answer.call, call_id)
         return answer
-
-    def _reviewed(self, run: Run, planner, dsl: str, report: dict) -> tuple[str, str | None]:
-        """Have the LLM review a checked recovery plan. The plan to fly (its revision, if that passes the
-        check too) and the question to ask first, if any. A review that fails keeps the plan."""
-        if not self.review_enabled:
-            return dsl, None
-        self._update(run, phase="reviewing", summary="Reviewing the plan…")
-        state, history = self._state_for_planner(), list(self.history)
-        try:
-            review = self._ask_model(run, "review", lambda: planner.review(run.text, dsl, state, history, report))
-        except _Cancelled:
-            raise
-        except Exception as exc:
-            self.events.emit("system.notice", level="warning", summary=f"Plan review skipped: {exc}")
-            return dsl, None
-        if review.requires_clarification and review.clarification_question:
-            return dsl, review.clarification_question
-        if review.revised_dsl:
-            try:
-                check_plan(compile_plan(review.revised_dsl), self._pose(), self.envelope)
-                self.events.emit("plan.revised", runId=run.id, before=dsl, dsl=review.revised_dsl,
-                                 summary=f"Review revised the plan: {review.summary}")
-                return review.revised_dsl, None
-            except PlanError as exc:
-                self.events.emit("system.notice", level="info",
-                                 summary=f"Kept the original plan; the revision was invalid ({exc})")
-        return dsl, None
 
     def _plan(self, run: Run) -> str | None:
         """Draft and check a plan; a refused one goes back to the model with the reason. Returns DSL, or
@@ -695,12 +667,13 @@ class FlightSession:
                 "steps_not_flown_yet": [step.rendered for step in remaining],
                 "recovery_attempt": len(run.recoveries) + 1, "recovery_attempts_allowed": MAX_RECOVERIES}
 
-    def _recovery_plan(self, run: Run, report: dict) -> tuple[str | None, str]:
-        """Ask the LLM for a plan that goes on from a failed step; it passes the same check and review
-        as any plan. The DSL, or None and why there is none. Raises _Cancelled."""
+    def _recovery_plan(self, run: Run, report: dict, rest: list | None) -> tuple[str | None, str]:
+        """Ask the LLM for a plan that goes on from a failed step. It passes the same check as any plan, and
+        goes back once if it does not end where `rest` does, the steps still to fly if known. The DSL, or
+        None and why there is none. Raises _Cancelled."""
         planner = self.planner.with_model(run.model or self.planner.model).with_effort(run.effort)
-        feedback = None
-        for _ in range(self.plan_attempts):
+        feedback = doubted = None
+        for left in reversed(range(self.plan_attempts)):
             self._update(run, phase="planning", summary="A step failed. Replanning…")
             state, history = self._state_for_planner(), list(self.history)
             try:
@@ -713,14 +686,20 @@ class FlightSession:
             if draft.kind == "question":
                 return None, f"the planner asked instead: {draft.text}"
             try:
-                check_plan(compile_plan(draft.text), self._pose(), self.envelope)
+                steps, pose = compile_plan(draft.text), self._pose()
+                check_plan(steps, pose, self.envelope)
             except PlanError as exc:
                 self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                  summary=f"Recovery plan {draft.text} rejected: {exc}")
                 feedback = str(exc)
                 continue
-            dsl, question = self._reviewed(run, planner, draft.text, report)
-            return (None, f"the reviewer asked: {question}") if question else (dsl, "")
+            why = strays(steps, rest, pose, self.envelope) if rest else None
+            if why and left and draft.text != doubted:  # a plan the model keeps is flown
+                self.events.emit("plan.doubted", runId=run.id, dsl=draft.text, reason=why,
+                                 summary=f"Recovery plan {draft.text} sent back: {why}")
+                feedback, doubted = why, draft.text
+                continue
+            return draft.text, ""
         return None, f"no valid recovery plan after several attempts (last problem: {feedback})"
 
     def _recover(self, run: Run, done: list, failed, remaining: list, kept: int) -> tuple[list | None, str]:
@@ -734,7 +713,9 @@ class FlightSession:
         self.events.emit("recovery.started", runId=run.id, attempt=attempt, report=report,
                          summary=f"{failed.step.rendered} failed: {failed.reason}. Asking for a recovery plan")
         try:
-            dsl, why = self._recovery_plan(run, report)
+            left = _still_to_fly(failed)
+            rest = None if left is None else [*(compile_plan(left) if left else []), *remaining]
+            dsl, why = self._recovery_plan(run, report, rest)
         except _Cancelled:
             return None, ""
         if dsl is None:
