@@ -70,8 +70,8 @@ It plans each command with the harness and with its planner alone, and grades th
 takes minutes; `--fly` flies it. Both gave the same grade for 279 of 280 plans.
 
 `new.txt` holds 30 commands written once the harness was finished, as a last check on requests nobody tuned it for.
-Another AI (GPT-6.3 Astra) wrote them without seeing the project, and a second one reviewed them; no person did.
-They were saved before any model flew them. Check the lines, then fly them in all three settings:
+Another AI (GPT-6.3 Astra) wrote them without seeing the project, and a second one reviewed them. The
+project's author approved the list before seeing a result, and it was saved before any model flew it. Check the lines, then fly them in all three settings:
 
 ```bash
 .venv/bin/python scripts/tune-planning.py --set new --check

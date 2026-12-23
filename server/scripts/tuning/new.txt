@@ -2,8 +2,8 @@
 #
 # Written on 2026-12-23 by GPT-6.3 Astra and reviewed by a second, separate one, after the planner was
 # finished (commit 55d1814). Both were given only the drone's limits and the plan language, and told not to
-# open the project. No person has reviewed them. Saved before any model flew them: do not change them
-# after seeing a result.
+# open the project. The project's author then approved the list, before seeing any result. Saved before any
+# model flew them: do not change them after seeing a result.
 #
 # One line each: what you would say to the drone  =>  the right plan
 # If two plans are right, put "or" between them. The drone always starts on the floor.
