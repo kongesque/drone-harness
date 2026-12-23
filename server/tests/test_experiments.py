@@ -13,7 +13,7 @@ from drone_harness.eval.feedback import (MISSIONS, PAD_MISSIONS, PAD_TESTS, REPE
 from drone_harness.eval.files import read_lines, stable_seed
 from drone_harness.eval.runner import BaselineRunner
 from drone_harness.eval.scenarios import Scenario
-from drone_harness.eval.stats import paired, wilson
+from drone_harness.eval.stats import paired, rates, scenario_interval, wilson
 from drone_harness.eval.strict import reference_path
 from drone_harness.flight.dsl import Envelope, PoseState, check_plan, compile_plan
 from drone_harness.planner import Planner
@@ -27,12 +27,20 @@ def planner(*replies):
 
 # ---- statistics --------------------------------------------------------------
 
-def test_wilson_and_mcnemar_match_known_values():
+def test_wilson_and_the_sign_test_match_known_values():
     assert wilson(8, 10) == (pytest.approx(0.4902, abs=1e-3), pytest.approx(0.9433, abs=1e-3))
     assert wilson(0, 40)[0] == 0 and wilson(40, 40)[1] == 1 and wilson(0, 0) == (0, 1)
-    result = paired([(True, False)] * 9 + [(False, True)] + [(True, True)] * 5)
-    assert (result["only_first"], result["only_second"]) == (9, 1) and result["p"] == pytest.approx(22 / 1024)
-    assert paired([(True, True)])["p"] == 1
+    first, second = {i: i != 9 for i in range(15)}, {i: i >= 9 for i in range(15)}
+    result = paired(first, {**second, "only here": True})
+    assert (result["better"], result["worse"], result["pairs"]) == (9, 1, 15) and result["p"] == pytest.approx(22 / 1024)
+    assert paired({"a": 1}, {"a": 1})["p"] == 1
+
+
+def test_repeats_do_not_count_as_new_scenarios():
+    assert scenario_interval(150, 225, 75) == wilson(50, 75) and scenario_interval(2, 3, 75) == wilson(2, 3)
+    assert scenario_interval(0, 0, 75) == (0, 1)
+    flown = rates([("a", True), ("a", False), ("b", True), ("b", True)])
+    assert flown == {"a": 0.5, "b": 1}
 
 
 # ---- the feedback experiment's design ----------------------------------------

@@ -10,7 +10,7 @@ from drone_harness.api.server import WebApp
 from drone_harness.eval import BenchmarkHost
 from drone_harness.eval.catalog import ModelCatalog
 from drone_harness.eval.experiments import FeedbackResults, comparison
-from drone_harness.eval.models import LOCAL_MODELS, folder_name
+from drone_harness.eval.models import LOCAL_MODELS, folder_name, write_summary
 from drone_harness.mission import FlightSession
 from drone_harness.planner import Planner
 
@@ -158,6 +158,7 @@ def write_run(folder, model, completed, strict, total=225, **summary):
     (folder / "config.json").write_text(json.dumps({"model": model}))
     (folder / "summary.json").write_text(json.dumps({
         "status": "completed", "completed": completed, "total": total, "passed": completed, "strict_passed": strict,
+        "scenario_count": min(75, total),
         "by_category": {"simple": {"total": completed, "passed": completed, "strict_passed": strict}}, **summary}))
 
 
@@ -173,10 +174,23 @@ def test_the_comparison_prefers_full_runs_and_marks_quick_checks(tmp_path):
     assert data["flights"] == 225 and len(rows) == 3 + len(LOCAL_MODELS) and list(rows)[-1] == "ollama/other:1b"
     flash = rows["deepseek-flash"]
     assert not flash["quickCheck"] and flash["harness"]["strictPassed"] == 180 and flash["plain"]["completed"] == 40
-    assert flash["harness"]["interval"] == (0.7429, 0.8470)
+    assert flash["harness"]["interval"] == (0.6959, 0.8749)  # of 75 scenarios, not of 225 flights
+    assert data["differs"] == []
     assert rows[SMALL]["quickCheck"] and rows[SMALL]["harness"]["strictPassed"] == 2 and rows[SMALL]["plain"] is None
     assert rows["deepseek-v4-pro"] == {"id": "deepseek-v4-pro", "local": False, "quickCheck": False,
                                        "plain": None, "context": None, "harness": None}
+
+
+def test_runs_that_are_not_alike_are_pointed_out(tmp_path):
+    write_run(tmp_path / "deepseek-flash" / "harness", "deepseek-flash", 225, 180)
+    write_run(tmp_path / "other-1b" / "harness", "ollama/other:1b", 375, 1, total=375)
+    for name, extra in (("deepseek-flash", {"repetitions": 3, "code": {"commit": "a"}}),
+                        ("other-1b", {"repetitions": 5, "code": {"commit": "b"}})):
+        config = tmp_path / name / "harness" / "config.json"
+        config.write_text(json.dumps({**json.loads(config.read_text()), **extra}))
+    assert comparison(tmp_path)["differs"] == ["code version", "repeats"]
+    write_summary(tmp_path)
+    assert "Do not compare these rows: the runs differ in code version, repeats." in (tmp_path / "summary.md").read_text("utf-8")
 
 
 def test_strange_model_folders_are_left_out(tmp_path):
@@ -224,6 +238,7 @@ def test_feedback_runs_are_read_while_they_are_written(tmp_path):
     assert [run["id"] for run in data["runs"]] == ["20260102_100000", "20260101_100000"]
     loop, llm = data["runs"][1]["strategies"]
     assert (loop["label"], loop["passed"], loop["total"], loop["saidDone"], loop["pads"]) == ("No feedback", 0, 1, 1, None)
+    assert loop["before"] is None and llm["before"] == {"better": 1, "worse": 0, "missions": 1}
     assert (llm["replanned"], llm["replannedPassed"], llm["noticed"], llm["faults"]) == (1, 1, 1, 1)
     assert llm["tests"]["lost_command"]["passed"] == 1 and llm["pads"]["once"]["total"] == 1
     # One more flight, and a line cut short.

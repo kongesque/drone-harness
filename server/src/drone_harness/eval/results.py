@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import re
 
-from drone_harness.eval.stats import wilson
+from drone_harness.eval.stats import scenario_interval
 
 RUN_ID = re.compile(r"[0-9]{8}_[0-9]{6}")
 
@@ -74,12 +74,13 @@ def text(value) -> str | None:
 
 def scores(summary: dict) -> dict:
     """The scores in a run's summary: flights finished, those that met the request, and those that
-    also followed a correct path, with its 95% interval."""
+    also followed a correct path, with its 95% interval (see eval/stats.py)."""
     completed, strict = count(summary.get("completed")), count(summary.get("strict_passed"))
     raw = summary.get("by_category")
     categories = raw if isinstance(raw, dict) else {}
     return {"completed": completed, "passed": count(summary.get("passed")), "strictPassed": strict,
-            "interval": wilson(min(strict, completed), completed),
+            "interval": scenario_interval(min(strict, completed), completed,
+                                          count(summary.get("scenario_count")) or completed),
             "byCategory": {name: {"total": count(c.get("total")), "passed": count(c.get("passed")),
                                   "strictPassed": count(c.get("strict_passed"))}
                            for name, c in categories.items() if isinstance(c, dict)}}

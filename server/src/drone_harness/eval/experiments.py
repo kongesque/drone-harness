@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from drone_harness.eval.feedback import LABELS, MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, summarise
-from drone_harness.eval.models import LOCAL_MODELS, REPETITIONS, SETTINGS, folder_name
+from drone_harness.eval.models import LOCAL_MODELS, REPETITIONS, SETTINGS, folder_name, not_alike
 from drone_harness.eval.results import RUN_ID, folders, number, read_object, read_records, scores, text
 from drone_harness.eval.scenarios import load_scenarios
 from drone_harness.mission import STRATEGIES
@@ -22,9 +22,9 @@ MAX_FEEDBACK_RUNS = 50
 
 # ---- models ---------------------------------------------------------------------
 
-def _settings(folder: Path) -> tuple[str, dict] | None:
-    """A model's id and its scores in each setting, from its folder."""
-    model, found = None, {}
+def _settings(folder: Path) -> tuple[str, dict, list[dict]] | None:
+    """A model's id and its scores in each setting, from its folder, and how those runs were set up."""
+    model, found, configs = None, {}, []
     for setting in SETTINGS:
         inside = folder / setting
         config = {} if inside.is_symlink() else read_object(inside / "config.json")
@@ -34,32 +34,36 @@ def _settings(folder: Path) -> tuple[str, dict] | None:
         score = scores(read_object(inside / "summary.json"))
         if score["completed"]:
             model, found[setting] = named, score
-    return (model, found) if model is not None else None
+            configs.append(config)
+    return (model, found, configs) if model is not None else None
 
 
 def comparison(root: Path) -> dict:
     """The model comparison: each model's scores in every setting. A model without a run of its own
-    has the newest quick check it was in, which is only a few flights."""
+    has the newest quick check it was in, which is only a few flights. `differs` names what is not the
+    same in all the whole runs, which then cannot be compared."""
     full: dict[str, dict] = {}
+    configs: list[dict] = []
     # A zip opened in the file manager can end up in a folder of the zip's name.
     unpacked = [inside for f in folders(root) if f.name.startswith("results-") for inside in folders(f)]
     for folder in (*folders(root), *unpacked):
         read = _settings(folder)
-        if read is not None:
-            full.setdefault(*read)
+        if read is not None and read[0] not in full:
+            full[read[0]] = read[1]
+            configs += read[2]
     quick: dict[str, dict] = {}
     for check in reversed([] if (root / "quick-check").is_symlink() else folders(root / "quick-check")):
         for folder in folders(check) if RUN_ID.fullmatch(check.name) else ():
             read = _settings(folder)
             if read is not None:
-                quick.setdefault(*read)
+                quick.setdefault(*read[:2])
     known = [*MODELS, *(PREFIX + name for name in LOCAL_MODELS)]
     rows = []
     for model in [*known, *sorted((set(full) | set(quick)) - set(known))]:
         found = full.get(model) or quick.get(model) or {}
         rows.append({"id": model, "local": is_local(model), "quickCheck": bool(found) and model not in full,
                      **{setting: found.get(setting) for setting in SETTINGS}})
-    return {"flights": len(load_scenarios()) * REPETITIONS, "models": rows}
+    return {"flights": len(load_scenarios()) * REPETITIONS, "models": rows, "differs": not_alike(configs)}
 
 
 # ---- feedback -------------------------------------------------------------------
@@ -74,7 +78,7 @@ def _usable(record: dict) -> bool:
 
 
 def _score(score: dict) -> dict:
-    return {"passed": score["passed"], "total": score["total"], "interval": score["interval"]}
+    return {"passed": score["passed"], "total": score["total"]}
 
 
 class FeedbackResults:
@@ -114,6 +118,8 @@ class FeedbackResults:
         if not config or not records:
             return None
         summary = summarise(list(records.values()))
+        against = {c["strategy"]: {"better": c["better"], "worse": c["worse"], "missions": c["pairs"]}
+                   for c in summary["comparisons"]}
         return {
             "id": folder.name, "model": text(config.get("model")), "started": number(config.get("started")),
             "strategies": [{
@@ -124,4 +130,5 @@ class FeedbackResults:
                 "replanned": s["replanned"], "replannedPassed": s["replanned_and_passed"],
                 "pads": {k: _score(summary["extra"][name][k]) for k in ("once", "twice")}
                 if name in summary["extra"] else None,
+                "before": against.get(name),
             } for name, s in summary["strategies"].items()]}

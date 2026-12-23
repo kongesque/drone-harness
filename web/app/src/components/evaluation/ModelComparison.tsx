@@ -113,37 +113,40 @@ export function ModelComparison() {
   const { value, error } = usePolled('comparison', loadComparison, keepReading)
   const { value: available } = usePolled('models', loadModels, once)
   if (!value) return error ? <Notice tone="warn">{error}</Notice> : <Skeleton />
-  const { flights } = value
+  const { flights, differs } = value
   const models = comparedModels(value.models, available ?? [])
   const quick = models.some((model) => model.quickCheck)
   const whole = models.some((model) => SETTINGS.some(({ key }) => isWhole({ model, flights }, model[key])))
   return (
-    <Group
-      label="Flights on the correct path"
-      note={
-        !whole ? (
-          <div className="space-y-2">
-            <p>{quick && 'A quick check is only 3 flights. '}To compare the models, run this in the server folder:</p>
-            <Code text=".venv/bin/python -m drone_harness.eval models" delimiter="." />
-          </div>
-        ) : (
-          quick && 'A quick check is only 3 flights.'
-        )
-      }
-    >
-      <div className={cn(COLUMNS, 'items-end px-4 py-2.5 text-xs text-muted-foreground')} aria-hidden>
-        <span />
-        {SETTINGS.map(({ key, label }) => (
-          <span key={key} className="text-right">
-            {label}
-          </span>
-        ))}
-      </div>
-      <ul className="divide-y-[0.5px] divide-border">
-        {models.map((model) => (
-          <ModelRow key={model.id} model={model} flights={flights} />
-        ))}
-      </ul>
-    </Group>
+    <>
+      {differs.length > 0 && <Notice tone="warn">These runs differ in {differs.join(', ')}, so do not compare them.</Notice>}
+      <Group
+        label="Flights on the correct path"
+        note={
+          !whole ? (
+            <div className="space-y-2">
+              <p>{quick && 'A quick check is only 3 flights. '}To compare the models, run this in the server folder:</p>
+              <Code text=".venv/bin/python -m drone_harness.eval models" delimiter="." />
+            </div>
+          ) : (
+            quick && 'A quick check is only 3 flights.'
+          )
+        }
+      >
+        <div className={cn(COLUMNS, 'items-end px-4 py-2.5 text-xs text-muted-foreground')} aria-hidden>
+          <span />
+          {SETTINGS.map(({ key, label }) => (
+            <span key={key} className="text-right">
+              {label}
+            </span>
+          ))}
+        </div>
+        <ul className="divide-y-[0.5px] divide-border">
+          {models.map((model) => (
+            <ModelRow key={model.id} model={model} flights={flights} />
+          ))}
+        </ul>
+      </Group>
+    </>
   )
 }

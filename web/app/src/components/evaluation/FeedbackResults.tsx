@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Picker } from '@/components/ui/picker'
-import { interval, percent, runDate } from '@/lib/evaluation'
+import { percent, runDate } from '@/lib/evaluation'
 import { modelName } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { fetchFeedback, type FeedbackRun, type FeedbackScore, type FeedbackStrategy } from '@/sources/evaluation'
@@ -109,13 +109,16 @@ function Run({
             <Line key={test.id} label={test.label} values={strategies.map((strategy) => cell(strategy.tests[test.id], whole))} />
           ))}
           <Line label="All" strong values={strategies.map((strategy) => cell(strategy, whole))} />
-          <Line label="95% interval" values={strategies.map((strategy) => (strategy.total > 0 ? interval(strategy.interval) : '–'))} />
         </Table>
       </Group>
 
       <Group label="More">
-        <More label="What each strategy did" note="A false alarm is a problem reported in a flight without a fault.">
+        <More label="What each strategy did" note="A false alarm is a problem reported in a flight without a fault. Flights with noisy telemetry count as such.">
           <Table caption="What each strategy did" strategies={strategies}>
+            <Line
+              label="Missions better, worse than the column before"
+              values={strategies.map(({ before }) => (before ? `${before.better}, ${before.worse} of ${before.missions}` : '–'))}
+            />
             <Line label="Said done, but was not" values={strategies.map((strategy) => strategy.saidDone)} />
             <Line label="Faults noticed" values={strategies.map((strategy) => share(strategy.noticed, strategy.faults))} />
             <Line label="False alarms" values={strategies.map((strategy) => share(strategy.falseAlarms, strategy.clean))} />

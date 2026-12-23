@@ -29,7 +29,7 @@ from drone_harness.drone.faults import CLIMBS, MOVES, TURNS, Fault
 from drone_harness.eval.files import code_version, computer, read_json, read_lines, stable_seed, write_json
 from drone_harness.eval.grading import TruthRecorder
 from drone_harness.eval.runner import HUNG_EPISODE_S, FlightClock, llm_counts
-from drone_harness.eval.stats import paired, wilson
+from drone_harness.eval.stats import p_value, paired, rates
 from drone_harness.eval.strict import path_check, reference_path
 from drone_harness.flight.dsl import Envelope, compile_plan
 from drone_harness.mission import STRATEGIES, FlightSession
@@ -320,8 +320,12 @@ class FeedbackExperiment:
 
 def _score(records: list[dict]) -> dict:
     passed, total = sum(r["passed"] for r in records), len(records)
-    return {"passed": passed, "total": total, "rate": round(passed / total, 4) if total else None,
-            "interval": wilson(passed, total)}
+    return {"passed": passed, "total": total, "rate": round(passed / total, 4) if total else None}
+
+
+def _flight(record: dict) -> tuple:
+    """Which flight it was, whatever flew it."""
+    return record["mission"], record["test"], record["repeat"]
 
 
 def summarise(records: list[dict]) -> dict:
@@ -349,12 +353,12 @@ def summarise(records: list[dict]) -> dict:
         if pads:
             out["extra"][strategy] = {**_score(pads), "once": _score([r for r in pads if r["variant"].endswith("once")]),
                                       "twice": _score([r for r in pads if r["variant"].endswith("twice")])}
-    by_key = {(r["mission"], r["test"], r["repeat"], r["strategy"]): r["passed"] for r in main}
     names = list(out["strategies"])
-    for a, b in zip(names[1:], names):  # each strategy against the one before it
-        pairs = [(passed, by_key[(*key[:3], b)]) for key, passed in by_key.items()
-                 if key[3] == a and (*key[:3], b) in by_key]
-        out["comparisons"].append({"better": a, "than": b, **paired(pairs)})
+    for a, b in zip(names[1:], names):  # each strategy against the one before it, on the flights both flew
+        both = set.intersection(*({_flight(r) for r in main if r["strategy"] == s} for s in (a, b)))
+        by_mission = [rates([(r["mission"], r["passed"]) for r in main if r["strategy"] == s and _flight(r) in both])
+                      for s in (a, b)]
+        out["comparisons"].append({"strategy": a, "than": b, **paired(*by_mission)})
     return out
 
 
@@ -377,24 +381,23 @@ def as_markdown(summary: dict) -> str:
         if any(test in v["tests"] for v in strategies.values()):
             text += row(label, lambda v: _cell(v["tests"].get(test)))
     text += row("**All**", lambda v: f"**{_cell(v)}**")
-    text += row("95% interval", lambda v: "–" if not v["total"] else "{:.0%}–{:.0%}".format(*v["interval"]))
     text += "\n## What each strategy did\n\n" + head
     text += row("Said done, but was not", lambda v: str(v["silent_failures"]))
     text += row("Faults noticed", lambda v: f"{v['detected']}/{v['faults']}" if v["faults"] else "–")
-    text += row("False alarms (flights without a fault)", lambda v: f"{v['false_alarms']}/{v['flights_without_a_fault']}")
+    text += row("False alarms (flights without a fault, noisy ones included)", lambda v: f"{v['false_alarms']}/{v['flights_without_a_fault']}")
     text += row("Flights replanned, and then passed", lambda v: f"{v['replanned']}, {v['replanned_and_passed']}")
     text += row("Mean flight time (simulated)", lambda v: "–" if v["mean_flight_s"] is None else f"{v['mean_flight_s']} s")
     text += row("LLM calls", lambda v: str(v["llm_calls"]))
     text += row("LLM time per replanned flight", lambda v: "–" if v["llm_s_per_replanned_flight"] is None
                 else f"{v['llm_s_per_replanned_flight']} s")
     if summary["comparisons"]:
-        text += "\n## Same flight, two strategies (exact McNemar test)\n\n"
-        text += "| Comparison | Only the first passed | Only the second passed | p |\n|---|---|---|---|\n"
+        text += "\n## Mission by mission\n\nMissions flown right more often, or less often (exact sign test).\n\n"
+        text += "| Strategy | Than | Better | Worse | Of | p |\n|---|---|---|---|---|---|\n"
         for c in summary["comparisons"]:
-            text += (f"| `{c['better']}` vs `{c['than']}` | {c['only_first']} | {c['only_second']} | "
-                     f"{'< 0.001' if c['p'] < 0.001 else format(c['p'], '.3f')} |\n")
-        text += ("\nFlights of one mission are alike, so the p values and intervals are a guide to how clear a "
-                 "difference is, not proof about missions outside this set.\n")
+            text += (f"| {LABELS[c['strategy']]} | {LABELS[c['than']]} | {c['better']} | {c['worse']} | {c['pairs']} | "
+                     f"{p_value(c['p'])} |\n")
+        text += ("\nThe flights of one mission are alike, so missions are counted, not flights. Ten chosen missions "
+                 "show how the strategies compare on them, and are no proof about others.\n")
     if summary["extra"]:
         text += ("\n## Extra: sideways drift of 0.4 m, with mission pads on\n\nNot part of the counts above. "
                  "Judged by where the drone ended, not by its path.\n\n")

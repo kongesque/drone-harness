@@ -94,7 +94,9 @@ adds one of them, so the table shows what each layer brings.
 Feedback here is feedback to the LLM. In all three, a plan outside the flight limits is never flown, and the executor checks each step.
 The plain prompt is the project's planner from before it was tuned, and stays as it is.
 Three repeats are enough because the models run at temperature 0 and nearly repeat themselves: they
-show how steady a model is, and do not count as new commands. The main score needs both the Talk-to-Fly
+show how steady a model is, and do not count as new commands: the 95% interval is that of 75 scenarios, not of
+225 flights. `summary.md` also says in how many scenarios each layer did better or worse than without it, with an
+exact sign test. Runs that differ in code version, repeats or limits are marked as not to be compared. The main score needs both the Talk-to-Fly
 requirements and a flown path that follows a reference plan (see
 [the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
 apart, so a setup fault does not look like a bad model.
@@ -114,7 +116,7 @@ which start from the same correct plan and meet the same faults with the same ra
 | Strategy | When a step fails |
 |---|---|
 | `open_loop` | Nothing is checked; it flies on |
-| `rule_based` | The executor corrects it or sends it again, measuring after each, up to three times; then the plan stops |
+| `rule_based` | The executor corrects it or sends it again, measuring after each, up to three times each; then the plan stops |
 | `llm_replan` | The executor does so once, and then the LLM plans the rest, at most twice |
 
 Both get three tries, so the comparison is about who uses them better. On the real drone, and in the
@@ -132,6 +134,11 @@ It can also take the pad out of the camera's view; in the simulator the drone th
 
 **Know when reading the results**
 
+- Strategies are compared mission by mission, not flight by flight, as the flights of one mission are alike. Ten
+  missions chosen for this test are a small sample.
+- In these faults the sensors show what is missing and the rest of the plan still holds. A good recovery is
+  then the missing part and the steps left, which rules can also write. So this test shows that feedback helps, and
+  not that only an LLM can recover.
 - Faults were chosen so that a fault nobody repairs fails the flight. Success rates here say how
   strategies compare on these faults, not how often a real drone fails.
 - Without pads the TT cannot measure horizontal distance, so no strategy can notice an incomplete

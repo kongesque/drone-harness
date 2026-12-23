@@ -13,10 +13,10 @@ import sys
 import time
 import zipfile
 
-from drone_harness.eval.files import computer, code_version, read_json, write_json
+from drone_harness.eval.files import computer, code_version, read_json, read_lines, write_json
 from drone_harness.eval.runner import BaselineRunner
 from drone_harness.eval.scenarios import CATEGORIES, load_scenarios, quick_scenarios
-from drone_harness.eval.stats import wilson
+from drone_harness.eval.stats import p_value, paired, rates, scenario_interval
 from drone_harness.flight.dsl import Envelope
 from drone_harness.planner import OllamaClient, OllamaError, create_planner, is_local
 from drone_harness.planner.ollama import OPTIONS, PREFIX
@@ -232,6 +232,29 @@ def _run(runner: BaselineRunner) -> dict:
     return result
 
 
+def not_alike(configs: list[dict]) -> list[str]:
+    """What differs between runs that share a table, so that a difference in their scores may not be the
+    model's or the setting's."""
+    names = {"code": "code version", "repetitions": "repeats", "scenarios": "scenarios", "envelope": "flight limits",
+             "time_scale": "simulator speed", "speed_cm_s": "flight speed", "thinking": "thinking", "suite": "suite"}
+    value = lambda config, key: (config.get("code") or {}).get("commit") if key == "code" else config.get(key)
+    return [name for key, name in names.items() if any(value(c, key) != value(configs[0], key) for c in configs[1:])]
+
+
+def _layers(out: Path) -> list[dict]:
+    """What each layer changed for each model, scenario by scenario."""
+    rows, names = [], list(SETTINGS)
+    order = {folder_name(m): i for i, m in enumerate(("deepseek-flash", *LOCAL_MODELS))}
+    for folder in sorted(out.glob("*/"), key=lambda f: (order.get(f.name, 99), f.name)):
+        flown = {s: rates([(r["scenario"], r["strict_passed"]) for r in read_lines(folder / s / "results.jsonl")])
+                 for s in names if (folder / s / "results.jsonl").is_file()}
+        for setting, before in zip(names[1:], names):
+            if flown.get(setting) and flown.get(before):
+                rows.append({"model": folder.name, "setting": setting, "than": before,
+                             **paired(flown[setting], flown[before])})
+    return rows
+
+
 def summarise(out: Path) -> list[dict]:
     rows = []
     for config_path in sorted(out.glob("*/*/config.json")):
@@ -249,15 +272,19 @@ def score_row(setting: str, config: dict, summary: dict) -> dict:
     done, strict = summary["completed"], summary["strict_passed"]
     return {"model": config["model"].removeprefix(PREFIX), "setting": setting,
             "completed": done, "total": summary["total"], "passed": summary["passed"], "strict_passed": strict,
-            "interval": wilson(strict, done), "by_category": summary["by_category"],
+            "interval": scenario_interval(strict, done, summary.get("scenario_count") or done), "by_category": summary["by_category"],
             "commit": (config.get("code") or {}).get("commit")}
 
 
 def write_summary(out: Path):
-    rows = summarise(out)
-    write_json(out / "summary.json", {"rows": rows, "code": code_version(), "computer": computer()})
+    rows, layers = summarise(out), _layers(out)
+    differs = not_alike([read_json(path) or {} for path in sorted(out.glob("*/*/config.json"))
+                         if path.parent.name in SETTINGS and (path.parent / "summary.json").is_file()])
+    write_json(out / "summary.json", {"rows": rows, "layers": layers, "differs": differs,
+                                      "code": code_version(), "computer": computer()})
     text = ("# Model comparison\n\nEpisodes on the correct path (the requirements oracle and a reference path, "
-            "from the simulator's ground truth).\n\n"
+            "from the simulator's ground truth).\n\n" +
+            (f"**Do not compare these rows: the runs differ in {', '.join(differs)}.**\n\n" if differs else "") +
             "| Model | Setting | Simple | Compound | Complex | All | 95% interval | Requirements only |\n"
             "|---|---|---|---|---|---|---|---|\n")
     for r in rows:
@@ -269,6 +296,12 @@ def write_summary(out: Path):
         text += (f"| {r['model']} | {SETTINGS[r['setting']]} | {' | '.join(cells)} | "
                  f"{r['strict_passed']}/{r['completed']}{part}, {r['strict_passed'] / r['completed']:.0%} | "
                  f"{r['interval'][0]:.0%}–{r['interval'][1]:.0%} | {r['passed'] / r['completed']:.0%} |\n")
+    text += ("\nThe interval counts scenarios, not flights: repeats of one nearly always end alike.\n\n"
+             "## What each layer changed\n\nScenarios that pass more often, or less often, than without the layer "
+             "(exact sign test).\n\n| Model | Setting | Than | Better | Worse | Of | p |\n|---|---|---|---|---|---|---|\n")
+    for r in layers:
+        text += (f"| {r['model']} | {SETTINGS[r['setting']]} | {SETTINGS[r['than']]} | {r['better']} | {r['worse']} | "
+                 f"{r['pairs']} | {p_value(r['p'])} |\n")
     (out / "summary.md").write_text(text, encoding="utf-8")
 
 

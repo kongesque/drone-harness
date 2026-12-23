@@ -23,7 +23,7 @@ export interface Scores {
   passed: number
   /** Passed, and the flown path also followed a correct plan in order. The main score. */
   strictPassed: number
-  /** The 95% interval of the main score, 0 to 1. */
+  /** The 95% interval of the main score, 0 to 1. It counts scenarios, not their repeats. */
   interval: [number, number]
   byCategory: Record<string, CategoryScore>
 }
@@ -118,12 +118,13 @@ export interface Comparison {
   /** The flights of a whole run, in each setting. */
   flights: number
   models: ComparedModel[]
+  /** What is not the same in all whole runs, such as the code version: then they cannot be compared. */
+  differs: string[]
 }
 
 export interface FeedbackScore {
   passed: number
   total: number
-  interval: [number, number]
 }
 
 /** One strategy in a feedback run: its score, by test, and what it did about the faults. */
@@ -143,6 +144,8 @@ export interface FeedbackStrategy extends FeedbackScore {
   replannedPassed: number
   /** The extra test with mission pads, counted apart. */
   pads: { once: FeedbackScore; twice: FeedbackScore } | null
+  /** Missions it flew right more, or less, often than the strategy before it. Null for the first. */
+  before: { better: number; worse: number; missions: number } | null
 }
 
 export interface FeedbackRun {
