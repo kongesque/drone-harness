@@ -15,7 +15,7 @@ from drone_harness.drone.pads import PAD_SIZE_M
 from .dsl import Envelope
 
 # UI field: (Envelope field, UI units per Envelope unit, lowest, highest). The largest flight area
-# here is the largest this project flies (the full baseline suite).
+# here is the largest this project flies (the full-length scenarios).
 FIELDS = {
     "maxAltitudeCm": ("max_height_m", 100, 100, 650),
     "maxRadiusCm": ("max_radius_m", 100, 100, 1000),
