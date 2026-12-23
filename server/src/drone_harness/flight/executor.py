@@ -27,6 +27,11 @@ over a pad, its reading sets the position estimate (the pad's centre is the take
 point), and a drone over PAD_CORRECT_M off the centre, or HEIGHT_TRIM_M or more from
 the height asked (the TT takes off to about 0.8 m and climbs no less than 0.2 m), is
 flown over it at that height with the pad `go`, so moves begin where the pad is in view.
+In the simulator (`drone.pad_search`; the TT sends nothing for it) a move that should end over a
+pad with none in view there is not left unmeasured: the drone looks for the pads in one or two
+moves inside the flight area (_look_for_pads), and the move is judged and corrected from what it finds. A move
+that began with no pad in view is judged the same way if it ends with one. If it finds none, the
+position is lost: the step deviates and the plan stops, as flying on would only guess where to.
 A horizontal move whose reply is lost counts when the pads show the drone at its end
 (as a turn's does when the heading shows it, and a climb's when the height does), and is
 then corrected like any other; it is never sent again, and without a pad to show it the
@@ -42,6 +47,9 @@ Steps read only fresh telemetry: if the state packets stop, the step fails and
 the drone hovers rather than fly from an old height. A flying step that starts
 with the battery at the landing level lands instead.
 
+A step that is still wrong is corrected, or a lost command sent again, once; `fixes` allows more,
+measuring again after each.
+
 `execute(..., check=False)` flies open loop, for comparison in the simulator: every step is
 sent once and nothing is checked or corrected.
 """
@@ -52,9 +60,10 @@ import math
 import threading
 from typing import Callable
 
-from drone_harness.drone.driver import (MAX_MOVE_M, MIN_MOVE_M, PAD_WAIT_S, TOF_GAP_S, DroneError, Heights,
-                                        NoReply, TelloDriver)
-from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target
+from drone_harness.drone.driver import (FRONT_RANGE_M, MAX_MOVE_M, MIN_MOVE_M, PAD_WAIT_S, TOF_GAP_S, DroneError, Heights,
+                                        LowBattery, NoReply, TelloDriver)
+from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target, search_move
+from drone_harness.flight.describe import number
 from drone_harness.flight.dsl import Step
 
 HEIGHT_TOLERANCE_M = 0.2
@@ -76,6 +85,9 @@ STILL_M = 0.1  # a height that changed less than this did not follow a climb: th
 TAKEOFF_HEIGHT_M = 0.8  # where the TT's own takeoff ends, for open loop, which does not measure it
 RESENT = "The drone did not get the command, so it was sent again. "
 
+FRONT_STOP_M = 0.4      # a forward move ends at least this far before what the front sensor sees
+FRONT_PIECE_M = 0.8     # as far as it flies on one look with nothing in sight
+
 Emit = Callable[..., None]
 
 
@@ -86,8 +98,11 @@ class StepResult:
     reason: str
     expected: dict = field(default_factory=dict)
     observed: dict = field(default_factory=dict)
-    corrected: bool = False
-    resent: bool = False   # the drone never got the command, so it was sent once more
+    corrected: int = 0     # how often the difference was flown
+    resent: int = 0        # how often the drone never got the command, so it was sent again
+    left: str | None = None  # what the sensors show is still to fly of it, as DSL; None if they cannot tell
+    blocked: float | None = None  # how far ahead something stands in the way, in metres
+    lost: bool = False     # the drone no longer knows where it is, so nothing may fly it sideways
 
     @property
     def ok(self) -> bool:
@@ -95,8 +110,8 @@ class StepResult:
 
     def to_dict(self) -> dict:
         return {"command": self.step.rendered, "status": self.status, "reason": self.reason,
-                "expected": self.expected, "observed": self.observed, "corrected": self.corrected,
-                "resent": self.resent}
+                "expected": self.expected, "observed": self.observed, "corrected": bool(self.corrected),
+                "resent": bool(self.resent), "corrections": self.corrected, "resends": self.resent}
 
 
 @dataclass
@@ -110,6 +125,22 @@ class ExecutionReport:
     @property
     def failed(self) -> StepResult | None:
         return next((r for r in self.results if not r.ok), None)
+
+
+class Unfinished(DroneError):
+    """A climb or a turn that did not end as asked, and what is still `left` of it, as DSL."""
+
+    def __init__(self, message: str, left: str, resent: int):
+        super().__init__(message)
+        self.left, self.resent = left, resent
+
+
+def _still(*, forward: float = 0.0, right: float = 0.0, up: float = 0.0, turn: float = 0.0) -> str:
+    """The DSL that flies this, without the parts the TT cannot: a move under 0.2 m or a turn under 1°."""
+    parts = ((forward, "mf", "mb", MIN_MOVE_M), (right, "mr", "ml", MIN_MOVE_M), (up, "mu", "md", MIN_MOVE_M),
+             (turn, "tcw", "tccw", 1))
+    return "".join(f"{more if value > 0 else less}({number(abs(value))});"
+                   for value, more, less, least in parts if abs(value) >= least)
 
 
 def _wrap(deg: float) -> float:
@@ -155,6 +186,10 @@ def _surface_change(before: Heights, after: Heights) -> float | None:
     return change if abs(change) > SURFACE_STEP_M else None
 
 
+def _times(n: int) -> str:
+    return {1: "once", 2: "twice"}.get(n, f"{n} times")
+
+
 def _yaw(drone: TelloDriver) -> float:
     drone.require_fresh_telemetry()
     value = drone.yaw()
@@ -171,11 +206,12 @@ def _climb(drone: TelloDriver, delta: float):
         delta -= piece
 
 
-def _climb_once(drone: TelloDriver, delta: float, since: Heights, cancel: threading.Event) -> tuple[str, bool]:
+def _climb_once(drone: TelloDriver, delta: float, since: Heights, cancel: threading.Event,
+                fixes: int = 1) -> tuple[str, int]:
     """Fly one climb or descent of `delta` metres. When no reply comes, the height settles it, as by
     the time the reply is overdue a climb that ran is over: one that finished counts, and one that
-    never began is sent once more. The words for the step's reason, and whether it was sent again."""
-    said, resent = "", False
+    never began is sent again, up to `fixes` times. The words for the step's reason, and how often it was sent again."""
+    said, resent = "", 0
     while True:
         try:
             drone.move("up" if delta > 0 else "down", abs(delta))
@@ -187,36 +223,39 @@ def _climb_once(drone: TelloDriver, delta: float, since: Heights, cancel: thread
                 raise
             if abs(climbed) >= STILL_M:
                 if abs(target - now) > HEIGHT_TOLERANCE_M:
-                    raise DroneError(f"{exc}, and it climbed {climbed:.2f} m of {delta:.2f} m") from exc
+                    raise Unfinished(f"{exc}, and it climbed {climbed:.2f} m of {delta:.2f} m",
+                                     _still(up=target - now), resent) from exc
                 return said + "The drone sent no reply, but its height shows the move finished. ", resent
-            if resent:
-                raise DroneError(f"{exc}, and its height did not change, so it did not get the command, "
-                                 "sent twice") from exc
+            if resent >= fixes:
+                raise Unfinished(f"{exc}, and its height did not change, so it did not get the command, "
+                                 f"sent {_times(resent + 1)}", _still(up=delta), resent) from exc
             drone.stay_awake()
-            said, resent = RESENT, True
+            said, resent = RESENT, resent + 1
 
 
 def _check_height(drone: TelloDriver, step: Step, target: float, since: Heights,
-                  cancel: threading.Event) -> StepResult:
+                  cancel: threading.Event, fixes: int = 1) -> StepResult:
     """Compare the height with `target`, set from the readings `since` the step began, and correct
-    it once. If the ToF and `h` disagree about the change, neither is trusted: no correction, and
+    it up to `fixes` times. If the ToF and `h` disagree about the change, neither is trusted: no correction, and
     the step deviates so the plan stops. A hold or landing asked for meanwhile skips the correction."""
     now = _end_heights(drone, since, cancel)
     goal, observed, by_h = _in_one_frame(since, now, target)
     residual = goal - observed
     surface = _surface_change(since, now)
-    corrected = False
-    if not cancel.is_set() and surface is None and abs(residual) > HEIGHT_TOLERANCE_M \
-            and abs(residual) >= MIN_MOVE_M:
+    corrected, ref = 0, since
+    for _ in range(fixes):
+        if cancel.is_set() or surface is not None or abs(residual) <= HEIGHT_TOLERANCE_M \
+                or abs(residual) < MIN_MOVE_M:
+            break
         _climb(drone, residual)
-        corrected = True
+        corrected += 1
         # Judged from the latest readings that had the step's frame, so drift between the two
         # sensors before the climb does not count against it; then the surface check again.
-        ref = since if by_h else now
-        after = _end_heights(drone, ref, cancel)
-        goal, observed, by_h = _in_one_frame(ref, after, target)
+        ref = ref if by_h else now
+        now = _end_heights(drone, ref, cancel)
+        goal, observed, by_h = _in_one_frame(ref, now, target)
         residual = goal - observed
-        surface = _surface_change(since, after)
+        surface = _surface_change(since, now)
     expected = {"height_m": round(goal, 2), "tolerance_m": HEIGHT_TOLERANCE_M}
     seen = {"height_m": round(observed, 2), "residual_m": round(residual, 2)}
     if cancel.is_set():  # a hold or landing cut a wait short: judged from what it had, and not corrected
@@ -230,12 +269,14 @@ def _check_height(drone: TelloDriver, step: Step, target: float, since: Heights,
         so = "by the end of the correction" if corrected else "so it was not corrected"
         reason = (f"The ToF and `h` heights changed {abs(surface):.2f} m apart: the surface under the drone "
                   f"{'rose' if surface > 0 else 'fell'}, or a sensor is wrong, {so}. {reason}")
-    return StepResult(step, status, reason, expected, seen, corrected)
+    # Not what a moved surface or an untrusted sensor says is left.
+    return StepResult(step, status, reason, expected, seen, corrected,
+                      left=_still(up=residual) if surface is None else None)
 
 
-def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event) -> StepResult:
+def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event, fixes: int = 1) -> StepResult:
     start = _yaw(drone)
-    lost, resent, sending = "", False, abs(signed) >= 1
+    lost, resent, sending = "", 0, abs(signed) >= 1
     while sending:
         try:
             drone.rotate(signed)
@@ -247,26 +288,36 @@ def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event
                 lost += "The drone sent no reply, but its heading shows the turn finished. "
                 sending = False
             elif abs(turned) > YAW_TOLERANCE_DEG:
-                raise DroneError(f"{exc}, and it turned {_deg(turned)}° of {_deg(signed)}°") from exc
-            elif resent or cancel.is_set():
-                raise DroneError(f"{exc}, and it did not turn, so it did not get the command"
-                                 f"{', sent twice' if resent else ''}") from exc
+                raise Unfinished(f"{exc}, and it turned {_deg(turned)}° of {_deg(signed)}°",
+                                 _still(turn=_wrap(signed - turned)), resent) from exc
+            elif resent >= fixes or cancel.is_set():
+                raise Unfinished(f"{exc}, and it did not turn, so it did not get the command"
+                                 f"{f', sent {_times(resent + 1)}' if resent else ''}", _still(turn=signed),
+                                 resent) from exc
             else:
                 drone.stay_awake()
-                lost, resent = RESENT, True
+                lost, resent = RESENT, resent + 1
     target = _wrap(start + signed)
     observed = _yaw(drone)
     residual = _wrap(target - observed)
-    corrected = False
-    if abs(residual) > YAW_TOLERANCE_DEG / 2 and abs(residual) >= 1:
+    corrected = 0
+    for _ in range(fixes):
+        # The first correction makes a small miss smaller; more are only for a turn still out of tolerance.
+        if cancel.is_set() or abs(residual) <= (YAW_TOLERANCE_DEG if corrected else YAW_TOLERANCE_DEG / 2):
+            break
         drone.rotate(residual)
-        corrected = True
+        corrected += 1
         observed = _yaw(drone)
         residual = _wrap(target - observed)
-    status = "verified" if abs(residual) <= YAW_TOLERANCE_DEG else "deviated"
-    return StepResult(step, status, f"{lost}Heading {_deg(observed)}° (target {_deg(target)}°)",
+    reason = f"{lost}Heading {_deg(observed)}° (target {_deg(target)}°)"
+    if cancel.is_set():  # a hold or landing: the turn may have been cut short, and was not corrected
+        status, reason = "cancelled", f"Stopped by the operator. {reason}"
+    else:
+        status = "verified" if abs(residual) <= YAW_TOLERANCE_DEG else "deviated"
+    return StepResult(step, status, reason,
                       {"yaw_deg": round(target, 1), "tolerance_deg": YAW_TOLERANCE_DEG},
-                      {"yaw_deg": round(observed, 1), "residual_deg": round(residual, 1)}, corrected, resent)
+                      {"yaw_deg": round(observed, 1), "residual_deg": round(residual, 1)}, corrected, resent,
+                      _still(turn=residual))
 
 
 def _offset(forward: float, right: float) -> str:
@@ -319,21 +370,68 @@ def _arrived(drone: TelloDriver, wanted: tuple[float, float], start: PadFix | No
     return end
 
 
+def _look_for_pads(drone: TelloDriver, ref: PadFix, wanted: tuple[float, float],
+                   cancel: threading.Event) -> tuple[PadFix | None, tuple[float, float] | None]:
+    """After a move, `wanted` as (forward, right) in metres from `ref`, with no pad in view at its end:
+    if the plan has it end over one, look from a little further inside the pads' square (search_move).
+    If there is none in view either, look back over the spot of the plan where a pad was last read
+    (drone.pad_seen): a drone that sees it again is on its path, and the pad it flew to is missing. A look
+    that would leave the flight area, or is too short for the TT to fly, is left out. The fix, if any, and
+    how far (forward, right) from the move's end it was read; (None, None) without a look."""
+    end = PadFix(ref.pad, *pad_target(ref, ref, wanted), 0.0, 0.0, 0.0, ref.heading)
+    inward = None if drone.pads_doubtful else search_move(end, drone.fresh_height(), drone.pad_spacing_m)
+    if inward is None:
+        return None, None
+    looks, at = [inward], None
+    if drone.pad_seen is not None:
+        pad, x, y = drone.pad_seen
+        back = moved(end, PadFix(pad, x, y, 0.0, 0.0, 0.0, ref.heading), drone.pad_spacing_m)
+        looks += [] if isinstance(back, str) else [back]
+    for look in looks:
+        leg = (look[0], look[1]) if at is None else (look[0] - at[0], look[1] - at[1])
+        if not _off(leg, MIN_MOVE_M) or not _inside(drone, leg):
+            continue
+        drone.go(*leg, 0)
+        at = look
+        fix = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+        if fix is not None or cancel.is_set():
+            return fix, at
+    return None, at
+
+
+def _inside(drone: TelloDriver, leg: tuple[float, float]) -> bool:
+    """Whether a move of `leg` (forward, right) from the estimated position stays in the flight area. The
+    plan was checked before it flew; a move the executor adds is not in it."""
+    (x, y), yaw = drone.position(), math.radians(_yaw(drone))
+    x, y = x + leg[0] * math.cos(yaw) - leg[1] * math.sin(yaw), y + leg[0] * math.sin(yaw) + leg[1] * math.cos(yaw)
+    return drone.max_radius_m is None or math.hypot(x, y) <= drone.max_radius_m
+
+
 def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float], start: PadFix | None,
                     ref: PadFix | None, origin: tuple[float, float], yaw: float, result: StepResult,
-                    cancel: threading.Event, end: PadFix | None = None) -> StepResult:
+                    cancel: threading.Event, end: PadFix | None = None, fixes: int = 1) -> StepResult:
     """Measure a horizontal move, `wanted` as (forward, right) in metres, with the mission pads, and
-    correct it once. It is judged from `ref`, where the plan had the drone as it began (see
+    correct it up to `fixes` times. It is judged from `ref`, where the plan had the drone as it began (see
     _plan_ref), so a drift before the move is made up with its miss; `start` is the fix then. The
     position estimate becomes the measured one, from `origin` at heading `yaw`. `result` is its
-    height check, verified. `end` is the fix after the move, if it was read already."""
-    if start is None or ref is None:
+    height check, verified. `end` is the fix after the move, if it was read already. With no pad in
+    view where the plan says one should be, the drone looks for them (see _look_for_pads)."""
+    if ref is None or (start is None and not drone.pad_search):
         return _unmeasured(result, _pad_miss(drone, "at the start"))
     if end is None:
         end = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+    looked = None
+    if end is None and drone.pad_search and not cancel.is_set() and drone.pad_miss == NO_PAD:
+        end, looked = _look_for_pads(drone, ref, wanted, cancel)
+    start = start or ref
     if cancel.is_set():
         return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
                           result.observed, result.corrected)
+    if end is None and looked is not None:
+        result.status, result.left, result.lost = "deviated", None, True
+        result.reason = ("The position is lost: a mission pad should be in view where this move ends, and none was, "
+                         f"nor where the drone looked for one, last {_offset(*looked)} from there. {result.reason}")
+        return result
     if end is None:
         return _unmeasured(result, _pad_miss(drone, "at the end"))
     got, went = moved(ref, end, drone.pad_spacing_m), moved(start, end, drone.pad_spacing_m)
@@ -348,13 +446,18 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
             _set_position(drone, origin, yaw, moved_by)
 
     pads = f"Mission pad {start.pad}" if start.pad == end.pad else f"Mission pads {start.pad}→{end.pad}"
-    residual = (wanted[0] - got[0], wanted[1] - got[1])
+    residual = miss = (wanted[0] - got[0], wanted[1] - got[1])
+    if looked is not None:  # what the move itself did, without the look for the pads after it
+        went = (went[0] - looked[0], went[1] - looked[1])
+        miss = (residual[0] + looked[0], residual[1] + looked[1])
     reason = f"{pads}: moved {_offset(*went)} (wanted {_offset(*wanted)})"
+    if looked is not None:
+        reason += f", saw no pad there and flew {_offset(*looked)} to find one"
     if ref is not start:
         drift = moved(ref, start, drone.pad_spacing_m)
         if not isinstance(drift, str):
             reason += f" from {math.hypot(*drift):.2f} m off the plan's path"
-    status, corrected, measured = "verified", False, True
+    status, corrected, measured, still = "verified", 0, True, None
     turned = abs(_wrap(end.heading - start.heading))
     if turned > YAW_TOLERANCE_DEG:
         # Measured along a heading that changed: neither it nor a correction at the new heading holds.
@@ -362,7 +465,7 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
         reason += f": the drone turned {turned:.0f}° during the move, so it was not corrected"
     elif not _off(residual, PAD_TOLERANCE_M if drone.pads_doubtful else PAD_CORRECT_M):
         place(end)
-    elif max(abs(v) for v in residual) > MAX_PAD_CORRECTION_M:
+    elif max(abs(v) for v in miss) > MAX_PAD_CORRECTION_M:
         status = "deviated"
         reason += (f": more than {MAX_PAD_CORRECTION_M:g} m off, so it was not corrected. A pad misread, pads "
                    "laid out differently from Settings, or a move that really went this far wrong")
@@ -380,32 +483,43 @@ def _check_position(drone: TelloDriver, step: Step, wanted: tuple[float, float],
         if refused is not None and not _off(residual):  # nothing flown, and within the tolerance
             reason += f": within {PAD_TOLERANCE_M:g} m; pad {end.pad}'s go to make it up was refused ({refused})"
         else:
-            corrected = True
+            corrected = 1
             reason += f", so {_offset(*residual)} was flown to make it up"
             if refused is not None:
                 reason += f" with a plain go, since pad {end.pad}'s was refused ({refused})"
-            after = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
-            again = moved(ref, after, drone.pad_spacing_m) if after is not None else _pad_miss(drone, "")
-            if cancel.is_set():
-                status, measured = "cancelled", False
-                reason = f"Stopped by the operator. {reason}"
-            elif isinstance(again, str):
-                status, measured = "unverified", False
-                reason += f"; not measured after that: {again.strip()}"
-            else:
+            for left in reversed(range(fixes)):
+                after = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel)
+                again = moved(ref, after, drone.pad_spacing_m) if after is not None else _pad_miss(drone, "")
+                if cancel.is_set():
+                    status, measured = "cancelled", False
+                    reason = f"Stopped by the operator. {reason}"
+                    break
+                if isinstance(again, str):
+                    status, measured = "unverified", False
+                    reason += f"; not measured after that: {again.strip()}"
+                    break
                 got = again
                 place(after)
                 residual = (wanted[0] - got[0], wanted[1] - got[1])
                 reason += f"; now {_offset(*got)}"
-                if _off(residual):
+                if not _off(residual):
+                    break
+                believed = max(abs(v) for v in residual) <= MAX_PAD_CORRECTION_M
+                if not left or not believed:
                     status = "deviated"
                     reason += f", still {_offset(*residual)} from the target"
+                    still = _still(forward=residual[0], right=residual[1]) if believed else None
+                    break
+                _make_up(drone, ref, after, residual, cancel)
+                corrected += 1
+                reason += f", so {_offset(*residual)} was flown too"
     expected = {**result.expected, "forward_m": round(wanted[0], 2), "right_m": round(wanted[1], 2),
                 "position_tolerance_m": PAD_TOLERANCE_M}
     observed = dict(result.observed)
     if measured:  # what the pads say now; not a reading from before a correction, or along another heading
         observed.update(forward_m=round(got[0], 2), right_m=round(got[1], 2), pad=end.pad)
-    return StepResult(step, status, f"{reason}. {result.reason}", expected, observed, corrected or result.corrected)
+    return StepResult(step, status, f"{reason}. {result.reason}", expected, observed, corrected + result.corrected,
+                      left=still)
 
 
 def _plan_ref(drone: TelloDriver, start: PadFix | None) -> PadFix | None:
@@ -428,7 +542,7 @@ def _make_up(drone: TelloDriver, start: PadFix, end: PadFix, residual: tuple[flo
     try:
         drone.go_on_pad(end.pad, *pad_target(start, end, residual), end.z, *residual)
         return None
-    except NoReply:
+    except (NoReply, LowBattery):
         raise
     except DroneError as exc:
         if cancel.is_set():  # a hold or landing stopped it part-way (`stop`): not a refusal, so no plain go
@@ -464,7 +578,7 @@ def _centre(drone: TelloDriver, fix: PadFix, height: float, cancel: threading.Ev
         return said
     try:
         drone.go_on_pad(fix.pad, 0.0, 0.0, fix.z, -here[0], -here[1], up)
-    except NoReply:
+    except (NoReply, LowBattery):
         raise
     except DroneError as exc:  # refused: it did not move
         return f"{said}; it could not fly {what}: {exc}"
@@ -474,13 +588,42 @@ def _centre(drone: TelloDriver, fix: PadFix, height: float, cancel: threading.Ev
     return f"{said}; flown {what}, now {math.hypot(after.x, after.y):.2f} m off"
 
 
+def _look_and_fly(drone: TelloDriver, step: Step, cancel: threading.Event, fixes: int) -> StepResult:
+    """A forward move with the front sensor watching (drone.watch_front). It flies only as far as the sensor
+    has seen to be free, and ends where something stands in the way of the rest."""
+    before, left, seen = _start_heights(drone, cancel), step.args[0], None
+    while left > 0 and not cancel.is_set():
+        seen = drone.front_distance()
+        if left <= (FRONT_RANGE_M if seen is None else seen) - FRONT_STOP_M:
+            drone.move("forward", left)
+            left = 0
+        elif seen is not None:
+            break
+        else:  # what is left stays long enough for the TT to fly
+            piece = min(FRONT_PIECE_M, left - MIN_MOVE_M)
+            drone.move("forward", piece)
+            left = round(left - piece, 3)
+    result = _check_height(drone, step, before.best, before, cancel, fixes)
+    if result.status != "verified":
+        return result
+    if left:
+        result.status, result.blocked, result.left = "deviated", round(seen, 2), _still(forward=left)
+        result.reason = (f"Something is in the way {seen:.2f} m ahead, so the drone stopped after "
+                         f"{step.args[0] - left:.2f} m of {step.args[0]:.2f} m. {result.reason}")
+        return result
+    result.status = "unverified"
+    result.reason = ("The way ahead was free. Drone confirmed the move; horizontal distance is not measured on the "
+                     f"TT. {result.reason}")
+    return result
+
+
 def _held(drone: TelloDriver, step: Step, what: str) -> StepResult:
     height = drone.height()
     where = f" at {height:.2f} m" if height is not None else ""
     return StepResult(step, "cancelled", f"{what}: hovering{where}")
 
 
-def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit) -> StepResult:
+def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, fixes: int = 1) -> StepResult:
     n, a = step.name, step.args
     if n == "l":
         emit("message.agent", text=a[0])
@@ -499,7 +642,7 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         # and the drone is centred over the pad, at the height asked, before the height is judged.
         fix = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel) if took_off else None
         centred = _centre(drone, fix, a[0], cancel) if fix is not None and not cancel.is_set() else ""
-        result = _check_height(drone, step, a[0], before, cancel)
+        result = _check_height(drone, step, a[0], before, cancel, fixes)
         result.reason = ("Took off. " if took_off else "Already flying. ") + result.reason + centred
         if cancel.is_set() and result.status != "cancelled":
             return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
@@ -517,7 +660,7 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
                 if cancel.is_set():
                     return StepResult(step, "cancelled", "Stopped before reaching the takeoff point")
                 drone.go(forward / pieces, right / pieces, 0)
-        drone.land()
+        drone.land(cancel)  # not sent after a hold, however late it comes
         height = drone.height() or 0.0
         status = "verified" if not drone.flying and height <= HEIGHT_TOLERANCE_M else "deviated"
         return StepResult(step, status, f"Landed. Height {height:.2f} m",
@@ -527,10 +670,12 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         if cancel.is_set():
             return _held(drone, step, "Stopped before the move")
         delta = a[0] if n == "mu" else -a[0]
-        said, resent = _climb_once(drone, delta, before, cancel)
-        result = _check_height(drone, step, before.best + delta, before, cancel)
+        said, resent = _climb_once(drone, delta, before, cancel, fixes)
+        result = _check_height(drone, step, before.best + delta, before, cancel, fixes)
         result.reason, result.resent = said + result.reason, resent
         return result
+    if n == "mf" and drone.watch_front:
+        return _look_and_fly(drone, step, cancel, fixes)
     if n in ("mf", "mb", "ml", "mr", "go"):
         # Over a table the ToF height drops: climbing back up would put the drone that much higher.
         before = _start_heights(drone, cancel)
@@ -542,6 +687,8 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             return _held(drone, step, "Stopped before the move")
         origin, yaw = (drone.position(), _yaw(drone)) if pads else ((0.0, 0.0), 0.0)
         ref = _plan_ref(drone, start) if pads else None
+        if start is not None:
+            drone.pad_seen = (ref.pad, ref.x, ref.y)
         target = before.best + (a[2] if n == "go" else 0.0)
         end, lost = None, ""
         try:
@@ -557,7 +704,7 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             lost = "The drone sent no reply, but the pads show the move finished. "
         if pads:  # the plan goes on from where this move should end; lost with nowhere to start it from
             drone.pad_spot = None if ref is None else (ref.pad, *pad_target(ref, ref, wanted))
-        result = _check_height(drone, step, target, before, cancel)
+        result = _check_height(drone, step, target, before, cancel, fixes)
         if result.status != "verified":
             result.reason = lost + result.reason
             return result
@@ -565,17 +712,17 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             result.status = "unverified"
             result.reason = "Drone confirmed the move; horizontal distance is not measured on the TT. " + result.reason
             return result
-        result = _check_position(drone, step, wanted, start, ref, origin, yaw, result, cancel, end)
+        result = _check_position(drone, step, wanted, start, ref, origin, yaw, result, cancel, end, fixes)
         result.reason = lost + result.reason
         return result
     if n in ("tcw", "tccw"):
         degrees = a[0] % 360 or (360.0 if a[0] else 0.0)
         if degrees == 360:
             drone.rotate(360 if n == "tcw" else -360)
-            return _turn(drone, step, 0, cancel)
-        return _turn(drone, step, degrees if n == "tcw" else -degrees, cancel)
+            return _turn(drone, step, 0, cancel, fixes)
+        return _turn(drone, step, degrees if n == "tcw" else -degrees, cancel, fixes)
     if n == "o":
-        return _turn(drone, step, -_yaw(drone), cancel)
+        return _turn(drone, step, -_yaw(drone), cancel, fixes)
     if n == "hv":
         drone.hover(a[0], cancel)
         return StepResult(step, "verified", f"Hovered {a[0]:.1f} s", {"flying": True}, {"flying": drone.flying})
@@ -610,6 +757,8 @@ class _OpenLoop:
     def run(self, step: Step, cancel: threading.Event, emit: Emit) -> StepResult:
         try:
             self._send(step, cancel, emit)
+        except LowBattery:
+            raise
         except DroneError as exc:
             if cancel.is_set():
                 raise
@@ -628,7 +777,7 @@ class _OpenLoop:
             up, self.height = a[0] - self.height, a[0]
             _climb(drone, up)
         elif n == "ld":
-            drone.land()
+            drone.land(cancel)
         elif n == "rtl":
             heading = math.radians(self.yaw)
             forward = -self.x * math.cos(heading) - self.y * math.sin(heading)
@@ -640,7 +789,7 @@ class _OpenLoop:
                     drone.go(forward / pieces, right / pieces, 0)
             finally:
                 if not cancel.is_set():
-                    drone.land()
+                    drone.land(cancel)
         elif n in ("mu", "md"):
             self.height += a[0] if n == "mu" else -a[0]
             drone.move("up" if n == "mu" else "down", a[0])
@@ -670,15 +819,22 @@ class _OpenLoop:
 
 
 def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | None = None,
-            emit: Emit = lambda *a, **k: None, check: bool = True) -> ExecutionReport:
-    """Fly steps in order, stopping at the first failure or cancellation. `check=False` flies them
-    open loop, which only the simulator does."""
+            emit: Emit = lambda *a, **k: None, check: bool = True, fixes: int = 1) -> ExecutionReport:
+    """Fly steps in order, stopping at the first failure or cancellation. A step may be corrected or
+    sent again up to `fixes` times. `check=False` flies them open loop, which only the simulator does."""
     if not check and drone.kind != "sim":
         raise DroneError("Open loop is for the simulator only: the real drone always checks its steps.")
     cancel = cancel or threading.Event()
     open_loop = None if check else _OpenLoop(drone)
-    drone.pad_spot = None  # a plan starts from where the drone is, not where an earlier one left it
+    drone.pad_spot = drone.pad_seen = None  # a plan starts from where the drone is, not where one left it
     results: list[StepResult] = []
+    with drone.flying_plan(cancel):
+        _fly_steps(drone, steps, cancel, emit, fixes, open_loop, results)
+    return ExecutionReport(results)
+
+
+def _fly_steps(drone: TelloDriver, steps: list[Step], cancel: threading.Event, emit: Emit, fixes: int,
+               open_loop: _OpenLoop | None, results: list[StepResult]):
     for index, step in enumerate(steps):
         if cancel.is_set():
             results.append(StepResult(step, "cancelled", "Stopped by the operator before this step"))
@@ -692,9 +848,12 @@ def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | 
             elif open_loop is not None:
                 result = open_loop.run(step, cancel, emit)
             else:
-                result = run_step(drone, step, cancel, emit)
+                result = run_step(drone, step, cancel, emit, fixes)
+        except LowBattery:  # it reached the landing level during the step
+            result = _land_on_low_battery(drone, step, drone.battery() or 0)
         except DroneError as exc:
-            result = StepResult(step, "cancelled" if cancel.is_set() else "failed", str(exc))
+            result = StepResult(step, "cancelled" if cancel.is_set() else "failed", str(exc),
+                                resent=getattr(exc, "resent", 0), left=getattr(exc, "left", None))
             if drone.flying and not drone.emergency_requested:
                 # The step may have waited out a lost command, which the drone's 15 s auto-land timer
                 # never saw. The drone hovers while the operator or the planner decides what is next.
@@ -706,4 +865,3 @@ def execute(drone: TelloDriver, steps: list[Step], *, cancel: threading.Event | 
         emit("verify.result", index=index, **result.to_dict())
         if not result.ok:
             break
-    return ExecutionReport(results)

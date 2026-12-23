@@ -1,5 +1,6 @@
 """Mission pads: horizontal moves measured and corrected once (drone/pads.py, flight/executor.py)."""
 import math
+import re
 import threading
 
 import pytest
@@ -447,7 +448,7 @@ def test_a_drift_over_several_moves_is_made_up_to_the_plans_path():
         out, back = results["mf(0.3);"], results["mb(0.3);"]
         assert out.status == "verified" and not out.corrected, out.reason
         assert back.status == "verified" and back.corrected, back.reason
-        assert "from 0.0" in back.reason and "m off the plan's path" in back.reason
+        assert re.search(r"from 0\.(0\d|1[0-2]) m off the plan's path", back.reason), back.reason
         go = [c.split() for c in drone.tello.log if c.startswith("go ")]
         assert len(go) == 1 and go[0][5] == "m1" and all(abs(int(v)) <= 5 for v in go[0][1:3]), go
         assert back.observed["forward_m"] == pytest.approx(-0.3, abs=0.06)
@@ -550,6 +551,7 @@ def test_a_correction_that_overshoots_still_deviates():
         assert [r.status for r in results] == ["verified", "deviated"]
         assert results[1].corrected and "from the target" in results[1].reason
         assert results[1].observed["forward_m"] == pytest.approx(1.32, abs=0.08)  # after the correction
+        assert re.fullmatch(r"mb\(0\.[23]\d?\);", results[1].left)  # for the planner, if it is asked to go on
     finally:
         drone.land()
         drone.close()
@@ -573,7 +575,7 @@ def test_a_miss_too_large_to_trust_is_not_corrected_and_stops_the_plan():
     try:
         results = fly(drone, "tk(1);mf(0.5);mf(0.5);ld;")
         assert [r.status for r in results] == ["verified", "deviated"]
-        assert "not corrected" in results[1].reason
+        assert "not corrected" in results[1].reason and results[1].left is None
         assert corrections(drone) == 0
         assert drone.flying  # it hovers where it is
     finally:
@@ -684,6 +686,7 @@ def test_a_hold_while_a_lost_reply_is_judged_flies_nothing(monkeypatch):
 
 
 def test_no_pad_at_the_end_leaves_the_move_unverified(drone):
+    drone.pad_search = False  # as on the TT; see test_pad_search.py for the simulator
     results = by_command(fly(drone, "tk(1);mf(1.5);mb(1.5);ld;"))
     assert results["mf(1.5);"].status == "unverified"
     assert "no mission pad was in view at the end" in results["mf(1.5);"].reason

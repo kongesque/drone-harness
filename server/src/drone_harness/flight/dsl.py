@@ -150,7 +150,7 @@ def _parse_args(skill: Skill, raw: str | None) -> tuple:
     for value, (name, kind, _) in zip(values, skill.args):
         try:
             parsed.append(kind(value.strip("'\"")) if kind is str else kind(float(value)))
-        except ValueError:
+        except (ValueError, OverflowError):
             raise PlanError(f"{skill.name}: {name} must be a {kind.__name__}, got {value!r}") from None
         if kind is float and not math.isfinite(parsed[-1]):
             raise PlanError(f"{skill.name}: {name} must be finite")
@@ -176,7 +176,10 @@ def compile_plan(code: str) -> list[Step]:
                 if not 1 <= count <= 50:
                     raise PlanError("Loop counts must be 1–50")
                 for _ in range(count):
+                    flown = len(steps)
                     walk(loop.group(2), depth + 1)
+                    if len(steps) == flown:  # nested ones would also go round for ever
+                        raise PlanError("A loop has no commands in it")
                 continue
             if statement.startswith(("?", "->")) or re.match(r"^_?\w+\s*=", statement):
                 raise PlanError(f"Conditionals and variables are not supported: {statement}")
@@ -230,14 +233,17 @@ class PoseState:
 
 @dataclass
 class PlanCheck:
-    final: PoseState
-    path: list[tuple[float, float, float]] = field(default_factory=list)
+    final: PoseState     # in the frame of the latest takeoff, as the drone counts
+    path: list[tuple[float, float, float]] = field(default_factory=list)  # in the frame the plan starts in
 
 
 def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanCheck:
     """Dry-run the steps from `start`; raise PlanError at the first violation."""
     s = PoseState(**vars(start))
-    path = [(s.x, s.y, s.z)]
+    path, landed = [(s.x, s.y, s.z)], False
+    # Every takeoff starts a new frame, in the drone and so here: this is where the latest one is in the
+    # frame the plan starts in, as (x, y, yaw). The flight area holds in both.
+    base = (0.0, 0.0, 0.0)
 
     def fail(index: int, step: Step, message: str):
         raise PlanError(f"Step {index} {step.rendered} {message}")
@@ -247,6 +253,10 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
         s.x += forward * math.cos(yaw) - right * math.sin(yaw)
         s.y += forward * math.sin(yaw) + right * math.cos(yaw)
 
+    def from_start() -> tuple[float, float]:
+        yaw = math.radians(base[2])
+        return base[0] + s.x * math.cos(yaw) - s.y * math.sin(yaw), base[1] + s.x * math.sin(yaw) + s.y * math.cos(yaw)
+
     for i, step in enumerate(steps, start=1):
         n, a = step.name, step.args
         if n in ("l",):
@@ -254,14 +264,19 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
         if n == "tk":
             if not envelope.min_height_m <= a[0] <= envelope.max_height_m:
                 fail(i, step, f"needs a height between {envelope.min_height_m} and {envelope.max_height_m} m")
+            if not s.flying:
+                if landed:
+                    base = (*from_start(), base[2] + s.yaw)
+                s.x = s.y = s.yaw = 0.0
             s.flying, s.z = True, a[0]
         elif not s.flying:
-            fail(i, step, "needs the drone to be flying; take off first with tk(height)")
+            fail(i, step, "needs the drone to be flying; " + ("the plan has landed before it: land once, at the very end"
+                                                              if landed else "take off first with tk(height)"))
         elif n == "ld":
-            s.flying, s.z = False, 0.0
+            s.flying, s.z, landed = False, 0.0, True
         elif n == "rtl":
             s.x = s.y = 0.0
-            s.flying, s.z = False, 0.0
+            s.flying, s.z, landed = False, 0.0, True
         elif n in ("mf", "mb", "ml", "mr", "mu", "md"):
             if not MIN_MOVE_M <= a[0] <= MAX_MOVE_M:
                 fail(i, step, f"moves must be {MIN_MOVE_M}–{MAX_MOVE_M} m on the TT")
@@ -293,18 +308,35 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, f"would climb to {s.z:.2f} m, above the {envelope.max_height_m} m limit")
             if s.z < envelope.min_height_m - 1e-6:
                 fail(i, step, f"would descend to {s.z:.2f} m; use ld to land")
-            if math.hypot(s.x, s.y) > envelope.max_radius_m + 1e-6:
-                fail(i, step, f"would fly {math.hypot(s.x, s.y):.2f} m from takeoff, "
-                     f"beyond the {envelope.max_radius_m} m limit")
-        path.append((s.x, s.y, s.z))
+            far = max(math.hypot(s.x, s.y), math.hypot(*from_start()))
+            if far > envelope.max_radius_m + 1e-6:
+                fail(i, step, f"would fly {far:.2f} m from takeoff, beyond the {envelope.max_radius_m} m limit")
+        path.append((*from_start(), s.z))
     return PlanCheck(final=s, path=path)
 
 
-def skills_for_prompt() -> str:
+def check_draft(steps: list[Step], flying: bool, request: str = ""):
+    """PlanError for what `check_plan` lets pass but nobody can have asked for: a takeoff in the air, which is
+    flown as a change of height (`tk(1)` at 1.8 m would descend), and a question between commands, which is
+    flown as a message that nobody can answer (unless its words are in the `request`: a message to log)."""
+    for i, step in enumerate(steps, start=1):
+        if step.name == "tk" and flying:
+            raise PlanError(f"Step {i} {step.rendered} takes off, but the drone is already flying; "
+                            "leave it out, or change the height with mu or md")
+        asks = step.name == "l" and (
+            "|" in step.args[0] or step.args[0].rstrip().endswith("?") and step.args[0].lower() not in request.lower())
+        if asks and len(steps) > 1:
+            raise PlanError(f"Step {i} asks a question, but the other steps would fly before it is answered; "
+                            "the plan is either commands or one question")
+        flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
+
+
+def skills_for_prompt(expansions: bool = True) -> str:
+    """The skills, a line each; `expansions` adds the loops that sq, crc and the like stand for."""
     lines = []
     for skill in SKILLS.values():
         args = ", ".join(f"{name} ({units})" for name, _, units in skill.args)
         call = f"{skill.name}({args})" if args else skill.name
-        extra = f" Expands to {skill.expansion_note}" if skill.expansion_note else ""
+        extra = f" Expands to {skill.expansion_note}" if expansions and skill.expansion_note else ""
         lines.append(f"- `{call}`: {skill.description}.{extra}")
     return "\n".join(lines)

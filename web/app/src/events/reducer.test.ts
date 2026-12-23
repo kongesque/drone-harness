@@ -401,30 +401,6 @@ describe('questions', () => {
   })
 })
 
-describe('session.started benchmark flag', () => {
-  it('records benchmark episodes and clears the flag when an interactive session starts', () => {
-    const episode = reduce(createInitialState(), {
-      type: 'session.started',
-      seq: 1,
-      t: 0,
-      schemaVersion: 1,
-      mode: 'sim',
-      limits: { maxAltitudeCm: 300, minBatteryPct: 20 },
-      benchmark: true,
-    })
-    expect(episode.session?.benchmark).toBe(true)
-    const idle = reduce(episode, {
-      type: 'session.started',
-      seq: 1,
-      t: 0,
-      schemaVersion: 1,
-      mode: 'sim',
-      limits: { maxAltitudeCm: 300, minBatteryPct: 20 },
-    })
-    expect(idle.session?.benchmark).toBeUndefined()
-  })
-})
-
 describe('a revised plan', () => {
   const base = { runId: 'r1', t: 1 }
   const plan = (version: number, ids: string[], requiresApproval: boolean) => ({

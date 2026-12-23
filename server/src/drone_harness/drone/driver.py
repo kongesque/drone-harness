@@ -7,7 +7,10 @@ All flight commands go through `TelloDriver`, which:
 - keeps the drone alive while it hovers between missions (it lands itself after
   15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
 - can interrupt a move with the SDK `stop` command (hover immediately),
-- refuses a climb past the altitude limit, judged from fresh telemetry only,
+- sends nothing of a plan any more once it is cancelled, or once the battery is at the landing
+  level (see `flying_plan`),
+- refuses a climb past the altitude limit, a descent to the ground, and a move out of the flight
+  area, judged from fresh telemetry only,
 - tracks a pose estimate. The TT has no GPS: height (from the downward ToF
   sensor) and yaw come from its live state packets, while horizontal position
   is dead-reckoned from completed moves and is interpolated during a move for display,
@@ -30,9 +33,12 @@ from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, pad_fields, pars
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
 MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
+FRONT_RANGE_M = 1.2      # the front sensor's, on the TT's expansion module
 STALE_AFTER_S = 2.0      # state older than this is not used to fly
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
+FLOOR_MARGIN_M = 0.1     # a descent may end this far below the lowest height a plan may ask for
+RADIUS_MARGIN_M = 0.5    # a move may end this far outside the flight area: the position is an estimate
 # A pad `go` flies to the pad's z, so a z this far from the drone's height (a stale reading, as around
 # the first takeoffs and landings over a pad) would climb or drop it: refused (the height tolerance).
 PAD_HEIGHT_M = 0.2
@@ -69,6 +75,10 @@ class DroneError(RuntimeError):
 class NoReply(DroneError):
     """The drone sent no reply in time. The command may still have run: on a weak link the drone
     can carry it out and its "ok" be lost, or never receive it."""
+
+
+class LowBattery(DroneError):
+    """The battery is at the landing level, so the plan's next command was not sent: time to land."""
 
 
 @dataclass(frozen=True)
@@ -122,6 +132,8 @@ class TelloDriver:
         self.land_battery = land_battery
         self.min_takeoff_battery = 20         # the session sets it from its flight limits
         self.max_height_m: float | None = None  # likewise; climbs past it are refused in flight
+        self.min_height_m: float | None = None  # likewise; descents below it are refused in flight
+        self.max_radius_m: float | None = None  # likewise; moves out of it are refused in flight
         self.mission_pads = False             # likewise (Settings): measure horizontal moves with pads
         self.pad_spacing_m = 1.0              # likewise: the side of the pad square (see `pads`)
         self.time_scale = time_scale          # <1 only for an accelerated simulator
@@ -151,8 +163,16 @@ class TelloDriver:
         # Where the plan has the drone on the pads: (pad, x, y), metres in that pad's frame. The
         # executor keeps it, so a correction makes up a drift before the move as well as its miss.
         self.pad_spot: tuple[int, float, float] | None = None
+        self.pad_seen: tuple[int, float, float] | None = None  # the last such spot where a pad was read
+        # Look for the pads when none is in view where a move should have ended over one (see the
+        # executor's _look_for_pads). Off for the TT: it has only been flown in the simulator.
+        self.pad_search = kind == "sim"
+        # Look ahead with the front sensor before each forward move and stop short of what it sees. Off,
+        # and only the blocked-path experiment turns it on: it has not been flown on the TT.
+        self.watch_front = False
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
+        self._plan_cancel: threading.Event | None = None  # of the plan being flown (see flying_plan)
         self._emergency = threading.Event()
         self._halted_at = float("-inf")
         self._keepalive: threading.Thread | None = None
@@ -312,11 +332,35 @@ class TelloDriver:
         if wait > 0:
             time.sleep(wait)
 
-    def _command(self, command: str, timeout: float = 7):
+    @contextmanager
+    def flying_plan(self, cancel: threading.Event):
+        """While a plan is flown, every command of it is checked right before it is sent, so none slips
+        out after Hold or Land (`cancel`) or with the battery at the landing level, whatever the step was
+        doing meanwhile: a correction, a command sent again, a look for a pad."""
+        self._plan_cancel = cancel
+        try:
+            yield
+        finally:
+            self._plan_cancel = None
+
+    def _may_send(self, command: str, cancel: threading.Event | None):
+        """Raise if the plan being flown must not send `command` any more. A landing is sent whatever
+        happened, unless it is a step of the plan, which gives its own `cancel`."""
+        if command != "land" and self._plan_cancel is not None:
+            cancel = self._plan_cancel
+            battery = self.battery()
+            if self._flying and battery is not None and battery <= self.land_battery:
+                raise LowBattery(f"Battery {battery}% reached the landing level ({self.land_battery}%)")
+        if cancel is not None and cancel.is_set():
+            raise DroneError(f"{command}: stopped by the operator before it was sent")
+
+    def _command(self, command: str, timeout: float = 7, cancel: threading.Event | None = None):
         with self._flight_link(command):
             self._settle_after_halt()
             self._flush()
             self._halt.clear()
+            # After the clear: a hold that comes later finds the link taken and sends `stop`.
+            self._may_send(command, cancel)
             if self.emergency_requested and command != "land":
                 raise DroneError("Emergency stop was used. Restart the flight server to fly again.")
             try:
@@ -431,7 +475,7 @@ class TelloDriver:
         forward camera on). If the drone refuses, the flight goes on without pads and says so."""
         self._pads.reset()
         self._pads_on = False
-        self.pad_spot = None
+        self.pad_spot = self.pad_seen = None
         if not self.mission_pads:
             self._pads.problem = "mission pads are off in Settings"
             return
@@ -439,7 +483,7 @@ class TelloDriver:
             self._command("mon", timeout=3)
             self._command("mdirection 0", timeout=3)
         except DroneError as exc:
-            if self.emergency_requested:
+            if self.emergency_requested or self._plan_cancel is not None and self._plan_cancel.is_set():
                 raise
             self._pads.problem = f"mission-pad detection could not be turned on ({exc})"
             self.notices.append(f"Flying without mission pads: {self._pads.problem}.")
@@ -462,16 +506,17 @@ class TelloDriver:
             self._emergency.wait(min(left, TOF_POLL_S * self.time_scale))
         return 0.0
 
-    def land(self):
+    def land(self, cancel: threading.Event | None = None):
         """Land. On a weak link `land` or its reply can be lost; telemetry tells which, and a `land`
-        the drone never got (it hovers where it was) is sent once more."""
+        the drone never got (it hovers where it was) is sent once more. A plan's own landing step gives
+        its `cancel`: after a hold it is not sent."""
         if not self._flying:
             raise DroneError("Not flying")
         for attempt in (1, 2):
             start = self.height() if self.telemetry_fresh else None
             timeout = 15 if start is None else 5 + LAND_S_PER_M * start
             try:
-                self._command("land", timeout=timeout)
+                self._command("land", timeout=timeout, cancel=cancel)
             except NoReply:
                 if self.emergency_requested:
                     raise
@@ -548,11 +593,11 @@ class TelloDriver:
         if not MIN_MOVE_M <= meters <= MAX_MOVE_M:
             raise DroneError(f"Move distance {meters:.2f} m is outside the TT range 0.2–5 m")
         self._require_flying()
-        if direction == "up":
-            self._check_ceiling(meters)
+        self._check_height_limits({"up": meters, "down": -meters}.get(direction, 0.0))
         cm = int(round(meters * 100))
         forward = {"forward": 1, "back": -1}.get(direction, 0) * meters
         right = {"right": 1, "left": -1}.get(direction, 0) * meters
+        self._check_radius(forward, right)
         speed = self.speed_cm_s if direction not in ("up", "down") else 60
         self._run_motion(f"{direction} {cm}", forward, right, timeout=5 + 2 * cm / speed,
                          expected=0.6 + cm / speed)
@@ -571,7 +616,8 @@ class TelloDriver:
         if not all(-500 <= v <= 500 for v in cm) or all(-20 <= v <= 20 for v in cm):
             raise DroneError("go needs each axis within ±5 m and at least one axis beyond ±0.2 m")
         self._require_flying()
-        self._check_ceiling(up)
+        self._check_height_limits(up)
+        self._check_radius(forward, right)
         distance = math.dist((0, 0, 0), cm)
         # SDK frame: x forward, y left, z up.
         self._run_motion(f"go {cm[0]} {-cm[1]} {cm[2]} {self.speed_cm_s}", forward, right,
@@ -596,7 +642,7 @@ class TelloDriver:
         now = self.fresh_height()
         if abs(now - pad_z) > PAD_HEIGHT_M:
             raise DroneError(f"the pad's height {pad_z:.2f} m disagrees with the drone's height {now:.2f} m")
-        self._check_ceiling(up)
+        self._check_height_limits(up)
         distance = math.hypot(forward, right, up) * 100
         self._run_motion(f"go {cm[0]} {cm[1]} {cm[2]} {self.speed_cm_s} m{pad}", forward, right,
                          timeout=5 + 2 * distance / self.speed_cm_s, expected=0.6 + distance / self.speed_cm_s)
@@ -625,6 +671,16 @@ class TelloDriver:
             self._x, self._y = x, y
             self._motion = None
 
+    def front_distance(self) -> float | None:
+        """What the front sensor on the expansion module sees ahead, in metres; None for nothing within
+        its range (FRONT_RANGE_M)."""
+        reply = self._send("EXT tof?", timeout=2)
+        words = reply.strip().lower().split()
+        if len(words) != 2 or words[0] != "tof" or not words[1].isdigit():
+            raise DroneError(f"The front sensor sent no distance ({reply.strip()!r})")
+        seen = int(words[1]) / 1000
+        return seen if seen <= FRONT_RANGE_M + 0.1 else None  # 8192 mm: nothing in range
+
     def led(self, r: int, g: int, b: int):
         """Set the TT expansion module's top LED (ignored without the module)."""
         if not self.expansion:
@@ -645,15 +701,31 @@ class TelloDriver:
         if not self._flying:
             raise DroneError("The drone is not flying. Take off first.")
 
-    def _check_ceiling(self, up: float):
-        """Refuse a climb that would end above the altitude limit, judged from fresh telemetry: the
-        plan was checked before takeoff, but the real heights are only known in flight."""
-        if up <= 0 or self.max_height_m is None:
+    def _check_height_limits(self, up: float):
+        """Refuse a climb that would end above the altitude limit, or a descent that would end near the
+        ground, judged from fresh telemetry: the plan was checked before takeoff, but the real heights
+        are only known in flight."""
+        if up > 0 and self.max_height_m is not None:
+            height = self.fresh_heights().highest
+            if height + up > self.max_height_m + CEILING_MARGIN_M:
+                raise DroneError(f"Climbing {up:.2f} m from {height:.2f} m would pass the "
+                                 f"{self.max_height_m:g} m altitude limit")
+        if up < 0 and self.min_height_m is not None:
+            height = self.fresh_height()
+            if round(height + up, 2) < round(self.min_height_m - FLOOR_MARGIN_M, 2):
+                raise DroneError(f"Descending {-up:.2f} m from {height:.2f} m would end too near the ground "
+                                 f"(the lowest height is {self.min_height_m:g} m)")
+
+    def _check_radius(self, forward: float, right: float):
+        """Refuse a move that would end outside the flight area and further out than it began, by the
+        position estimate and the heading now. The way back in is always open."""
+        if self.max_radius_m is None or not (forward or right):
             return
-        height = self.fresh_heights().highest
-        if height + up > self.max_height_m + CEILING_MARGIN_M:
-            raise DroneError(f"Climbing {up:.2f} m from {height:.2f} m would pass the "
-                             f"{self.max_height_m:g} m altitude limit")
+        (x, y), yaw = self.position(), math.radians(self.yaw() or 0.0)
+        far = math.hypot(x + forward * math.cos(yaw) - right * math.sin(yaw),
+                         y + forward * math.sin(yaw) + right * math.cos(yaw))
+        if far > self.max_radius_m + RADIUS_MARGIN_M and far > math.hypot(x, y):
+            raise DroneError(f"The move would end {far:.2f} m from takeoff, outside the {self.max_radius_m:g} m limit")
 
     def _run_motion(self, command: str, forward: float, right: float, *, timeout: float, expected: float):
         yaw = math.radians(self.yaw() or 0.0)

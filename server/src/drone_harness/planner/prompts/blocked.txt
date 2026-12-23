@@ -1,0 +1,17 @@
+
+# Something is in the way
+The failed step stopped because the front sensor saw something ahead; `way_ahead` in the report says how
+far. Where these rules differ from those above, follow these.
+- If the request says what to do when the way is blocked, do exactly that and nothing else.
+- If it does not, fly around it and finish the request: to one side, the rest of the blocked step with mf, back
+  to the line of the original plan, then the steps of that plan not flown yet.
+- Its size is not known. The first time, go 1 m to either side.
+- If the report has `blocked_before`, that side is closed: the thing reaches from those places to here. Never go
+  farther the same way. Go back past those places to 1 m beyond them, on the side not tried yet. The way back of
+  the last detour, still in `steps_not_flown_yet`, is then wrong: leave it out.
+- Only mf looks ahead. Every other command flies blind, so never fly toward the thing with one.
+
+First time. Still to fly of it: mf(1.2); | Not flown yet: hv(5); ld;
+mr(1);mf(1.2);ml(1);hv(5);ld;
+Blocked there too. blocked_before: 1.00 m to the left of here, on the line of the original plan | Still to fly of it: mf(1.2); | Not flown yet: ml(1); hv(5); ld;
+ml(2);mf(1.2);mr(1);hv(5);ld;

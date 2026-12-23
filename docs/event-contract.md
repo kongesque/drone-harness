@@ -15,17 +15,17 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), how much it thinks by default (`thinking`), and whether this is a non-interactive baseline episode (`benchmark`) |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), and how much it thinks by default (`thinking`) |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. `holding` from the supervisor means a landing failed: nothing new flies and `/land` can be sent again. |
-| Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
+| Session | `system.notice` | Info, warning, or error text, for example a refusal, a plan the planner is asked to look at again, or model fallback |
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `limits.changed` | The flight limits were changed in Settings (`limits`, as in `session.started`); they apply from here on |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
-| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects or resends a step once, then the run stops) or `llm_replan` (then the LLM also plans the rest again, at most `retryCap` times) |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects a step at most `retryCap` times and sends a lost command again as often, then the run stops) or `llm_replan` (the executor does each once, then the LLM plans the rest again, at most `retryCap` times) |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle, for a plan (`purpose: plan`) or for a recovery from a failed step (`correct`), with latency, tokens, outcome, and the model that answered |
-| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
+| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Every version has its own `plan.id`. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
 | Run | `message.user`, `message.agent` | Your answers and short agent notes |
 | Run | `question.asked` | The planner needs an answer before it can plan (`questionId`, `text`, up to four suggested `options`, `timeoutS`). The run waits; nothing flies. The answer is a `user.message`, which comes back as `message.user`. With no answer in time, or on `question.skip`, the run ends without flying |
@@ -57,8 +57,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | Request | Purpose |
 |---|---|
 | `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash` or `deepseek-v4-pro`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
-| `plan.approve` | Approve a plan that requires approval |
-| `plan.reject` | Turn down a plan that waits for approval: the run ends and nothing flies, with no hold |
+| `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
+| `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
@@ -72,8 +72,6 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
-| `benchmark.start` | On an evaluation server (`--baseline`): start a run in the simulator. `size` is `quick` (one scenario of each category, once) or `full` (every scenario 5 times). Optional: `plan`, `harness` (review and replanning) or `first-plan` (the first plan as written; default: the server's own setting); `model` (`{ id }`), one that `GET /api/ui/benchmarks/models` lists, local ones included; and `thinking` as for `run.start`, only `instant` for a local model. Declined, with the reason, while a run is going and when the model cannot be used |
-| `benchmark.delete` | On an evaluation server: permanently delete a finished run (`id`, its folder name) |
 
 `GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
 latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`
@@ -104,11 +102,6 @@ shares the active session's decoder. `POST /api/ui/connection/camera/stop?viewer
 releases that preview and waits for cleanup if it was the last viewer.
 Inactive viewers also expire.
 
-An evaluation server also answers the Evaluation page's questions, none of them events:
-`GET /api/ui/benchmarks` (the runs started there), `/api/ui/benchmarks/<id>`,
-`/api/ui/benchmarks/models`, `/api/ui/benchmarks/comparison` and `/api/ui/benchmarks/feedback`.
-Their shapes are in `web/app/src/sources/evaluation.ts`. Other servers answer 404.
-
 ## Derived in the UI (not sent)
 
 - **Phase** (`planning`, `awaiting_reply`, `awaiting_approval`, `executing`, `verifying`, `diagnosing`, `correcting`, `finished`). It drives the Observe, Verify, Diagnose, Correct strip. See `reducer.ts`.
@@ -128,6 +121,6 @@ Their shapes are in `web/app/src/sources/evaluation.ts`. Other servers answer 40
 - `safety.release` semantics (what resumes after a hold) are assumed.
 - `move` actions (forward and back) are in the vocabulary. Their verification is `unverified` unless mission pads measure them (`missionPads`): then `verify.result` carries `expected` with the metric `distance_cm` (the distance asked) and `observed` as how far the move went that way; `task.started` has no expectation for them. A deviation across the move, at the right distance, has the failure type `unknown`.
 - `limits` carries altitude and takeoff battery, and optionally the flight radius, whether flips are allowed (`allowFlips`), the move speed (`speedCmS`), the landing battery (`landBatteryPct`), and whether plans on the drone wait for approval (`approvePlans`), and whether mission pads measure moves (`missionPads`, with `padGapCm`). Logs saved before a field existed lack it. Add fields as the safety layer grows.
-- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`), whether natural-language planning is on (`llm`), and whether the session is a non-interactive baseline episode (`benchmark`).
+- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
 - The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.
 - Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

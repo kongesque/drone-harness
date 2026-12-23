@@ -125,14 +125,6 @@ describe('visibleRunIds', () => {
     const after = reduce(start, { type: 'chat.resumed', seq: start.lastSeq + 1, t: start.now, chatId: 'a' })
     expect(after.resumedAt).toEqual({ a: start.runOrder.length })
   })
-
-  it('hides non-interactive benchmark episodes from mission threads', () => {
-    const state = {
-      ...mission({ r1: undefined }),
-      session: { schemaVersion: 1, mode: 'sim' as const, limits: { maxAltitudeCm: 300, minBatteryPct: 20 }, benchmark: true },
-    }
-    expect(visibleRunIds(state)).toEqual([])
-  })
 })
 
 describe('the mission pad reading', () => {

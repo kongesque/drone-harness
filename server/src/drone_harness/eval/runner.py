@@ -28,11 +28,14 @@ CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "strict_p
               "run_result", "provider_error",
               "plan", "path_length_m", "end_distance_m", "max_alt_m", "yaw_total_abs_deg",
               "hover_s", "failed_checks", "llm_calls", "llm_ms", "wall_s", "summary",
-              "plans_rejected", "replies_empty", "reviews_invalid", "requests_failed", "recoveries",
+              "plans_rejected", "replies_empty", "requests_failed", "recoveries",
               "prompt_tokens", "completion_tokens"]
 # What must match for a run to go on: anything else would mix two experiments in one table.
 RESUME_KEYS = ("mode", "suite", "model", "thinking", "repetitions", "time_scale", "speed_cm_s", "envelope",
                "scenarios", "provider", "strategy")
+# What a run flies, each with one layer more than the one before: a plain LLM's plan, a plan made with the
+# harness's planner (both as written, from one try), and the whole harness. The value is the run's `mode`.
+PLANS = {"plain": "plain", "context": "context", "harness": "agentic"}
 HUNG_EPISODE_S = 1800.0  # an episode that takes this long, the model's time included, is ended
 
 
@@ -44,8 +47,7 @@ def llm_counts(events: list[dict]) -> dict:
             "prompt_tokens": sum(e.get("prompt_tokens") or 0 for e in calls),
             "completion_tokens": sum(e.get("completion_tokens") or 0 for e in calls),
             "plans_rejected": sum(e["type"] == "plan.rejected" for e in events),
-            "replies_empty": failed.count("empty"), "requests_failed": failed.count("request"),
-            "reviews_invalid": sum(e.get("valid") is False for e in calls)}
+            "replies_empty": failed.count("empty"), "requests_failed": failed.count("request")}
 
 
 class FlightClock:
@@ -64,28 +66,25 @@ class FlightClock:
 
 
 class BaselineRunner:
-    def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 5, time_scale: float = 0.1,
-                 one_shot: bool = False, envelope: Envelope | None = None, speed_cm_s: int = 50,
-                 runtime_dir: Path, on_session=None, suite: str = "tt", strategy: str | None = None,
+    def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 3, time_scale: float = 0.1,
+                 plan: str = "harness", envelope: Envelope | None = None, speed_cm_s: int = 50,
+                 runtime_dir: Path, suite: str = "tt", strategy: str | None = None,
                  folder: Path | None = None, resume: bool = False, provider: dict | None = None,
-                 max_failed_requests: int | None = None, on_episode=None, prepare=None):
-        """`folder` is where results go (default: a new one named by the time). With `resume`, a run
+                 max_failed_requests: int | None = None, on_episode=None):
+        """`plan` is one of PLANS. `folder` is where results go (default: a new one named by the time). With `resume`, a run
         already there goes on: finished episodes are kept, those spoilt by a failed request are flown
         again. `provider` describes the model server for the record. After `max_failed_requests`
-        episodes in a row whose request failed, the run stops with an error. `prepare` is called once
-        before the first episode and is not timed; if it fails, the run ends with that error."""
-        self.planner = planner
+        episodes in a row whose request failed, the run stops with an error."""
+        self.planner = planner.as_plain() if plan == "plain" else planner
         self.scenarios = scenarios
         self.repetitions = repetitions
         self.time_scale = time_scale
-        self.one_shot = one_shot
+        self.one_shot = one_shot = plan != "harness"
         self.envelope = envelope or Envelope()
         self.speed_cm_s = speed_cm_s
         self.suite = suite
-        self.on_session = on_session or (lambda session: None)
         self.on_episode = on_episode or (lambda record: None)
         self.strategy = strategy
-        self.prepare = prepare
         self.max_failed_requests = max_failed_requests
         self.folder = folder or runtime_dir / "baselines" / datetime.now().strftime("%Y%m%d_%H%M%S")
         self.folder.mkdir(parents=True, exist_ok=resume)
@@ -96,15 +95,13 @@ class BaselineRunner:
         self.session: FlightSession | None = None
         self._started = time.time()
         self.progress = {
-            "status": "running", "mode": "one_shot" if one_shot else "agentic", "suite": suite,
+            "status": "running", "mode": PLANS[plan], "suite": suite,
             "model": getattr(planner, "model", None), "thinking": getattr(planner, "effort", None),
             "started": self._started, "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,
             "passed": 0, "failed": 0, "strict_passed": 0, "provider_errors": 0, "by_category": {}, "current": None,
             "elapsed_s": 0, "results_path": str(self.folder), "cancel_requested": False, "error": None,
         }
-        if prepare is not None:
-            self.progress["preparing"] = True
         config = {
             "mode": self.progress["mode"], "suite": suite, "model": self.progress["model"],
             "thinking": self.progress["thinking"], "repetitions": repetitions,
@@ -158,22 +155,10 @@ class BaselineRunner:
         if session is not None and not session.drone.emergency_requested:
             session.land()
 
-    @property
-    def running(self) -> bool:
-        with self._lock:
-            return self.progress["status"] == "running"
-
     # ---- run -----------------------------------------------------------------
     def run(self):
         index = failing = 0
         try:
-            if self.prepare is not None:
-                try:
-                    self.prepare()
-                finally:
-                    with self._lock:
-                        self.progress["preparing"] = False
-                        self._started = time.time()
             for repetition in range(1, self.repetitions + 1):
                 for scenario in self.scenarios:
                     if self._cancel.is_set():
@@ -231,7 +216,7 @@ class BaselineRunner:
             driver.set_position_estimate(north, east)
         else:
             sim.teleport(x_m=north, y_m=east, yaw_deg=heading or 0.0)
-        session = FlightSession(driver, planner=self.planner, envelope=self.envelope, review=True,
+        session = FlightSession(driver, planner=self.planner, envelope=self.envelope,
                                 interactive=False, one_shot=self.one_shot, strategy=self.strategy)
         session.history = [{"role": "assistant", "kind": "history_seed", "content": line}
                            for line in scenario.visible_history]
@@ -240,7 +225,6 @@ class BaselineRunner:
                 session.close()
                 return None
             self.session = session
-        self.on_session(session)
         started = time.perf_counter()
         clock = FlightClock(session)
         executing = lambda: session.run is not None and session.run.phase == "executing"
@@ -280,7 +264,7 @@ class BaselineRunner:
             "run_result": "timeout" if timed_out else (run.result if run else None),
             "provider_error": bool(run and run.summary.startswith("Planner request failed")),
             "plan": run.plan if run else None, "steps": run.steps if run else [],
-            "review": run.review if run else None, "summary": summary, "metrics": metrics, "checks": checks,
+            "summary": summary, "metrics": metrics, "checks": checks,
             **llm_counts(events), "recoveries": len(run.recoveries) if run else 0,
             "wall_s": round(time.perf_counter() - started, 1),
         }

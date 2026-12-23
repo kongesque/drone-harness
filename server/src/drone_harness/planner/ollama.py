@@ -59,12 +59,13 @@ class OllamaClient:
                 raise OllamaError(f"Ollama's answer could not be read ({exc})") from exc
 
     def _create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float = 0,
-                reasoning_effort: str | None = None, **ignored):
+                reasoning_effort: str | None = None, stop: list[str] | None = None, **ignored):
         # `response_format` is among the ignored: with it, some local models return nothing useful.
         reply = self.json("/api/chat", {
             "model": model.removeprefix(PREFIX), "messages": messages, "stream": False,
             "think": reasoning_effort is not None, "keep_alive": "30m",
-            "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens}})
+            "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens,
+                        **({"stop": stop} if stop else {})}})
         content = (reply.get("message") or {}).get("content") or ""
         return SimpleNamespace(
             model=PREFIX + (reply.get("model") or model.removeprefix(PREFIX)),

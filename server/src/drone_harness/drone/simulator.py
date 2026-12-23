@@ -6,6 +6,9 @@ whole flight stack runs unchanged without hardware. Commands use bounded speed
 and acceleration, with startup and settling time (scaled by `time_scale`).
 These are conservative timing estimates, not a calibrated physical model.
 
+`boxes` stand in the way when an experiment puts them there: the front sensor (`EXT tof?`) sees them up to
+1.2 m ahead, as DJI gives its range. The drone flies through them; whether it did is for the experiment to judge.
+
 It is a kinematic stand-in, not a physics model: no wind, drift, or collisions. `inject` adds one
 labelled, repeatable fault on purpose (see `faults.py`).
 
@@ -43,6 +46,48 @@ class _Pose:
     yaw: float = 0.0  # degrees clockwise, unwrapped
 
 
+@dataclass(frozen=True)
+class Box:
+    """Something that stands on the floor, in metres. It begins `front` ahead of the spot (`x`, `y`) as
+    seen along the heading `yaw`, is `depth` deep and `height` high, and reaches from `left` to `right` of
+    that line (right is positive)."""
+    x: float
+    y: float
+    yaw: float
+    front: float
+    left: float
+    right: float
+    depth: float = 0.3
+    height: float = 3.0
+
+    def place(self, x: float, y: float) -> tuple[float, float]:
+        """A point as (ahead, to the right) from the spot the box is given from."""
+        a, dx, dy = math.radians(self.yaw), x - self.x, y - self.y
+        return dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+
+    def holds(self, x: float, y: float, z: float, margin: float = 0.0) -> bool:
+        ahead, right = self.place(x, y)
+        return (self.front - margin <= ahead <= self.front + self.depth + margin
+                and self.left - margin <= right <= self.right + margin and z <= self.height + margin)
+
+    def seen_from(self, x: float, y: float, z: float, yaw: float) -> float | None:
+        """How far ahead a drone there, facing `yaw`, has the box; None when it does not face it."""
+        if z > self.height:
+            return None
+        ahead, right = self.place(x, y)
+        a = math.radians(yaw - self.yaw)
+        near, far = 0.0, math.inf
+        for at, way, low, high in ((ahead, math.cos(a), self.front, self.front + self.depth),
+                                   (right, math.sin(a), self.left, self.right)):
+            if abs(way) < 1e-9:
+                if not low <= at <= high:
+                    return None
+                continue
+            enter, leave = sorted(((low - at) / way, (high - at) / way))
+            near, far = max(near, enter), min(far, leave)
+        return near if near <= far else None
+
+
 @dataclass
 class _Segment:
     start: _Pose
@@ -78,6 +123,7 @@ class SimTello:
     DESCEND_CM_S = 30.0
     VERTICAL_ACCEL_CM_S2 = 60.0
     DRAG_PER_S = 0.4
+    FRONT_RANGE_M = 1.2
 
     def __init__(self, *, time_scale: float = 1.0, noise: bool = True, seed: int | None = None,
                  battery: float = 100.0, expansion: bool = True):
@@ -97,6 +143,7 @@ class SimTello:
         self._last_tick = time.perf_counter()
         self._last_command = time.perf_counter()
         self.log: list[str] = []     # every command received, for tests and diagnostics
+        self.boxes: list[Box] = []
         self._pads: dict[int, tuple[float, float, float]] = {}  # pad ID: centre (cm) and rocket heading (lay_pads)
         self._pad_detection = False  # `mon`
         self._pad_random = random.Random(seed)  # its own, so pads leave the moves' jitter as it was
@@ -195,6 +242,14 @@ class SimTello:
             self._pads = {} if spacing_m is None else {
                 pad: (mx * spacing_m * 100, -my * spacing_m * 100, turned.get(pad, 0.0))
                 for pad, (mx, my) in LAYOUT.items()}
+
+    def _front_mm(self) -> int:
+        """What the front sensor reads, in millimetres: 8192 with nothing in its range."""
+        p = self._current()
+        seen = [d for box in self.boxes if (d := box.seen_from(p.x / 100, p.y / 100, p.z / 100, p.yaw)) is not None]
+        if not seen or min(seen) > self.FRONT_RANGE_M:
+            return 8192
+        return max(0, round(min(seen) * 1000 + (self._fault_random.uniform(-20, 20) if self.noise else 0)))
 
     def _pad_state(self, pose: _Pose) -> dict:
         """The state packet's mission-pad fields, as the TT sends them (SDK 3.0)."""
@@ -447,6 +502,8 @@ class SimTello:
         if name == "ext":
             if not self.expansion:
                 return "error No expansion module"
+            if words[1:2] == ["tof?"]:
+                return f"tof {self._front_mm()}"
             return "version=SIM" if words[1:2] == ["version?"] else f"{words[1] if len(words) > 1 else 'ext'} ok"
         if name == "speed":
             value = self._number(words, 1)

@@ -22,22 +22,22 @@ flowchart TD
     Draft -->|DSL plan| Check{Compile and dry-run draft}
     Draft -->|Question| Reply[Resolve clarification]
     Draft -->|Model error or cancellation| Stop
-    Check -->|Rejected — carry reason forward| Budget
-    Check -->|Valid| Review[Optional review and revision check]
-    Review -->|Question| Reply
+    Check -->|Refused, or not what was asked — carry reason forward| Budget
     Reply -->|Answer — update context| Budget
     Reply -->|Skipped, timed out, or unavailable| Stop
-    Review -->|Selected DSL plan| Gate
+    Check -->|Valid| Gate
     Gate -->|Valid and approved when required| Execute([Start executor])
     Gate -->|Invalid or approval withheld| Stop
 ```
 
-On each attempt, the planner gets the current aircraft state, allowed flight
-skills, and conversation history. The compiler expands the DSL into steps. The
-envelope check dry-runs those steps from the current estimated pose. Interactive
+On each attempt, the planner gets the allowed flight skills, a few solved examples, and
+the aircraft state and earlier commands, put into words by code. It writes the parts of
+the request first, then the plan. The compiler expands the DSL into steps. The
+envelope check dry-runs those steps from the current estimated pose. Code then compares
+the plan with the words of the request, and asks the planner to look again when, for
+example, a landing or a size is missing. Interactive
 planning allows four planner calls in total, including calls that lead to a
-clarification question. At most two questions are shown to the operator. If the
-review fails or its revision is invalid, the session keeps the valid draft. The
+clarification question. At most two questions are shown to the operator. The
 final check and approval policy also apply to presets and direct DSL. Real flights
 require approval by default.
 [Planning and approval code](server/src/drone_harness/mission.py) ·
@@ -57,17 +57,19 @@ flowchart TD
     Result -->|Accepted and more steps remain| Ready
     Result -->|Last step finished or cancellation| Report
     Result -->|Step failed| Replan{LLM replanning on and a try left}
-    Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, review, approval]
+    Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, compare, approval]
     Replan -->|No| Report
     Recovery -->|Accepted| Ready
     Recovery -->|None| Report
 ```
 
 When a step fails, the drone hovers and the planner is told what was expected, what the
-sensors observed, and which steps are left. Its recovery plan passes the same envelope
-check and review as any plan. A run gets at most two recoveries, then stops and reports
-why. This is on by default in the simulator (`--strategy llm_replan`). On the real drone
-it must be asked for, and the operator approves every recovery plan.
+sensors observed, what is still to fly of the step, and which steps are left. Its recovery
+plan passes the same envelope check as any plan. Code also compares it on paper with the
+rest of the original plan, and sends it back once if it ends somewhere else. A run gets at
+most two recoveries, then stops and reports why. This is on by default in the simulator
+(`--strategy llm_replan`). On the real drone it must be asked for, and the operator
+approves every recovery plan.
 
 The same driver interface serves the simulator and the physical TT. For a
 horizontal move, the executor still verifies height using fresh telemetry. It marks
@@ -82,7 +84,7 @@ and Emergency blocks new runs until restart. [Executor](server/src/drone_harness
 The bridge streams planning, step results, and telemetry to the React UI. After
 execution, the session adds the accepted steps and the run outcome to its
 conversation history. On a follow-up request, the planner receives the latest
-12 history items and the current aircraft state. SQLite stores the event log for
+12 commands and the current aircraft state. SQLite stores the event log for
 replay and the conversation history for resuming a saved mission.
 [Event contract](docs/event-contract.md)
 
@@ -119,46 +121,22 @@ For plain-English commands, run `cp server/.env.example server/.env`, add your
 
 ## Evaluation
 
-Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
-(simple, compound, complex) in the simulator and grades each flight. DeepSeek models need
-`DEEPSEEK_API_KEY`; local models need [Ollama](https://ollama.com) running.
-
-It runs as an evaluation server, in place of the normal one (stop that first: both use port 8766).
-
-**From the web UI**
+Flies 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
+(simple, compound, complex) in the simulator and grades each flight, and compares how strategies
+cope with simulated faults. It runs from the terminal, with no server or web UI. DeepSeek models
+need `DEEPSEEK_API_KEY` in `server/.env`; local models need [Ollama](https://ollama.com) running.
 
 ```bash
 cd server
-.venv/bin/python -m drone_harness --baseline
+.venv/bin/python -m drone_harness.eval models --quick                  # local models: check 3 scenarios
+.venv/bin/python -m drone_harness.eval models                          # local models: 75 × 3, in three settings
+.venv/bin/python -m drone_harness.eval models --models deepseek-flash  # the same with DeepSeek
+.venv/bin/python -m drone_harness.eval feedback                        # the fault experiment
 ```
 
-**Evaluation** appears in the web UI's sidebar.
-
-- **Models** shows the simulator in 3D and compares the models, with the harness and with their first
-  plan only. Press **New run**, pick a model, plan, thinking level and size (Quick check: 3 flights,
-  or Full: 75 scenarios × 5), and press **Start** to watch the flights. Open a run to see its scores
-  and why each flight failed, or to delete it.
-- **Feedback** shows the experiment with simulated faults.
-
-The full comparison and the feedback experiment are flown from the terminal: see
-[docs/evaluation.md](docs/evaluation.md).
-
-**From the terminal**
-
-```bash
-cd server
-.venv/bin/python -m drone_harness --baseline --start                            # full: 75 scenarios × 5
-.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # quick check
-DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # another model
-DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # with thinking
-```
-
-The terminal prints the score when the run ends; Ctrl+C stops it. The run also shows on the
-Evaluation page if the web UI is open.
-
-Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
-`--categories`, `--one-shot`, `--regrade`) are in the
-[server README](server/README.md#baseline-evaluation).
+Results are in `server/runtime/models/` and `server/runtime/feedback/<time>/`; the tables are in
+their `summary.md`. A stopped `models` run goes on when the command is run again; for `feedback`,
+add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 
 ## Rules
 

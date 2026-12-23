@@ -4,7 +4,8 @@ import time
 import pytest
 
 from conftest import speed
-from drone_harness.drone import DroneError, SimTello, TelloDriver
+from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
+from drone_harness.drone.faults import TURNS
 from drone_harness.flight import Envelope, PlanError, PoseState, check_plan, compile_plan, execute
 
 
@@ -28,7 +29,8 @@ def test_log_text_is_not_parsed_as_commands():
     assert steps[0].args == ("Which way; left or right?",)
 
 
-@pytest.mark.parametrize("code", ["fly(2);", "_1=3;", "?1>0{mf(1)};", "mf(abc);", "tk(1", "60{hv(1)};" * 5])
+@pytest.mark.parametrize("code", ["fly(2);", "_1=3;", "?1>0{mf(1)};", "mf(abc);", "tk(1", "60{hv(1)};" * 5,
+                                  "50{" * 8 + "}" * 8 + "ld;", "tk(1);2{;};ld;", "tk(1);circlen(1,1e999);"])
 def test_rejects_invalid_plans(code):
     with pytest.raises(PlanError):
         compile_plan(code)
@@ -40,6 +42,9 @@ def test_rejects_invalid_plans(code):
     ("tk(1);md(0.9);", "use ld"),
     ("tk(1);mf(4);tcw(90);mf(4);", "beyond"),
     ("tk(1);mf(0.1);", "0.2"),
+    ("tk(1);mf(4);ld;tk(1);mb(8);", "beyond"),           # 8 m from the second takeoff
+    ("tk(1);mf(4);ld;tk(1);mf(4);", "beyond"),           # 8 m from the first
+    ("tk(1);tcw(90);ld;tk(1);mf(1);o;mf(4.9);", "beyond"),  # `o` faces the second takeoff's heading
 ])
 def test_envelope_rejects_unsafe_plans(code, message):
     with pytest.raises(PlanError, match=message):
@@ -49,6 +54,12 @@ def test_envelope_rejects_unsafe_plans(code, message):
 def test_envelope_tracks_heading():
     check = check_plan(compile_plan("tk(1);tcw(90);mf(2);"), PoseState(), Envelope())
     assert (round(check.final.x, 6), round(check.final.y, 6)) == (0, 2)
+
+
+def test_a_second_takeoff_starts_a_new_frame():
+    check = check_plan(compile_plan("tk(1);mf(2);tcw(90);ld;tk(1);mf(1);"), PoseState(), Envelope())
+    assert (round(check.final.x, 6), round(check.final.y, 6), check.final.yaw) == (1, 0, 0)  # as the drone counts
+    assert [round(v, 6) for v in check.path[-1]] == [2, 1, 1]  # from where the plan began
 
 
 @pytest.fixture
@@ -89,6 +100,82 @@ def test_cancel_before_next_step(drone):
     cancel.set()
     report = execute(drone, compile_plan("tk(1);ld;"), cancel=cancel)
     assert report.results[0].status == "cancelled"
+
+
+@pytest.mark.parametrize("why", ["hold", "battery"])
+def test_nothing_of_a_plan_is_sent_after_a_hold_or_at_the_landing_battery(drone, why):
+    """The turn ends short as the hold or the low battery comes: neither its correction nor the next step is sent."""
+    cancel = threading.Event()
+    drone.tello.inject(Fault("short", TURNS))
+    handle = drone.tello._handle
+
+    def interrupted(command):
+        reply = handle(command)
+        if command == "cw 90":
+            cancel.set() if why == "hold" else setattr(drone.tello, "_battery", 9)
+        return reply
+
+    drone.tello._handle = interrupted
+    report = execute(drone, compile_plan("tk(1);tcw(90);mf(1);ld;"), cancel=cancel)
+    after = [c for c in drone.tello.log[drone.tello.log.index("cw 90") + 1:] if not c.startswith(("EXT", "rc"))]
+    if why == "hold":
+        assert report.failed.status == "cancelled" and not after and drone.flying
+    else:
+        assert "landing level" in report.failed.reason and after == ["land"] and not drone.flying
+
+
+def test_a_hold_as_a_command_is_about_to_be_sent_stops_it(drone):
+    """Whatever the step waited for meanwhile: here the battery is read before each step."""
+    drone.takeoff()
+    cancel, battery = threading.Event(), drone.battery
+
+    def held():
+        cancel.set()
+        return battery()
+
+    drone.battery = held
+    for plan in ("tcw(90);", "mf(1);", "mu(0.5);", "go(1,0,0);", "rtl;"):
+        cancel.clear()
+        assert execute(drone, compile_plan(plan), cancel=cancel).failed.status == "cancelled", plan
+    assert drone.tello.truth()["z"] > 0.5 and not any(c.split()[0] in ("cw", "forward", "up", "go", "land")
+                                                    for c in drone.tello.log)
+
+
+def test_a_landing_step_is_not_sent_after_a_hold(drone):
+    drone.takeoff()
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(DroneError, match="stopped by the operator"):
+        drone.land(cancel)
+    assert drone.flying and "land" not in drone.tello.log
+    drone.land()  # the operator's own
+    assert not drone.flying
+
+
+def test_descents_near_the_ground_are_refused_in_flight(drone):
+    """tk(0.95) ends at the TT's own 0.8 m, as it climbs no less than 0.2 m, so 0.65 m down is too far."""
+    drone.min_height_m = 0.3
+    steps = compile_plan("tk(0.95);md(0.65);")
+    check_plan(steps, PoseState(), Envelope())
+    report = execute(drone, steps)
+    assert report.failed.step.name == "md" and "too near the ground" in report.failed.reason
+    assert drone.height() == pytest.approx(0.8, abs=0.1)
+    with pytest.raises(DroneError, match="too near the ground"):
+        drone.go(1, 0, -0.65)
+    drone.move("down", 0.5)
+
+
+def test_moves_out_of_the_flight_area_are_refused_in_flight(drone):
+    """The plan was checked, but the drone may not be where or face the way the plan has it."""
+    drone.max_radius_m = 2.0
+    drone.takeoff()
+    drone.move("forward", 2.0)
+    for move in (lambda: drone.move("forward", 1.0), lambda: drone.go(1.0, 0.5, 0)):
+        with pytest.raises(DroneError, match="outside the 2 m limit"):
+            move()
+    drone.move("back", 1.0)
+    drone.set_position_estimate(4.0, 0.0)
+    drone.move("back", 1.0)  # still outside, but on the way in
 
 
 def test_flips_are_refused_unless_allowed():

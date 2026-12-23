@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM
 from drone_harness.planner import Planner, parse_draft
 from drone_harness.planner.llm import THINKING_MAX_TOKENS, THINKING_TIMEOUT_S, clean_title
 from drone_harness.drone.driver import DroneError
@@ -44,8 +44,8 @@ def wait_idle(session, timeout=10):
     assert not session.busy
 
 
-def test_session_plans_reviews_and_flies(sim_drone):
-    llm = FakeLLM("tk(1);mf(1);", ok_review())
+def test_session_plans_and_flies(sim_drone):
+    llm = FakeLLM("tk(1);mf(1);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
     session.submit("Take off and go forward a metre")
     wait_idle(session)
@@ -59,17 +59,18 @@ def test_session_plans_reviews_and_flies(sim_drone):
 
 
 def test_rejected_plan_is_replanned_with_feedback(sim_drone):
-    llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);", ok_review())
+    llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
-    session.submit("fly forward a lot")
+    session.submit("take off and fly up to 4 m forward")
     wait_idle(session)
     assert session.run.to_dict()["plan"] == "tk(1);mf(4);"
-    assert "rejected" in llm.requests[1]["messages"][1]["content"]
+    draft, reason = llm.requests[1]["messages"][-2:]
+    assert draft["content"] == "Plan: tk(1);mf(9);" and "refused: Step 3 mf(4.5); would fly 9.00 m" in reason["content"]
     session.close()
 
 
 def test_question_then_answer_then_approval(sim_drone):
-    llm = FakeLLM('l("How high?");', "tk(1.5);", ok_review())
+    llm = FakeLLM('l("How high?");', "tk(1.5);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     session.submit("take off")
     prompt = _wait_prompt(session, "question")
@@ -216,7 +217,7 @@ def test_an_operator_hold_after_a_failed_landing_waits_for_release(sim_drone, mo
 
 
 @pytest.mark.parametrize("stop", ["land", "hold"])
-@pytest.mark.parametrize("stuck", ["plan", "review"])
+@pytest.mark.parametrize("stuck", ["plan", "correction"])
 def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
     reply = threading.Event()
 
@@ -228,7 +229,7 @@ def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
                 raise RuntimeError("never read")
             return super().create(**request)
 
-    llm = SlowLLM("tk(1);ld;")
+    llm = SlowLLM("tk(9);")  # refused, so the model is asked again
     session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=True))
     try:
         session.submit("hop")
@@ -240,7 +241,7 @@ def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
         wait_idle(session)
         assert time.monotonic() - started < 2
         assert session.run.result == "cancelled" and not sim_drone.flying
-        assert len(llm.requests) == (1 if stuck == "plan" else 2)  # no review after the stop
+        assert len(llm.requests) == (1 if stuck == "plan" else 2)  # nothing asked after the stop
     finally:
         reply.set()
         session.close()
@@ -384,3 +385,30 @@ def test_the_summary_says_why_moves_were_not_measured(sim_drone, monkeypatch, pa
         assert session.run.result == "completed" and says in session.run.summary, session.run.summary
     finally:
         session.close()
+
+
+@pytest.mark.parametrize("ending", ["not approved", "skipped", "refused"])
+def test_a_request_that_flew_nothing_is_remembered_as_such(sim_drone, ending):
+    """The next request must not take it for a flown one, nor for a question that is still open."""
+    replies = {"not approved": ["tk(1);"], "skipped": ['l("How high?");', 'l("How high is low?");'],
+               "refused": ['l("How high?");', "tk(9);", "tk(8);", "tk(7);"]}[ending]
+    llm = FakeLLM(*replies, "tk(1.5);")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
+    session.submit("Take off")
+    if ending == "not approved":
+        session.reply(_wait_prompt(session, "approval")["id"], approve=False)
+    else:
+        first = _wait_prompt(session, "question")["id"]
+        session.reply(first, text="low")
+        if ending == "skipped":
+            while (session.prompt or {"id": first})["id"] == first:
+                time.sleep(0.005)
+            session.reply(session.prompt["id"], skip=True)
+    wait_idle(session)
+    assert session.history[-1]["content"].startswith("Executed: nothing. Outcome: ")
+    session.submit("Take off to 1.5 metres")
+    session.reply(_wait_prompt(session, "approval")["id"], approve=False)
+    wait_idle(session)
+    session.close()
+    asked = llm.requests[-1]["messages"][-1]["content"]
+    assert "(nothing was flown: " in asked and asked.endswith("\nRequest: Take off to 1.5 metres")

@@ -29,7 +29,7 @@ from drone_harness.drone.faults import CLIMBS, MOVES, TURNS, Fault
 from drone_harness.eval.files import code_version, computer, read_json, read_lines, stable_seed, write_json
 from drone_harness.eval.grading import TruthRecorder
 from drone_harness.eval.runner import HUNG_EPISODE_S, FlightClock, llm_counts
-from drone_harness.eval.stats import paired, wilson
+from drone_harness.eval.stats import p_value, paired, rates
 from drone_harness.eval.strict import path_check, reference_path
 from drone_harness.flight.dsl import Envelope, compile_plan
 from drone_harness.mission import STRATEGIES, FlightSession
@@ -152,6 +152,9 @@ class Flight:
         """The same for every strategy."""
         return stable_seed(self.mission.id, self.test, self.repeat)
 
+    def fly(self, planner, *, time_scale: float = 0.1) -> dict:
+        return fly(self, planner, time_scale=time_scale)
+
 
 def flights(*, strategies=STRATEGIES, tests=None, missions: int | None = None, repeats=range(1, REPEATS + 1)) -> list[Flight]:
     """The flights of the experiment, a whole comparison at a time so a cut-off run is still balanced."""
@@ -179,31 +182,45 @@ def grade_flight(plan: str, samples: list[dict], envelope: Envelope, *, by_path:
             "path_distance_m": path["distance"], "end_off_m": round(off, 3), "heading_off_deg": round(turned, 1)}
 
 
-def fly(flight: Flight, planner, *, time_scale: float = 0.1) -> dict:
-    """One simulated flight, graded."""
-    envelope = Envelope(mission_pads=flight.pads)
-    planner = planner.with_envelope(envelope)
+@dataclass
+class Seen:
+    """What a flight left behind: its run, the session's events and the simulator's ground truth."""
+    flight: object
+    run: object
+    events: list[dict]
+    samples: list[dict]
+    timed_out: bool
+
+    def record(self, grade: dict, **more) -> dict:
+        """The flight's line in the results."""
+        flight, run, samples = self.flight, self.run, self.samples
+        flown_s = sum(b["t"] - a["t"] for a, b in zip(samples, samples[1:]) if a["active"] and b["active"])
+        return {
+            "mission": flight.mission.id, "test": flight.test, "repeat": flight.repeat, "strategy": flight.strategy,
+            "seed": flight.seed, **grade, "timed_out": self.timed_out,
+            "run_result": "timeout" if self.timed_out else run.result,
+            "silent_failure": run.result == "completed" and not grade["passed"],  # it said done, and it was not
+            "recoveries": len(run.recoveries), "recovery_plans": [r["plan"] for r in run.recoveries],
+            "flight_s": round(flown_s, 1), **llm_counts(self.events), "plan": run.plan, "summary": run.summary,
+            "steps": run.steps, "events": self.events, "truth": samples, **more,
+        }
+
+
+def watch(flight, planner, envelope: Envelope, *, request: str, prepare, time_scale: float) -> Seen:
+    """Fly a mission's plan in a simulator of its own. `prepare(drone)` sets the flight up and may return a
+    listener for the session's events."""
     drone = TelloDriver.open("sim", time_scale=time_scale, keepalive_s=5 * time_scale, seed=flight.seed)
     drone.connect()
-    session = FlightSession(drone, planner=planner, envelope=envelope, interactive=False, strategy=flight.strategy)
-    sim, fault, target = drone.tello, flight.fault, flight.target
-    if fault is not None and target is None:
-        sim.inject(fault)
-
-    def arm(event: dict):
-        if fault is None or target is None or event.get("index") != target:
-            return
-        if event["type"] == "task.started":
-            sim.inject(fault)
-        elif event["type"] in ("verify.result", "task.cancelled"):
-            sim.clear_fault()
-
-    session.events.subscribe(arm)
+    session = FlightSession(drone, planner=planner.with_envelope(envelope), envelope=envelope, interactive=False,
+                            strategy=flight.strategy)
+    listener = prepare(drone)
+    if listener is not None:
+        session.events.subscribe(listener)
     started, clock = time.perf_counter(), FlightClock(session)
     executing = lambda: session.run is not None and session.run.phase == "executing"
     try:
-        with TruthRecorder(sim, time_scale=time_scale, active=executing) as recorder:
-            session.submit_plan(flight.mission.request, flight.mission.plan)
+        with TruthRecorder(drone.tello, time_scale=time_scale, active=executing) as recorder:
+            session.submit_plan(request, flight.mission.plan)
             time.sleep(0.01)
             while session.busy and clock.tick() < FLIGHT_LIMIT_S and time.perf_counter() - started < HUNG_EPISODE_S:
                 time.sleep(0.02)
@@ -215,40 +232,57 @@ def fly(flight: Flight, planner, *, time_scale: float = 0.1) -> dict:
                     time.sleep(0.05)
     finally:
         session.close()
-    run, events, samples = session.run, session.events_after(0), recorder.samples
-    grade = grade_flight(flight.mission.plan, samples, envelope, by_path=not flight.pads)
-    results = [e for e in events if e["type"] == "verify.result"]
-    noticed = [e for e in results if e.get("corrected") or e.get("resent") or e.get("status") in ("deviated", "failed")
-               or "sent no reply" in e.get("reason", "")]
-    happened = bool(sim.fault_log) and fault is not None and fault.kind != "noise"
-    flown_s = sum(b["t"] - a["t"] for a, b in zip(samples, samples[1:]) if a["active"] and b["active"])
-    return {
-        "mission": flight.mission.id, "test": flight.test, "repeat": flight.repeat, "strategy": flight.strategy,
-        "variant": flight.variant.label, "seed": flight.seed, **grade, "timed_out": timed_out,
-        "run_result": "timeout" if timed_out else run.result,
-        "silent_failure": run.result == "completed" and not grade["passed"],  # it said done, and it was not
-        "fault_happened": happened, "faults": list(sim.fault_log),
+    return Seen(flight, session.run, session.events_after(0), recorder.samples, timed_out)
+
+
+def fly(flight: Flight, planner, *, time_scale: float = 0.1) -> dict:
+    """One simulated flight, graded."""
+    envelope, fault, target = Envelope(mission_pads=flight.pads), flight.fault, flight.target
+    sims = []
+
+    def prepare(drone):
+        sims.append(sim := drone.tello)
+        if fault is None:
+            return None
+        if target is None:
+            sim.inject(fault)
+            return None
+
+        def arm(event: dict):
+            if event.get("index") != target:
+                return
+            if event["type"] == "task.started":
+                sim.inject(fault)
+            elif event["type"] in ("verify.result", "task.cancelled"):
+                sim.clear_fault()
+        return arm
+
+    seen = watch(flight, planner, envelope, request=flight.mission.request, prepare=prepare, time_scale=time_scale)
+    grade = grade_flight(flight.mission.plan, seen.samples, envelope, by_path=not flight.pads)
+    faults = list(sims[0].fault_log)
+    noticed = [e for e in seen.events if e["type"] == "verify.result" and (
+        e.get("corrected") or e.get("resent") or e.get("status") in ("deviated", "failed")
+        or "sent no reply" in e.get("reason", ""))]
+    happened = bool(faults) and fault is not None and fault.kind != "noise"
+    return seen.record(
+        grade, variant=flight.variant.label, fault_happened=happened, faults=faults,
         # Open loop checks nothing, so there it is not a question of noticing.
-        "detected": any(e.get("index") == target for e in noticed)
+        detected=any(e.get("index") == target for e in noticed)
         if happened and flight.strategy != "open_loop" else None,
-        "false_alarms": len([e for e in noticed if not happened or e.get("index") != target]) if not run.recoveries
-        else None if happened else len(noticed),
-        "recoveries": len(run.recoveries), "recovery_plans": [r["plan"] for r in run.recoveries],
-        "flight_s": round(flown_s, 1), **llm_counts(events), "plan": run.plan, "summary": run.summary,
-        "steps": run.steps, "events": events, "truth": samples,
-    }
+        false_alarms=len([e for e in noticed if not happened or e.get("index") != target]) if not seen.run.recoveries
+        else None if happened else len(noticed))
 
 
 FIELDS = ["mission", "test", "repeat", "variant", "strategy", "passed", "run_result", "silent_failure", "failed_checks",
           "detected", "false_alarms", "recoveries", "recovery_plans", "path_distance_m", "end_off_m", "heading_off_deg",
-          "flight_s", "llm_calls", "llm_ms", "plans_rejected", "replies_empty", "reviews_invalid", "requests_failed",
+          "flight_s", "llm_calls", "llm_ms", "plans_rejected", "replies_empty", "requests_failed",
           "summary"]
 
 
 class FeedbackExperiment:
     """Fly the experiment into `folder`. Run again on the same folder, it goes on where it stopped."""
 
-    def __init__(self, planner, chosen: list[Flight], *, folder: Path, time_scale: float = 0.1, jobs: int = 4,
+    def __init__(self, planner, chosen: list, *, folder: Path, time_scale: float = 0.1, jobs: int = 4,
                  provider: dict | None = None, on_flight=lambda record, done, total: None):
         self.planner, self.chosen, self.folder = planner, chosen, folder
         self.time_scale, self.jobs, self.on_flight = time_scale, jobs, on_flight
@@ -277,10 +311,10 @@ class FeedbackExperiment:
         todo = [f for f in self.chosen if f.key not in self.records]
         self._save()
 
-        def one(flight: Flight):
+        def one(flight):
             if self.cancelled.is_set():
                 return
-            record = fly(flight, self.planner, time_scale=self.time_scale)
+            record = flight.fly(self.planner, time_scale=self.time_scale)
             write_json(self.folder / "flights" / ("_".join(str(k) for k in flight.key) + ".json"), record)
             record = {k: v for k, v in record.items() if k not in ("events", "truth")}
             with self._lock:
@@ -320,14 +354,20 @@ class FeedbackExperiment:
 
 def _score(records: list[dict]) -> dict:
     passed, total = sum(r["passed"] for r in records), len(records)
-    return {"passed": passed, "total": total, "rate": round(passed / total, 4) if total else None,
-            "interval": wilson(passed, total)}
+    return {"passed": passed, "total": total, "rate": round(passed / total, 4) if total else None}
+
+
+def _flight(record: dict) -> tuple:
+    """Which flight it was, whatever flew it."""
+    return record["mission"], record["test"], record["repeat"]
 
 
 def summarise(records: list[dict]) -> dict:
-    """The experiment's numbers. The pad test is counted apart from the main ones."""
+    """The experiment's numbers. The pad and blocked-path tests are counted apart from the main ones."""
+    from drone_harness.eval.blocked import summarise_blocked  # which builds on this module
+
     main = [r for r in records if r["test"] in TESTS]
-    out = {"strategies": {}, "comparisons": [], "extra": {}}
+    out = {"strategies": {}, "comparisons": [], "extra": {}, "blocked": summarise_blocked(records)}
     for strategy in (s for s in STRATEGIES if any(r["strategy"] == s for r in records)):
         mine = [r for r in main if r["strategy"] == strategy]
         faulty = [r for r in mine if r["fault_happened"]]
@@ -349,16 +389,18 @@ def summarise(records: list[dict]) -> dict:
         if pads:
             out["extra"][strategy] = {**_score(pads), "once": _score([r for r in pads if r["variant"].endswith("once")]),
                                       "twice": _score([r for r in pads if r["variant"].endswith("twice")])}
-    by_key = {(r["mission"], r["test"], r["repeat"], r["strategy"]): r["passed"] for r in main}
     names = list(out["strategies"])
-    for a, b in zip(names[1:], names):  # each strategy against the one before it
-        pairs = [(passed, by_key[(*key[:3], b)]) for key, passed in by_key.items()
-                 if key[3] == a and (*key[:3], b) in by_key]
-        out["comparisons"].append({"better": a, "than": b, **paired(pairs)})
+    for a, b in zip(names[1:], names):  # each strategy against the one before it, on the flights both flew
+        both = set.intersection(*({_flight(r) for r in main if r["strategy"] == s} for s in (a, b)))
+        if not both:
+            continue
+        by_mission = [rates([(r["mission"], r["passed"]) for r in main if r["strategy"] == s and _flight(r) in both])
+                      for s in (a, b)]
+        out["comparisons"].append({"strategy": a, "than": b, **paired(*by_mission)})
     return out
 
 
-LABELS = {"open_loop": "No feedback", "rule_based": "Rules only", "llm_replan": "Rules + LLM replanning"}
+LABELS = {"open_loop": "No feedback", "rule_based": "Rule-based", "llm_replan": "Rule-based + LLM"}
 NAMES = {strategy: f"{label} (`{strategy}`)" for strategy, label in LABELS.items()}
 
 
@@ -367,9 +409,14 @@ def _cell(score: dict | None) -> str:
 
 
 def as_markdown(summary: dict) -> str:
+    from drone_harness.eval.blocked import blocked_markdown  # which builds on this module
+
     strategies = summary["strategies"]
     if not strategies:
         return "No flights yet.\n"
+    blocked = blocked_markdown(summary["blocked"], NAMES) if summary["blocked"] else ""
+    if blocked and not any(v["total"] for v in strategies.values()) and not summary["extra"]:
+        return "# Feedback experiment\n" + blocked  # nothing else was flown
     head = "| | " + " | ".join(NAMES[s] for s in strategies) + " |\n|---|" + "---|" * len(strategies) + "\n"
     row = lambda label, cell: f"| {label} | " + " | ".join(cell(v) for v in strategies.values()) + " |\n"
     text = "# Feedback experiment\n\nMissions completed on the correct path, judged from the simulator's ground truth.\n\n" + head
@@ -377,28 +424,27 @@ def as_markdown(summary: dict) -> str:
         if any(test in v["tests"] for v in strategies.values()):
             text += row(label, lambda v: _cell(v["tests"].get(test)))
     text += row("**All**", lambda v: f"**{_cell(v)}**")
-    text += row("95% interval", lambda v: "–" if not v["total"] else "{:.0%}–{:.0%}".format(*v["interval"]))
     text += "\n## What each strategy did\n\n" + head
     text += row("Said done, but was not", lambda v: str(v["silent_failures"]))
     text += row("Faults noticed", lambda v: f"{v['detected']}/{v['faults']}" if v["faults"] else "–")
-    text += row("False alarms (flights without a fault)", lambda v: f"{v['false_alarms']}/{v['flights_without_a_fault']}")
+    text += row("False alarms (flights without a fault, noisy ones included)", lambda v: f"{v['false_alarms']}/{v['flights_without_a_fault']}")
     text += row("Flights replanned, and then passed", lambda v: f"{v['replanned']}, {v['replanned_and_passed']}")
     text += row("Mean flight time (simulated)", lambda v: "–" if v["mean_flight_s"] is None else f"{v['mean_flight_s']} s")
     text += row("LLM calls", lambda v: str(v["llm_calls"]))
     text += row("LLM time per replanned flight", lambda v: "–" if v["llm_s_per_replanned_flight"] is None
                 else f"{v['llm_s_per_replanned_flight']} s")
     if summary["comparisons"]:
-        text += "\n## Same flight, two strategies (exact McNemar test)\n\n"
-        text += "| Comparison | Only the first passed | Only the second passed | p |\n|---|---|---|---|\n"
+        text += "\n## Mission by mission\n\nMissions flown right more often, or less often (exact sign test).\n\n"
+        text += "| Strategy | Than | Better | Worse | Of | p |\n|---|---|---|---|---|---|\n"
         for c in summary["comparisons"]:
-            text += (f"| `{c['better']}` vs `{c['than']}` | {c['only_first']} | {c['only_second']} | "
-                     f"{'< 0.001' if c['p'] < 0.001 else format(c['p'], '.3f')} |\n")
-        text += ("\nFlights of one mission are alike, so the p values and intervals are a guide to how clear a "
-                 "difference is, not proof about missions outside this set.\n")
+            text += (f"| {LABELS[c['strategy']]} | {LABELS[c['than']]} | {c['better']} | {c['worse']} | {c['pairs']} | "
+                     f"{p_value(c['p'])} |\n")
+        text += ("\nThe flights of one mission are alike, so missions are counted, not flights. Ten chosen missions "
+                 "show how the strategies compare on them, and are no proof about others.\n")
     if summary["extra"]:
         text += ("\n## Extra: sideways drift of 0.4 m, with mission pads on\n\nNot part of the counts above. "
                  "Judged by where the drone ended, not by its path.\n\n")
         text += "| | " + " | ".join(NAMES[s] for s in summary["extra"]) + " |\n|---|" + "---|" * len(summary["extra"]) + "\n"
         for key, label in (("once", "Pushed once"), ("twice", "Pushed twice, the correction too")):
             text += f"| {label} | " + " | ".join(_cell(v[key]) for v in summary["extra"].values()) + " |\n"
-    return text
+    return text + blocked

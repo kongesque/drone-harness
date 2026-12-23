@@ -114,7 +114,7 @@ it is on the ground, and are kept in `runtime/limits.json`.
 | Setting | Default | Range | Enforced |
 |---|---|---|---|
 | Maximum altitude | 2.5 m | 1–6.5 m | Before flight, and in flight: a climb that would end more than 0.2 m above it is refused |
-| Maximum distance from takeoff | 5 m | 1–10 m | Before flight |
+| Maximum distance from takeoff | 5 m | 1–10 m | Before flight, and for the look for a lost pad (simulator) |
 | Minimum battery for takeoff | 20% | 10–90% | At takeoff |
 | Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
 | Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
@@ -138,25 +138,37 @@ or when it refuses `/land`.
 
 ```text
 python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
-                      [--approve | --no-approve] [--no-review]
+                      [--approve | --no-approve]
                       [--strategy open_loop | rule_based | llm_replan]
                       [--max-height 2.5] [--max-radius 5] [--speed 50]
 ```
 
 ## How a request is flown
 
-1. **Plan.** The planner prompt lists the TT skills and the flight area. The model
-   replies with one DSL line, or a question (with a few suggested answers) that the UI
+1. **Plan.** The planner prompt lists the TT skills and the flight area. Solved requests
+   follow as earlier turns of the chat (`planner/prompts/examples.json`). Then comes the
+   request, with the situation that code has worked out in words (`planner/situation.py`):
+   whether the drone flies, where the takeoff point is, how many commands ago each earlier
+   command was, what its plan flew ("3 of the 4 sides of a square, …") and what is missing.
+   The model first writes the parts of the request, each with its command, and then the plan
+   as one DSL line, or a question (with a few suggested answers) that the UI
    shows over the message box. The run waits two minutes for the answer; nothing flies
    until it has one, and Skip ends the run.
 2. **Check.** The plan is parsed and dry-run from the current state. Plans that
-   leave the area (height, distance from takeoff, 0.2–5 m move sizes) are sent
-   back to the planner with the reason.
-3. **Review.** A second LLM pass can fix a clear mistake or ask a question.
-   Revisions are checked again (`--no-review` skips this).
-4. **Approve.** Required on the real drone unless Settings, Safety turns Approve
+   leave the area (height, distance from takeoff, 0.2–5 m move sizes), take off in the
+   air, or have a question between the commands are sent back to the planner with the
+   reason, up to three times. The same plan twice ends the request.
+
+   A plan that can be flown is then compared with the words of the request
+   (`planner/doubts.py`). Code flies it on paper and looks for plain differences: a landing
+   asked for and left out, or added; a way back that does not get back; the wrong direction;
+   a shape that is not whole; a height or size that is nowhere in the plan, or that nobody
+   gave. Only then does it go back to the planner, with the difference and how the DSL says it.
+   This is a question, not a refusal: a plan the model writes again is flown. A plan without a
+   difference costs no extra time. The words are English; other requests skip this.
+3. **Approve.** Required on the real drone unless Settings, Safety turns Approve
    each plan off; the simulator does not ask.
-5. **Fly and verify.** Each step's result is read back from the TT's state packets:
+4. **Fly and verify.** Each step's result is read back from the TT's state packets:
 
    | Step | Checked with | Result |
    |---|---|---|
@@ -196,6 +208,16 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    are likelier: the step deviates and the plan stops with the drone hovering), and a
    move during which the drone turned more than 8°.
 
+   **Looking for a lost pad** (simulator only; `pad_search` in `drone/driver.py` is off
+   for the real drone). The camera sees a pad up to about 0.4 m away at 1 m up, so a push
+   of that size takes it out of view. When a move should have ended over a pad and none is
+   in view, the drone flies one short diagonal move toward the middle of the four pads,
+   where it sees one whichever way it was pushed, and is corrected from there by the rules
+   above. If there is still none, it looks back over the pad it last saw: seeing that one
+   means the other pad is missing, so it flies there again and goes on. If it finds
+   neither, the step says the position is lost and fails, because every later move would
+   start from a guess. A look that would leave the flight area is not flown.
+
    The drone's heading on the pads comes from the flight's first reading (the pad
    yaw, `mpry`'s second value: 0 with the nose the way the rocket's tip points,
    counting counterclockwise) and then follows its own yaw; a reading that
@@ -229,13 +251,13 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    `runtime/runs/<session>/state.csv`, about ten rows a second, from the ground
    before the takeoff to the ground after the landing.
 
-6. **Recover.** When a step still fails after the executor's own correction, the drone hovers
+5. **Recover.** When a step still fails after the executor's own correction, the drone hovers
    and `--strategy` decides:
 
    | Strategy | When a step fails |
    |---|---|
-   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed) and the steps left. Its plan for the rest goes through steps 2 and 3, and flies. At most two recoveries per run |
-   | `rule_based` (real drone default) | The plan stops |
+   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed, and what is still to fly of it where the sensors can tell) and the steps left. Its plan for the rest goes through the flight-area check. Code also flies it on paper: if it does not end where the rest of the request does, it goes back once with that remark. Then it flies. At most two recoveries per run |
+   | `rule_based` (real drone default) | The plan stops. Named with `--strategy` in the simulator, the executor may first fix a step up to three times, as many tries as `llm_replan` gets |
    | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
 
    On the real drone a recovery plan always waits for approval. There is no recovery after
@@ -270,45 +292,24 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 Headings are relative to the takeoff heading: the TT has no compass, so the
 planner asks when a request uses north, south, east, or west.
 
-## Baseline evaluation
+## Scenario suite and grading
 
-The final project's experiments (local models, and feedback under injected faults) have their own
-command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evaluation.md). This section
-is the scenario suite they build on, and the Evaluation page.
+The experiments run from the terminal with `python -m drone_harness.eval`: see
+[docs/evaluation.md](../docs/evaluation.md). This section is the scenario suite that its `models`
+command flies, and how a flight is graded.
 
-Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
-scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
-models need Ollama running. Without either, the server still starts and shows earlier results.
+The suite is the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
+scenarios (25 simple, 25 compound, 25 complex). `models` flies them three times each in the
+simulator, 225 episodes in each of its three settings, graded from simulator ground truth.
 
-```bash
-.venv/bin/python -m drone_harness --baseline                       # start runs from the web UI
-.venv/bin/python -m drone_harness --baseline --start                # one full run right away
-.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
-```
-
-`--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
-run** there takes a model, a plan (Harness, or First plan only), a thinking level and a size (Quick
-check: one scenario of each category, once; Full: every scenario 5 times). A local model is loaded
-when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
-time. `--start` starts a run at launch with the options below and the server's default model
-(`DRONE_HARNESS_MODEL`), for use without the UI. The page also shows the results of
-`python -m drone_harness.eval`, read from `runtime/models/` and `runtime/feedback/`.
-
-- Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
-  - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
-    The flight area becomes 3.0 m high (one scenario climbs to 3.0 m) and 5 m out.
-  - `--suite full`: the upstream Talk-to-Fly lengths unchanged. The flight area
-    becomes 6.5 m high and 10 m out, since the references reach 6.0 m and 7.8 m.
-    This is beyond what the TT should fly indoors, so it is a simulator-only
-    comparison with upstream.
-
-  `--max-height` and `--max-radius` override either.
+- The flown suite has all upstream lengths × 0.5, to fit the TT's indoor flight area, which is
+  set to 3.0 m high (one scenario climbs to 3.0 m) and 5 m out. The upstream lengths are bundled
+  too (see `src/drone_harness/eval/scenarios/README.md`), but no command flies them.
 - Every episode uses a fresh simulated TT and flight session. Complex scenarios
   seed conversation history and can start airborne at a given position and heading.
-- The full pipeline runs (plan, flight-area check, replan on rejection, review).
-  `--one-shot` flies the first plan instead. A clarification question fails the
-  episode, since no operator answers.
+- The full pipeline runs (plan, flight-area check, replan on rejection) in the harness setting. The
+  other two fly the first plan as written: LLM + Context with the harness's planner, Plain LLM with
+  a basic prompt. A clarification question fails the episode, since no operator answers.
 - Grading uses the upstream requirements oracle: max altitude, path length, end
   distance, total yaw, hover time, and required/forbidden skills.
 - Hover time is stricter than upstream, which counted any time at low ground
@@ -322,20 +323,18 @@ time. `--start` starts a run at launch with the options below and the server's d
   Fréchet distance within 0.3 m in position and height, 108° in heading; the same
   absolute tolerance in both suites). Each
   scenario lists its reference plans; ambiguous ones list every reasonable reading.
-- `scripts/check-grading.py` flies every reference plan and must report 75/75: it shows that a
+- `scripts/check-grading.py` flies every reference plan and must report 80/80: it shows that a
   computer's timing is good enough to grade on.
 - Re-grade a finished run from its stored ground truth, with no flights or API
-  calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.
+  calls: `.venv/bin/python -m drone_harness.eval regrade runtime/models/<model>/harness`. Any run
+  folder with `config.json` and `episodes/` works, older ones in `runtime/baselines/` included.
   This writes `regrade.csv` and `regrade.json` next to the original results.
-- The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
-  real time. `--categories` limits every run; with `--start`, `--repetitions` and `--limit` shorten it.
-- The terminal reports each finished run. The Evaluation page shows the run going (its
-  progress, score and the current flight in 3D) and past runs with every episode, and
-  deletes finished runs. Stop, or Hold or Land, cancels the baseline and lands; Ctrl+C lands
-  and exits.
-- Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
-  `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
-  and 10 Hz ground-truth samples per episode).
+- The simulator runs 10× faster by default (`--time-scale`, given before the command name); LLM
+  calls run in real time.
+- Each setting's results go to `runtime/models/<model>/<setting>/`: `config.json`, `results.csv`,
+  `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks, and 10 Hz
+  ground-truth samples per episode). The tables across models are in `runtime/models/summary.md`.
+  Ctrl+C stops a run; the same command goes on with it.
 
 ## HTTP API
 
@@ -362,13 +361,8 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `GET /api/ui/limits` | The flight limits in force |
-| `GET /api/ui/chats` | Saved missions, newest first, the one new runs go into, and `benchmark`: whether this is a `--baseline` server |
+| `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
-| `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
-| `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
-| `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
-| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with its first plan only |
-| `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:
 
@@ -402,7 +396,7 @@ next instruction continues it. Run ids only go up within a server session, and a
 mission's new runs get ids above the ones it saved. `chat.rename`
 and `chat.delete` rename and permanently delete one (not while it is flying), and
 `chat.delete_all` deletes them all (not while a run is flying).
-Baseline episodes are not saved. To start over, stop the server and delete the file.
+To start over, stop the server and delete the file.
 
 Record a simulator flight as a replay fixture for the UI with
 `.venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl`.
@@ -418,9 +412,10 @@ server/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone
     record_fixture.py          Record a simulator flight as a UI replay fixture
+    tune-planning.py           Planning accuracy on the commands in tuning/
   src/drone_harness/
     cli.py                     Command line entry point
-    mission.py                 Plan → review → approve → fly loop, events
+    mission.py                 Plan → check → approve → fly loop, events
     chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)
     api/server.py              Local HTTP API
     api/bridge.py              Event-contract bridge for the React UI
@@ -428,9 +423,13 @@ server/
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)
     flight/dsl.py              DSL parser, skills, flight-area check
+    flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
-    planner/llm.py             LLM planning and plan review
-    planner/prompts/           Planner and reviewer prompts
+    flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
+    planner/llm.py             LLM planning and recovery
+    planner/situation.py       State and earlier commands in words
+    planner/doubts.py          Compares a plan with its request, and a recovery with the rest of the plan
+    planner/prompts/           The prompts and the planner's solved examples
     eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
   runtime/                     Per-run JSON records and TT state logs (local, ignored)

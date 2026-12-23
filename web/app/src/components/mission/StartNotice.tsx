@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
-import { goToEvaluation, goToChat } from '@/store/navigation'
+import { goToChat } from '@/store/navigation'
 import { useSafetyStore } from '@/store/safety'
 import { TestDroneConnection } from './TestDroneConnection'
 
@@ -28,10 +28,9 @@ export function StartNotice() {
   const failedLanding = useMissionStore((state) => landingFailed(state.mission.safety.state, state.mission.safety.source))
   const asked = useSafetyStore((store) => store.pending !== null || store.noResponse || store.error !== null)
 
-  const evaluating = useMissionStore((state) => state.mission.session?.benchmark === true)
-  const running = useMissionStore((state) => !state.mission.session?.benchmark && activeRun(state.mission) !== undefined)
+  const running = useMissionStore((state) => activeRun(state.mission) !== undefined)
   const runningChat = useMissionStore((state) => activeRun(state.mission)?.chatId)
-  const airborne = useMissionStore((state) => !state.mission.session?.benchmark && isAirborne(state.mission))
+  const airborne = useMissionStore((state) => isAirborne(state.mission))
 
   const real = wanted === 'real'
   const switched = flying === undefined || flying === wanted
@@ -55,14 +54,6 @@ export function StartNotice() {
       )}
       {stopped && <SafetyStatus />}
       {safety === 'holding' && <p>{failedLanding ? 'Type /land to try again.' : 'Type /resume to fly again.'}</p>}
-      {evaluating && !lost && !stopped && (
-        <div className="flex items-center gap-1">
-          <p>An evaluation is running.</p>
-          <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => goToEvaluation()}>
-            Open
-          </Button>
-        </div>
-      )}
       {running && !lost && !stopped && (
         <div className="flex items-center gap-1">
           <p>A mission is still running.</p>
@@ -74,7 +65,7 @@ export function StartNotice() {
         </div>
       )}
       {airborne && !running && !trouble && !stopped && <p>The drone is in the air. Type /land to land it.</p>}
-      {real && !trouble && !stopped && !evaluating && !running && !airborne && (
+      {real && !trouble && !stopped && !running && !airborne && (
         <div className="flex items-center gap-1">
           <p>Real drone. Clear the area.</p>
           <TestDroneConnection />

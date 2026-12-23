@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from conftest import FakeLLM, ok_review
+from conftest import FakeLLM
 from drone_harness.api.bridge import ContractBridge, describe_step, expectation
 from drone_harness.api.server import WebApp
 from drone_harness.drone import SimTello, TelloDriver
@@ -241,7 +241,7 @@ def test_follow_up_message_starts_a_new_run(bridge):
 
 
 def test_question_and_approval_round_trip(sim_drone):
-    llm = FakeLLM('l("How high?|1 m|1.5 m");', "tk(1.5);", ok_review())
+    llm = FakeLLM('l("How high?|1 m|1.5 m");', "tk(1.5);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     bridge = ContractBridge(session)
     try:
@@ -258,7 +258,7 @@ def test_question_and_approval_round_trip(sim_drone):
         assert bridge.handle({"type": "plan.approve", "runId": "r1", "planId": plan["id"]}) == (True, None)
         events = wait_for(bridge, finished)
         types = [e["type"] for e in events]
-        assert types.count("llm.call_started") == types.count("llm.call_finished") == 3
+        assert types.count("llm.call_started") == types.count("llm.call_finished") == 2
         assert next(e for e in events if e["type"] == "plan.approved")["by"] == "user"
         assert next(e for e in events if e["type"] == "message.user")["text"] == "1.5 metres"
         assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
@@ -272,9 +272,11 @@ def test_cancelling_a_plan_ends_the_run_without_flying_or_holding(sim_drone):
     bridge = ContractBridge(session)
     try:
         bridge.handle({"type": "run.start", "scenarioId": "hop"})
-        wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
-        assert bridge.handle({"type": "plan.reject", "runId": "r9", "planId": "p1"})[0] is False
-        assert bridge.handle({"type": "plan.reject", "runId": "r1", "planId": "p1"}) == (True, None)
+        events = wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
+        plan = next(e for e in events if e["type"] == "plan.created")["plan"]["id"]
+        for wrong in ({"runId": "r9", "planId": plan}, {"runId": "r1", "planId": "p9"}, {"runId": "r1"}):
+            assert bridge.handle({"type": "plan.reject", **wrong})[0] is False
+        assert bridge.handle({"type": "plan.reject", "runId": "r1", "planId": plan}) == (True, None)
         events = wait_for(bridge, finished)
         end = next(e for e in events if e["type"] == "run.finished")
         assert end["outcome"] == "stopped" and "nothing was flown" in end["report"]
@@ -463,7 +465,7 @@ def test_session_names_the_model_that_plans(sim_drone):
 @pytest.mark.parametrize("kind", ["run.start", "user.message"])
 def test_a_request_can_set_the_thinking_level(sim_drone, kind):
     llm = FakeLLM("tk(1);ld;")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=False), review=False)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m", thinking=False))
     bridge = ContractBridge(session)
     try:
         key = "instruction" if kind == "run.start" else "text"
@@ -482,7 +484,7 @@ def test_a_request_can_set_the_thinking_level(sim_drone, kind):
 
 def test_a_request_can_choose_the_model(sim_drone):
     llm = FakeLLM("tk(1);ld;")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False), review=False)
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False))
     bridge = ContractBridge(session)
     try:
         request = {"type": "run.start", "instruction": "hop"}

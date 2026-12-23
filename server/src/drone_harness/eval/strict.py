@@ -38,8 +38,8 @@ def reference_path(dsl: str, start: Point, *, airborne: bool) -> list[Point]:
     """Waypoints of a plan flown exactly, densified so Fréchet compares shapes."""
     x, y, z, yaw = start
     flying = airborne
-    home = (x, y)
-    takeoff_yaw = yaw if not airborne else 0.0  # airborne scenarios took off facing 0°
+    home = (0.0, 0.0) if airborne else (x, y)  # airborne scenarios took off at the origin
+    takeoff_yaw = yaw if not airborne else 0.0  # and facing 0°
     path = [start]
 
     def go_to(nx, ny, nz, nyaw):

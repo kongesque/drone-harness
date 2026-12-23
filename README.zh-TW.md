@@ -102,42 +102,21 @@ cd web/app && pnpm install && pnpm dev
 ## 評估（Evaluation）
 
 在模擬器中執行 75 個 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 情境
-（簡單、複合、複雜），並為每次飛行評分。DeepSeek 模型需要
-`DEEPSEEK_API_KEY`；本機模型需要先啟動 [Ollama](https://ollama.com)。
-
-它以評估伺服器執行，取代一般伺服器（請先停止一般伺服器：兩者都使用 8766 埠）。
-
-**透過網頁介面**
+（簡單、複合、複雜）並為每次飛行評分，另外比較各策略在模擬故障下的表現。全部從終端機執行，
+不需要啟動伺服器或網頁介面。DeepSeek 模型需要在 `server/.env` 設定 `DEEPSEEK_API_KEY`；
+本機模型需要先啟動 [Ollama](https://ollama.com)。
 
 ```bash
 cd server
-.venv/bin/python -m drone_harness --baseline
+.venv/bin/python -m drone_harness.eval models --quick                  # 本機模型：只檢查 3 個情境
+.venv/bin/python -m drone_harness.eval models                          # 本機模型：75 個情境 × 3 次，三種設定
+.venv/bin/python -m drone_harness.eval models --models deepseek-flash  # 同樣的測試，改用 DeepSeek
+.venv/bin/python -m drone_harness.eval feedback                        # 故障實驗
 ```
 
-網頁介面的側邊欄會出現 **Evaluation**。
-
-- **Models** 顯示 3D 模擬器，並比較各模型使用完整流程（Harness）與只飛第一個計畫（First plan
-  only）的結果。按 **New run**，選擇模型、計畫、思考程度與規模（Quick check：3 次飛行；Full：
-  75 個情境 × 5 次），再按 **Start** 即可觀看飛行。點開一次執行可查看分數與每次飛行失敗的原因，
-  也可以刪除它。
-- **Feedback** 顯示模擬故障的實驗結果。
-
-完整的模型比較與故障實驗從終端機執行：請見 [docs/evaluation.md](docs/evaluation.md)（英文）。
-
-**透過終端機**
-
-```bash
-cd server
-.venv/bin/python -m drone_harness --baseline --start                            # 完整：75 個情境 × 5 次
-.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # 快速檢查
-DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # 換模型
-DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # 開啟思考
-```
-
-執行結束時終端機會印出分數；按 Ctrl+C 可停止。若開著網頁介面，Evaluation 頁面也會顯示這次執行。
-
-結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項（`--suite full`、`--categories`、
-`--one-shot`、`--regrade`）請見 [server README](server/README.md#baseline-evaluation)。
+結果存放在 `server/runtime/models/` 與 `server/runtime/feedback/<時間戳記>/`，表格在其中的
+`summary.md`。中斷的 `models` 用同一指令即可接續；`feedback` 請加上 `--out <資料夾>`。
+詳見 [docs/evaluation.md](docs/evaluation.md)（英文）。
 
 ## 規則
 

@@ -79,7 +79,6 @@ export function droneStatus(mission: MissionState): DroneStatus {
  * there, so any copies of its runs from before would show twice.
  */
 export function visibleRunIds(mission: MissionState, since = 0): string[] {
-  if (mission.session?.benchmark) return []
   const latest = mission.runOrder.at(-1)
   const chatId = latest ? mission.runs[latest]?.chatId : undefined
   const from = Math.max(since, chatId === undefined ? 0 : (mission.resumedAt[chatId] ?? 0))
