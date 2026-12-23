@@ -121,46 +121,22 @@ For plain-English commands, run `cp server/.env.example server/.env`, add your
 
 ## Evaluation
 
-Runs 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
-(simple, compound, complex) in the simulator and grades each flight. DeepSeek models need
-`DEEPSEEK_API_KEY`; local models need [Ollama](https://ollama.com) running.
-
-It runs as an evaluation server, in place of the normal one (stop that first: both use port 8766).
-
-**From the web UI**
+Flies 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
+(simple, compound, complex) in the simulator and grades each flight, and compares how strategies
+cope with simulated faults. It runs from the terminal, with no server or web UI. DeepSeek models
+need `DEEPSEEK_API_KEY` in `server/.env`; local models need [Ollama](https://ollama.com) running.
 
 ```bash
 cd server
-.venv/bin/python -m drone_harness --baseline
+.venv/bin/python -m drone_harness.eval models --quick                  # local models: check 3 scenarios
+.venv/bin/python -m drone_harness.eval models                          # local models: 75 × 3, in three settings
+.venv/bin/python -m drone_harness.eval models --models deepseek-flash  # the same with DeepSeek
+.venv/bin/python -m drone_harness.eval feedback                        # the fault experiment
 ```
 
-**Evaluation** appears in the web UI's sidebar.
-
-- **Models** shows the simulator in 3D and compares the models, with the harness and with their first
-  plan only. Press **New run**, pick a model, plan, thinking level and size (Quick check: 3 flights,
-  or Full: 75 scenarios × 3), and press **Start** to watch the flights. Open a run to see its scores
-  and why each flight failed, or to delete it.
-- **Feedback** shows the experiment with simulated faults.
-
-The full comparison and the feedback experiment are flown from the terminal: see
-[docs/evaluation.md](docs/evaluation.md).
-
-**From the terminal**
-
-```bash
-cd server
-.venv/bin/python -m drone_harness --baseline --start                            # full: 75 scenarios × 3
-.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # quick check
-DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # another model
-DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # with thinking
-```
-
-The terminal prints the score when the run ends; Ctrl+C stops it. The run also shows on the
-Evaluation page if the web UI is open.
-
-Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
-`--categories`, `--plan`, `--regrade`) are in the
-[server README](server/README.md#baseline-evaluation).
+Results are in `server/runtime/models/` and `server/runtime/feedback/<time>/`; the tables are in
+their `summary.md`. A stopped `models` run goes on when the command is run again; for `feedback`,
+add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 
 ## Rules
 

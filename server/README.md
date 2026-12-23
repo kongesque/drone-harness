@@ -292,46 +292,24 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 Headings are relative to the takeoff heading: the TT has no compass, so the
 planner asks when a request uses north, south, east, or west.
 
-## Baseline evaluation
+## Scenario suite and grading
 
-The final project's experiments (local models, and feedback under injected faults) have their own
-command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evaluation.md). This section
-is the scenario suite they build on, and the Evaluation page.
+The experiments run from the terminal with `python -m drone_harness.eval`: see
+[docs/evaluation.md](../docs/evaluation.md). This section is the scenario suite that its `models`
+command flies, and how a flight is graded.
 
-Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
-scenarios (25 simple, 25 compound, 25 complex) three times each in the simulator:
-225 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
-models need Ollama running. Without either, the server still starts and shows earlier results.
+The suite is the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
+scenarios (25 simple, 25 compound, 25 complex). `models` flies them three times each in the
+simulator, 225 episodes in each of its three settings, graded from simulator ground truth.
 
-```bash
-.venv/bin/python -m drone_harness --baseline                       # start runs from the web UI
-.venv/bin/python -m drone_harness --baseline --start                # one full run right away
-.venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1   # quick check
-```
-
-`--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
-run** there takes a model, a plan (Plain LLM, LLM + Context, or + Feedback, the whole harness), a thinking level and a size (Quick
-check: one scenario of each category, once; Full: every scenario 3 times). A local model is loaded
-when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
-time. `--start` starts a run at launch with the options below and the server's default model
-(`DRONE_HARNESS_MODEL`), for use without the UI. The page also shows the results of
-`python -m drone_harness.eval`, read from `runtime/models/` and `runtime/feedback/`.
-
-- Two suites hold the same scenarios (see `src/drone_harness/eval/scenarios/README.md`):
-  - `--suite tt` (default): all lengths × 0.5, to fit the TT's indoor flight area.
-    The flight area becomes 3.0 m high (one scenario climbs to 3.0 m) and 5 m out.
-  - `--suite full`: the upstream Talk-to-Fly lengths unchanged. The flight area
-    becomes 6.5 m high and 10 m out, since the references reach 6.0 m and 7.8 m.
-    This is beyond what the TT should fly indoors, so it is a simulator-only
-    comparison with upstream.
-
-  `--max-height` and `--max-radius` override either.
+- The flown suite has all upstream lengths × 0.5, to fit the TT's indoor flight area, which is
+  set to 3.0 m high (one scenario climbs to 3.0 m) and 5 m out. The upstream lengths are bundled
+  too (see `src/drone_harness/eval/scenarios/README.md`), but no command flies them.
 - Every episode uses a fresh simulated TT and flight session. Complex scenarios
   seed conversation history and can start airborne at a given position and heading.
-- The full pipeline runs (plan, flight-area check, replan on rejection).
-  `--plan context` flies the first plan as written instead, and `--plan plain` that of a plain LLM
-  with a basic prompt. A clarification question fails the
-  episode, since no operator answers.
+- The full pipeline runs (plan, flight-area check, replan on rejection) in the harness setting. The
+  other two fly the first plan as written: LLM + Context with the harness's planner, Plain LLM with
+  a basic prompt. A clarification question fails the episode, since no operator answers.
 - Grading uses the upstream requirements oracle: max altitude, path length, end
   distance, total yaw, hover time, and required/forbidden skills.
 - Hover time is stricter than upstream, which counted any time at low ground
@@ -348,17 +326,15 @@ time. `--start` starts a run at launch with the options below and the server's d
 - `scripts/check-grading.py` flies every reference plan and must report 80/80: it shows that a
   computer's timing is good enough to grade on.
 - Re-grade a finished run from its stored ground truth, with no flights or API
-  calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.
+  calls: `.venv/bin/python -m drone_harness.eval regrade runtime/models/<model>/harness`. Any run
+  folder with `config.json` and `episodes/` works, older ones in `runtime/baselines/` included.
   This writes `regrade.csv` and `regrade.json` next to the original results.
-- The simulator runs 10× faster by default (`--time-scale 0.1`); LLM calls run in
-  real time. `--categories` limits every run; with `--start`, `--repetitions` and `--limit` shorten it.
-- The terminal reports each finished run. The Evaluation page shows the run going (its
-  progress, score and the current flight in 3D) and past runs with every episode, and
-  deletes finished runs. Stop, or Hold or Land, cancels the baseline and lands; Ctrl+C lands
-  and exits.
-- Results go to `runtime/baselines/<timestamp>/`: `config.json`, `results.csv`,
-  `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks,
-  and 10 Hz ground-truth samples per episode).
+- The simulator runs 10× faster by default (`--time-scale`, given before the command name); LLM
+  calls run in real time.
+- Each setting's results go to `runtime/models/<model>/<setting>/`: `config.json`, `results.csv`,
+  `results.jsonl`, `summary.json`, and `episodes/` (plan, steps, events, checks, and 10 Hz
+  ground-truth samples per episode). The tables across models are in `runtime/models/summary.md`.
+  Ctrl+C stops a run; the same command goes on with it.
 
 ## HTTP API
 
@@ -385,13 +361,8 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `GET /api/ui/limits` | The flight limits in force |
-| `GET /api/ui/chats` | Saved missions, newest first, the one new runs go into, and `benchmark`: whether this is a `--baseline` server |
+| `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
-| `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
-| `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
-| `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
-| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, as a plain LLM, with context and with the harness |
-| `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:
 
@@ -425,7 +396,7 @@ next instruction continues it. Run ids only go up within a server session, and a
 mission's new runs get ids above the ones it saved. `chat.rename`
 and `chat.delete` rename and permanently delete one (not while it is flying), and
 `chat.delete_all` deletes them all (not while a run is flying).
-Baseline episodes are not saved. To start over, stop the server and delete the file.
+To start over, stop the server and delete the file.
 
 Record a simulator flight as a replay fixture for the UI with
 `.venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl`.

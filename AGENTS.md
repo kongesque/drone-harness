@@ -23,7 +23,9 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 - Packages: `drone/` (TT driver, simulator), `flight/` (DSL, flight-area check,
   executor), `planner/` (LLM planning, prompts), `mission.py` (plan →
   check → approve → fly loop and events), `api/` (HTTP server and React event bridge),
-  `cli.py` (entry point).
+  `cli.py` (entry point), `eval/` (the evaluation, run from the terminal:
+  `python -m drone_harness.eval models|feedback|regrade`; results in `server/runtime/`,
+  tables in `summary.md`; see [docs/evaluation.md](docs/evaluation.md)).
 - Setup and tests, from `server/`:
 
   ```bash

@@ -1,6 +1,6 @@
 # Simulator motion
 
-The simulator runs at **1× wall time** during normal development. Baseline runs
+The simulator runs at **1× wall time** during normal development. Evaluation runs
 explicitly accelerate simulation time; recordings follow the replay speed control.
 Real-time pacing alone does not imply hardware accuracy.
 
