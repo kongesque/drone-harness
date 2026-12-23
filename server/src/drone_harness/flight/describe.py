@@ -46,6 +46,11 @@ def _sides(times: int, block: list[Step]) -> tuple[int, float, str] | None:
     return whole, moves[0].args[0], moves[1].name
 
 
+def polygons(steps: list[Step]) -> list[tuple[int, int, float]]:
+    """The regular polygons, or parts of them, in the steps: (sides flown, sides of a whole one, their length)."""
+    return [(times, *shape[:2]) for times, block in _blocks(steps) if (shape := _sides(times, block))]
+
+
 def _radius(sides: int, length: float) -> float:
     return sides * length / (2 * math.pi)
 

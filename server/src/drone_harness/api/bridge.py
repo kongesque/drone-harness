@@ -456,6 +456,9 @@ class ContractBridge:
             run.rejections += 1
             self._emit("system.notice", level="warn", code="plan_rejected", runId=rid,
                        text=f"The flight-area check rejected {e['dsl']}: {e['reason']}. Replanning.")
+        elif kind == "plan.doubted":
+            self._emit("system.notice", level="info", code="plan_doubted", runId=rid,
+                       text=f"Asked the planner to look at {e['dsl']} again: {e['reason']}.")
         elif kind == "plan.revised":
             self._emit("message.agent", runId=rid, text=e.get("summary") or f"Revised the plan to {e['dsl']}")
         elif kind in ("message.agent", "message.user"):

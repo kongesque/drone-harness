@@ -19,7 +19,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. `holding` from the supervisor means a landing failed: nothing new flies and `/land` can be sent again. |
-| Session | `system.notice` | Info, warning, or error text, for example a refusal or model fallback |
+| Session | `system.notice` | Info, warning, or error text, for example a refusal, a plan the planner is asked to look at again, or model fallback |
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `limits.changed` | The flight limits were changed in Settings (`limits`, as in `session.started`); they apply from here on |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |

@@ -41,12 +41,14 @@ def digest(llm) -> str:
 def test_the_requests_are_byte_for_byte_the_measured_ones():
     """A changed prompt changes the results of the evaluation: measure it again before updating a digest.
     The requests after a failed step are the ones of commit 7066de8."""
-    llm = FakeLLM("tk(1);", "tk(1);", "ld;", "ld;", ok_review())
+    llm = FakeLLM("tk(1);", "tk(1);", "tk(1);", "ld;", "ld;", ok_review())
     planner, task, report = Planner(llm, model="m", thinking=False), "Fly 1 m forward", {"failed_step": "mf(1);"}
     planner.plan(task, STATE, HISTORY)
     assert digest(llm) == "743d6f70022d7e6abd811c4f4f08fa60ec6d7ab6ca27365336c4c097e0de9529"
     planner.plan(task, STATE, HISTORY, ("mf(9);", "too far"))
     assert digest(llm) == "4383878c606c322ea05299b9ca61a6cf7cedb0ef33cba6626b06c091577e90ad"
+    planner.plan(task, STATE, HISTORY, None, ("mf(2);", "the request says 1 m"))
+    assert digest(llm) == "90fd40a3defde9d7d91b0bb357e7f3a503add5e2d9b7fea1174702c9add9b285"
     planner.recover(task, STATE, HISTORY, report)
     assert digest(llm) == "40bab510eccb4fafc2f6ddf9ad951a752e1e8dc001490165872dd3665e24fd5e"
     planner.recover(task, STATE, HISTORY, report, "too far")
@@ -102,10 +104,10 @@ def test_the_plan_is_read_from_the_worked_reply(reply, kind, text):
 
 # ---- one-shot and the harness ----------------------------------------------------
 def test_one_shot_and_the_harness_ask_for_the_same_draft_and_fly_it(sim_drone):
-    run, one_shot, _ = plan(sim_drone, "tk(1);mb(1);ld;", one_shot=True)
-    assert len(one_shot) == 1 and run.plan == "tk(1);mb(1);ld;" and run.result == "completed"
-    run, harness, _ = plan(sim_drone, "tk(1);mb(1);ld;")
-    assert harness == one_shot and run.plan == "tk(1);mb(1);ld;" and run.result == "completed"
+    run, one_shot, _ = plan(sim_drone, "tk(1);mf(1);", one_shot=True)
+    assert len(one_shot) == 1 and run.plan == "tk(1);mf(1);" and run.result == "completed"
+    run, harness, _ = plan(sim_drone, "tk(1);mf(1);")
+    assert harness == one_shot and run.plan == "tk(1);mf(1);" and run.result == "completed"
 
 
 def test_a_refused_plan_goes_back_with_the_reason_but_not_in_one_shot(sim_drone):

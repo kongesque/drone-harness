@@ -191,6 +191,10 @@ def _context(state: dict, history: list[dict]) -> str:
 REFUSED = ("If the mistake is yours, write the parts and the plan again, corrected. If it is what the operator asked "
            "for, do not fly less than that: ask instead, with answers that can be flown.")
 
+# Only the plan line: the parts were worked out already, and writing them again takes most of a reply's time.
+DOUBTED = ("If that is a mistake, correct the plan. If the plan is what the operator asked for, keep it. Write only the "
+           "line `Plan:`.")
+
 
 class LLMError(RuntimeError):
     """The model returned no usable answer (for example, it ran out of tokens)."""
@@ -260,15 +264,20 @@ class Planner:
                            (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
         return content, call
 
-    def plan(self, task: str, state: dict, history: list[dict], refused: tuple[str, str] | None = None) -> Draft:
+    def plan(self, task: str, state: dict, history: list[dict], refused: tuple[str, str] | None = None,
+             doubted: tuple[str, str] | None = None) -> Draft:
         """Plan the request from the situation in words. The reply first works out the parts of the request,
-        then writes the plan. `refused` is the last plan and why the drone cannot fly it."""
+        then writes the plan. `refused` is the last plan and why the drone cannot fly it, `doubted` the last
+        plan and why it may not be the one asked for."""
         messages = [{"role": "system", "content": _prompt("planner.txt", self.envelope, short=True)},
                     *_examples(self.envelope),
                     {"role": "user", "content": situation(task, state, history)}]
         if refused:
             messages += [{"role": "assistant", "content": f"Plan: {refused[0]}"},
                          {"role": "user", "content": f"That plan is refused: {refused[1]}\n{REFUSED}"}]
+        elif doubted:
+            messages += [{"role": "assistant", "content": f"Plan: {doubted[0]}"},
+                         {"role": "user", "content": f"Compare that plan with the request: {doubted[1]}.\n{DOUBTED}"}]
         # The plan is the last line, so the reply ends there; small models would go on. A request of many
         # parts needs a longer reply: about 25 tokens a part, which takes some four words to ask for.
         raw, call = self._complete("plan", messages, max_tokens=max(400, 10 * len(task.split())), stop=[";\n"])

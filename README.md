@@ -22,7 +22,7 @@ flowchart TD
     Draft -->|DSL plan| Check{Compile and dry-run draft}
     Draft -->|Question| Reply[Resolve clarification]
     Draft -->|Model error or cancellation| Stop
-    Check -->|Rejected — carry reason forward| Budget
+    Check -->|Refused, or not what was asked — carry reason forward| Budget
     Reply -->|Answer — update context| Budget
     Reply -->|Skipped, timed out, or unavailable| Stop
     Check -->|Valid| Gate
@@ -33,7 +33,9 @@ flowchart TD
 On each attempt, the planner gets the allowed flight skills, a few solved examples, and
 the aircraft state and earlier commands, put into words by code. It writes the parts of
 the request first, then the plan. The compiler expands the DSL into steps. The
-envelope check dry-runs those steps from the current estimated pose. Interactive
+envelope check dry-runs those steps from the current estimated pose. Code then compares
+the plan with the words of the request, and asks the planner to look again when, for
+example, a landing or a size is missing. Interactive
 planning allows four planner calls in total, including calls that lead to a
 clarification question. At most two questions are shown to the operator. The
 final check and approval policy also apply to presets and direct DSL. Real flights
@@ -80,7 +82,7 @@ and Emergency blocks new runs until restart. [Executor](server/src/drone_harness
 The bridge streams planning, step results, and telemetry to the React UI. After
 execution, the session adds the accepted steps and the run outcome to its
 conversation history. On a follow-up request, the planner receives the latest
-12 history items and the current aircraft state. SQLite stores the event log for
+12 commands and the current aircraft state. SQLite stores the event log for
 replay and the conversation history for resuming a saved mission.
 [Event contract](docs/event-contract.md)
 

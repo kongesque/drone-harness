@@ -237,7 +237,7 @@ class PlanCheck:
 def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanCheck:
     """Dry-run the steps from `start`; raise PlanError at the first violation."""
     s = PoseState(**vars(start))
-    path = [(s.x, s.y, s.z)]
+    path, landed = [(s.x, s.y, s.z)], False
 
     def fail(index: int, step: Step, message: str):
         raise PlanError(f"Step {index} {step.rendered} {message}")
@@ -256,12 +256,13 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, f"needs a height between {envelope.min_height_m} and {envelope.max_height_m} m")
             s.flying, s.z = True, a[0]
         elif not s.flying:
-            fail(i, step, "needs the drone to be flying; take off first with tk(height)")
+            fail(i, step, "needs the drone to be flying; " + ("the plan has landed before it: land once, at the very end"
+                                                              if landed else "take off first with tk(height)"))
         elif n == "ld":
-            s.flying, s.z = False, 0.0
+            s.flying, s.z, landed = False, 0.0, True
         elif n == "rtl":
             s.x = s.y = 0.0
-            s.flying, s.z = False, 0.0
+            s.flying, s.z, landed = False, 0.0, True
         elif n in ("mf", "mb", "ml", "mr", "mu", "md"):
             if not MIN_MOVE_M <= a[0] <= MAX_MOVE_M:
                 fail(i, step, f"moves must be {MIN_MOVE_M}–{MAX_MOVE_M} m on the TT")

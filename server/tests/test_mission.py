@@ -61,7 +61,7 @@ def test_session_plans_and_flies(sim_drone):
 def test_rejected_plan_is_replanned_with_feedback(sim_drone):
     llm = FakeLLM("tk(1);mf(9);", "tk(1);mf(4);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
-    session.submit("fly forward a lot")
+    session.submit("take off and fly up to 4 m forward")
     wait_idle(session)
     assert session.run.to_dict()["plan"] == "tk(1);mf(4);"
     draft, reason = llm.requests[1]["messages"][-2:]

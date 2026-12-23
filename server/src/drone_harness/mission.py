@@ -21,6 +21,7 @@ from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.executor import ExecutionReport, execute
+from drone_harness.planner.doubts import doubt
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 
@@ -588,14 +589,14 @@ class FlightSession:
         """Draft and check a plan; a refused one goes back to the model with the reason. Returns DSL, or
         None after finishing the run."""
         planner = self.planner.with_model(run.model).with_effort(run.effort)
-        task, refused, questions = run.text, None, 0
-        for _ in range(self.plan_attempts):
+        task, refused, doubted, questions = run.text, None, None, 0
+        for left in reversed(range(self.plan_attempts)):
             if self._cancel.is_set():
                 return None
             self._update(run, phase="planning", summary="Planning…")
             state, history = self._state_for_planner(), list(self.history)
             try:
-                draft = self._ask_model(run, "plan", lambda: planner.plan(task, state, history, refused))
+                draft = self._ask_model(run, "plan", lambda: planner.plan(task, state, history, refused, doubted))
             except _Cancelled:
                 return None
             except Exception as exc:
@@ -608,14 +609,21 @@ class FlightSession:
                                         "and repeats as a loop")
                     steps, start = compile_plan(draft.text), self._pose()
                     check_plan(steps, start, self.envelope)
+                    why = None
                     if self.plan_attempts > 1:  # one-shot flies the draft as it is written
                         check_draft(steps, start.flying)
+                        why = doubt(task, steps, start, history, self.envelope)
                 except PlanError as exc:
                     self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                      summary=f"Plan {draft.text} rejected: {exc}")
                     again, refused = refused, (draft.text, str(exc))
                     if refused == again:  # told why, the model wrote the same plan: it would do so again
                         break
+                    continue
+                if why and not doubted and left:  # asked once: it may well be the plan the operator wants
+                    self.events.emit("plan.doubted", runId=run.id, dsl=draft.text, reason=why,
+                                     summary=f"Plan {draft.text} sent back: {why}")
+                    refused, doubted = None, (draft.text, why)
                     continue
                 self._update(run, plan=draft.text)
                 self.history.append({"role": "user", "content": task})
@@ -640,7 +648,7 @@ class FlightSession:
                 return None
             self.events.emit("message.user", runId=run.id, text=answer["text"], summary=f"Answer: {answer['text']}")
             self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]
-            task, refused = answer["text"], None
+            task, refused, doubted = answer["text"], None, None
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {refused and refused[1]}")
         return None
 

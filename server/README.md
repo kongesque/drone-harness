@@ -158,6 +158,14 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
    leave the area (height, distance from takeoff, 0.2–5 m move sizes), take off in the
    air, or have a question between the commands are sent back to the planner with the
    reason, up to three times. The same plan twice ends the request.
+
+   A plan that can be flown is then compared with the words of the request
+   (`planner/doubts.py`). Code flies it on paper and looks for plain differences: a landing
+   asked for and left out, or added; a way back that does not get back; the wrong direction;
+   a shape that is not whole; a height or size that is nowhere in the plan, or that nobody
+   gave. Only then does it go back to the planner, with the difference and how the DSL says it.
+   This is a question, not a refusal: a plan the model writes again is flown. A plan without a
+   difference costs no extra time. The words are English; other requests skip this.
 3. **Approve.** Required on the real drone unless Settings, Safety turns Approve
    each plan off; the simulator does not ask.
 4. **Fly and verify.** Each step's result is read back from the TT's state packets:
@@ -447,6 +455,7 @@ server/
     flight/executor.py         Step execution and telemetry checks
     planner/llm.py             LLM planning, recovery and its review
     planner/situation.py       State and earlier commands in words
+    planner/doubts.py          Compares a plan with the words of its request
     planner/prompts/           The prompts and the planner's solved examples
     eval/                      Baseline runner, grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
