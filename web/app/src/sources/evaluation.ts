@@ -144,6 +144,13 @@ export interface FeedbackStrategy extends FeedbackScore {
   replannedPassed: number
   /** The extra test with mission pads, counted apart. */
   pads: { once: FeedbackScore; twice: FeedbackScore } | null
+  /** The blocked-path test, counted apart, and its parts apart from each other. */
+  blocked: {
+    parts: Record<string, FeedbackScore & { variants: (FeedbackScore & { label: string })[] }>
+    /** Flights that touched what stood in the way, of `total`. */
+    collisions: number
+    total: number
+  } | null
   /** Missions it flew right more, or less, often than the strategy before it. Null for the first. */
   before: { better: number; worse: number; missions: number } | null
 }
@@ -160,6 +167,8 @@ export interface Feedback {
   tests: { id: string; label: string }[]
   /** The flights of a whole run, for each strategy. */
   flights: number
+  /** The parts of the blocked-path test, with the flights of a whole run for each strategy. */
+  blockedTests: { id: string; label: string; flights: number }[]
   runs: FeedbackRun[]
 }
 

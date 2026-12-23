@@ -218,7 +218,7 @@ def test_strange_model_folders_are_left_out(tmp_path):
 def flight(strategy, test="lost_command", passed=True, mission="corner", **extra):
     return {"mission": mission, "test": test, "repeat": 1, "strategy": strategy, "variant": "first turn, once", "passed": passed,
             "silent_failure": not passed, "fault_happened": True, "detected": None if strategy == "open_loop" else True,
-            "false_alarms": 0, "recoveries": 0, "flight_s": 20.0, "llm_calls": 0, "llm_ms": 0, **extra}
+            "false_alarms": 0, "failed_checks": [], "recoveries": 0, "flight_s": 20.0, "llm_calls": 0, "llm_ms": 0, **extra}
 
 
 def write_feedback(folder, records, **config):
@@ -245,6 +245,21 @@ def test_feedback_runs_are_read_while_they_are_written(tmp_path):
     with (folder / "results.jsonl").open("a") as lines:
         lines.write(json.dumps(flight("open_loop", mission="square")) + '\n{"mission": "tri')
     assert results.runs()["runs"][1]["strategies"][0]["total"] == 2
+
+
+def test_the_blocked_path_test_is_counted_apart(tmp_path):
+    write_feedback(tmp_path / "20260101_100000", [
+        flight("rule_based", test="blocked", variant="both sides free"),
+        flight("rule_based", test="blocked_wish", variant="over", passed=False, failed_checks=["no_collision", "as_asked"]),
+        flight("llm_replan")])
+    data = FeedbackResults(tmp_path).runs()
+    assert [(t["id"], t["flights"]) for t in data["blockedTests"]] == [("blocked", 48), ("blocked_wish", 40)]
+    rules, llm = data["runs"][0]["strategies"]
+    assert rules["total"] == 0 and llm["blocked"] is None
+    assert (rules["blocked"]["collisions"], rules["blocked"]["total"]) == (1, 2)
+    free, *_ = rules["blocked"]["parts"]["blocked"]["variants"]
+    assert free == {"label": "both sides free", "passed": 1, "total": 1}
+    assert [v["total"] for v in rules["blocked"]["parts"]["blocked_wish"]["variants"]] == [0, 0, 1, 0, 0]
 
 
 def test_strange_feedback_files_are_left_out(tmp_path):

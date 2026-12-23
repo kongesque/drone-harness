@@ -454,6 +454,7 @@ server/
     flight/dsl.py              DSL parser, skills, flight-area check
     flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
+    flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
     planner/llm.py             LLM planning and recovery
     planner/situation.py       State and earlier commands in words
     planner/doubts.py          Compares a plan with its request, and a recovery with the rest of the plan

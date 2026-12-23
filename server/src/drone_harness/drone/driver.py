@@ -33,6 +33,7 @@ from .pads import NO_PAD, PAD_IDS, PadFix, PadTracker, combine, pad_fields, pars
 DIRECTIONS = ("forward", "back", "left", "right", "up", "down")
 FLIPS = ("f", "b", "l", "r")
 MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
+FRONT_RANGE_M = 1.2      # the front sensor's, on the TT's expansion module
 STALE_AFTER_S = 2.0      # state older than this is not used to fly
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
@@ -166,6 +167,9 @@ class TelloDriver:
         # Look for the pads when none is in view where a move should have ended over one (see the
         # executor's _look_for_pads). Off for the TT: it has only been flown in the simulator.
         self.pad_search = kind == "sim"
+        # Look ahead with the front sensor before each forward move and stop short of what it sees. Off,
+        # and only the blocked-path experiment turns it on: it has not been flown on the TT.
+        self.watch_front = False
         self._stop = threading.Event()
         self._halt = threading.Event()        # set by halt() while a command is in flight
         self._plan_cancel: threading.Event | None = None  # of the plan being flown (see flying_plan)
@@ -666,6 +670,16 @@ class TelloDriver:
         with self._state_lock:
             self._x, self._y = x, y
             self._motion = None
+
+    def front_distance(self) -> float | None:
+        """What the front sensor on the expansion module sees ahead, in metres; None for nothing within
+        its range (FRONT_RANGE_M)."""
+        reply = self._send("EXT tof?", timeout=2)
+        words = reply.strip().lower().split()
+        if len(words) != 2 or words[0] != "tof" or not words[1].isdigit():
+            raise DroneError(f"The front sensor sent no distance ({reply.strip()!r})")
+        seen = int(words[1]) / 1000
+        return seen if seen <= FRONT_RANGE_M + 0.1 else None  # 8192 mm: nothing in range
 
     def led(self, r: int, g: int, b: int):
         """Set the TT expansion module's top LED (ignored without the module)."""

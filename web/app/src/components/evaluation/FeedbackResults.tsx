@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { Picker } from '@/components/ui/picker'
 import { percent, runDate } from '@/lib/evaluation'
 import { modelName } from '@/lib/models'
 import { cn } from '@/lib/utils'
-import { fetchFeedback, type FeedbackRun, type FeedbackScore, type FeedbackStrategy } from '@/sources/evaluation'
+import { fetchFeedback, type Feedback, type FeedbackRun, type FeedbackScore, type FeedbackStrategy } from '@/sources/evaluation'
 import { Chevron, Code, Group, Notice, Skeleton } from './parts'
 import { ROW } from './rowStyle'
 import { RESULTS_MS, usePolled } from './server'
@@ -81,23 +81,50 @@ function More({ label, note, children }: { label: string; note: string; children
   )
 }
 
+/** Something stands in the way that the plan does not know of. The two parts are never added up. */
+function Blocked({ run, tests }: { run: FeedbackRun; tests: Feedback['blockedTests'] }) {
+  const strategies = run.strategies.filter((strategy) => strategy.blocked !== null)
+  if (strategies.length === 0) return null
+  const flown = tests.filter((test) => strategies.some((strategy) => strategy.blocked?.parts[test.id]))
+  return (
+    <Group label="Something in the way" note="Fixed rules cannot read what a request says">
+      <Table caption="Flights with something in the way, by strategy" strategies={strategies}>
+        {flown.map(({ id, label, flights }) => {
+          const parts = strategies.map((strategy) => strategy.blocked?.parts[id])
+          const whole = parts.every((part) => part !== undefined && part.total >= flights)
+          return <Line key={id} label={label} strong values={parts.map((part) => cell(part, whole))} />
+        })}
+        <Line label="Touched it" values={strategies.map(({ blocked }) => (blocked ? share(blocked.collisions, blocked.total) : '–'))} />
+      </Table>
+      <More label="By layout and request" note="Closed: it reaches 2.5 m to that side. The last five are what the request says to do.">
+        <Table caption="Flights with something in the way, by layout and request" strategies={strategies}>
+          {flown.map(({ id }) => (
+            <Fragment key={id}>
+              {strategies[0].blocked?.parts[id]?.variants.map(({ label }) => (
+                <Line
+                  key={label}
+                  label={label[0].toUpperCase() + label.slice(1)}
+                  values={strategies.map((strategy) => cell(strategy.blocked?.parts[id]?.variants.find((v) => v.label === label), false))}
+                />
+              ))}
+            </Fragment>
+          ))}
+        </Table>
+      </More>
+    </Group>
+  )
+}
+
 /** `dated`: the note gives the date, where no menu above does. */
-function Run({
-  run,
-  tests,
-  flights,
-  dated,
-}: {
-  run: FeedbackRun
-  tests: { id: string; label: string }[]
-  flights: number
-  dated: boolean
-}) {
+function Run({ run, feedback, dated }: { run: FeedbackRun; feedback: Feedback; dated: boolean }) {
+  const { tests, flights, blockedTests } = feedback
   const { strategies } = run
   const flown = strategies.reduce((sum, strategy) => sum + strategy.total, 0)
   const planned = flights * strategies.length
   const whole = flown >= planned
   const pads = strategies.filter((strategy) => strategy.pads !== null)
+  const blocked = <Blocked run={run} tests={blockedTests} />
+  if (flown === 0) return blocked
   return (
     <>
       <Group
@@ -111,6 +138,8 @@ function Run({
           <Line label="All" strong values={strategies.map((strategy) => cell(strategy, whole))} />
         </Table>
       </Group>
+
+      {blocked}
 
       <Group label="More">
         <More label="What each strategy did" note="A false alarm is a problem reported in a flight without a fault. Flights with noisy telemetry count as such.">
@@ -169,7 +198,7 @@ export function FeedbackResults({ header }: { header: (picker?: ReactNode) => Re
           </div>
         </Group>
       )}
-      {value && run && <Run run={run} tests={value.tests} flights={value.flights} dated={value.runs.length === 1} />}
+      {value && run && <Run run={run} feedback={value} dated={value.runs.length === 1} />}
     </>
   )
 }

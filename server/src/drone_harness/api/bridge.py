@@ -523,7 +523,7 @@ class ContractBridge:
         run.version += 1
         run.plan_id = f"p{run.id[1:]}.{run.version}"  # an approval of the plan before is not one of this
         self._emit("correction.chosen", runId=run.id, taskId=run.tasks[kept - 1].id, attempt=e["attempt"],
-                   source="llm", kind="replan", rationale=f"New plan for the rest: {dsl}")
+                   source=e.get("by", "llm"), kind="replan", rationale=f"New plan for the rest: {dsl}")
         run.tasks = run.tasks[:kept] + [_Task(f"t{next(run.task_ids)}", step, e["attempt"])
                                         for step in compile_plan(dsl)]
         self._emit("plan.revised", runId=run.id, reason=e.get("reason", ""),

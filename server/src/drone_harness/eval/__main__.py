@@ -14,7 +14,7 @@ from drone_harness.cli import ROOT
 
 
 def main(argv: list[str] | None = None) -> int:
-    from drone_harness.eval import feedback, models
+    from drone_harness.eval import blocked, feedback, models
 
     parser = argparse.ArgumentParser(prog="python -m drone_harness.eval", description=__doc__)
     parser.add_argument("--time-scale", type=float, default=0.1, help="Real seconds per simulated second (default 0.1)")
@@ -29,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     f = commands.add_parser("feedback", help="Compare the strategies on the same simulated faults")
     f.add_argument("--model", help="The model that replans (default: DRONE_HARNESS_MODEL, else deepseek-flash)")
     f.add_argument("--strategies", default="open_loop,rule_based,llm_replan")
-    f.add_argument("--tests", help=f"Comma-separated, of {', '.join([*feedback.TESTS, *feedback.PAD_TESTS])} (default: all)")
+    f.add_argument("--tests", help=f"Comma-separated, of {', '.join([*feedback.TESTS, *feedback.PAD_TESTS, *blocked.TESTS])} "
+                   "(default: all)")
     f.add_argument("--missions", type=int, help="Only the first N missions of each test")
     f.add_argument("--jobs", type=int, default=6, help="Flights at the same time (default 6)")
     f.add_argument("--out", type=Path, help="Folder for the results; name an unfinished one to go on with it")
@@ -65,6 +66,7 @@ def _say_where_to_look(folder: Path, shown: Path, address: str):
 
 
 def _feedback(args, names) -> int:
+    from drone_harness.eval import blocked
     from drone_harness.eval.feedback import PAD_TESTS, TESTS, FeedbackExperiment, as_markdown, flights
     from drone_harness.eval.models import _provider
     from drone_harness.mission import STRATEGIES
@@ -78,8 +80,11 @@ def _feedback(args, names) -> int:
         raise ValueError("Set DEEPSEEK_API_KEY in server/.env, or name a local model with --model ollama/<name>.")
     planner = planner.with_effort("instant")
     client = OllamaClient() if is_local(planner.model) else None
-    chosen = flights(strategies=strategies, tests=names(args.tests) if args.tests else [*TESTS, *PAD_TESTS],
-                     missions=args.missions)
+    tests = names(args.tests) if args.tests else [*TESTS, *PAD_TESTS, *blocked.TESTS]
+    faults = [t for t in tests if t not in blocked.TESTS]
+    chosen = [*(flights(strategies=strategies, tests=faults, missions=args.missions) if faults else []),
+              *blocked.flights(strategies=strategies, tests=[t for t in tests if t in blocked.TESTS],
+                               missions=args.missions)]
     folder = args.out or ROOT / "runtime" / "feedback" / datetime.now().strftime("%Y%m%d_%H%M%S")
 
     def show(record: dict, done: int, total: int):

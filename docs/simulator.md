@@ -54,6 +54,13 @@ is not told; it has to notice from telemetry, as on the real drone. While the pl
 the simulated battery runs in real time even when flight is accelerated. Faults are for tests
 and the feedback experiment; normal simulator flights have none.
 
+## Things in the way
+
+`SimTello.boxes` puts boxes on the floor. The front sensor of the TT's expansion module (`EXT tof?`) sees them up to
+1.2 m straight ahead, and answers 8192 for nothing in range. The drone flies through them: the blocked-path test
+([evaluation](evaluation.md)) judges afterwards whether it did. Only that test uses boxes and looks ahead
+(`TelloDriver.watch_front`).
+
 ## Calibration limits
 
 This is an acceleration-limited kinematic model, not a six-degree-of-freedom

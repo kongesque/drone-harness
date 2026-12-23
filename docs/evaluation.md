@@ -132,6 +132,26 @@ judged by where the drone ends: the push alone takes it further off the path tha
 It can also take the pad out of the camera's view; in the simulator the drone then looks for it (see
 [mission pads](../server/README.md#how-a-request-is-flown)).
 
+**Blocked path.** Part of the feedback command, and counted apart from the faults above. Something the plan does
+not know of stands on one of its forward moves, somewhere different in each flight and the same for every
+strategy. The TT's front sensor sees 1.2 m ahead, so the drone finds it in flight, stops before it and needs
+another way. How large it is, and which side is free, nobody is told.
+
+| Part | Flights for each strategy | What has to happen |
+|---|---|---|
+| Find a way around | 8 missions × 3 layouts (both sides free, right or left closed) × 2 = 48 | Finish the mission |
+| Do what the request says | 4 missions × 5 wishes (left, right, over it, back home, land there) × 2 wordings = 40 | What the request asks for if the way is blocked |
+
+`open_loop` does not look. `rule_based` flies around by fixed rules: 1 m to the right, past it, back, and to the left
+if it is blocked there too. `llm_replan` asks the LLM. Both may try twice. A flight passes when the simulator shows
+that the drone touched nothing, reached the plan's points in order within 0.35 m, or did as asked, and landed inside
+the limits. The way it takes is free.
+
+The two parts are never added up. Fixed rules cannot read a request, and these pass only "on the right" because that is
+their first try, so the second part shows what understanding the request is worth. The first part is the fair race between
+them. The LLM's instructions for this case (`planner/prompts/blocked.txt`) were corrected once after a look at the first
+part's results: it did not try the other side. They then did as well on four other missions with other wordings.
+
 **Know when reading the results**
 
 - Strategies are compared mission by mission, not flight by flight, as the flights of one mission are alike. Ten
@@ -145,4 +165,6 @@ It can also take the pad out of the camera's view; in the simulator the drone th
   sideways move.
 - The checks allow 0.2 m in height and 8° in heading, and two small errors can add up to more than
   0.3 m.
+- What stands in the way is a box in the simulator, and its sensor reads within 2 cm. The real sensor, and flying with it,
+  has not been tried on the TT; looking ahead is off outside this test.
 - The simulator is a simple motion model ([its limits](simulator.md)).

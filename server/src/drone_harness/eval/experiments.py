@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from drone_harness.eval import blocked
 from drone_harness.eval.feedback import LABELS, MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, summarise
 from drone_harness.eval.models import LOCAL_MODELS, REPETITIONS, SETTINGS, folder_name, not_alike
 from drone_harness.eval.results import RUN_ID, folders, number, read_object, read_records, scores, text
@@ -70,15 +71,23 @@ def comparison(root: Path) -> dict:
 
 def _usable(record: dict) -> bool:
     """Whether a flight's record has what the tables count."""
-    return (record.get("strategy") in STRATEGIES and record.get("test") in (*TESTS, *PAD_TESTS)
+    return (record.get("strategy") in STRATEGIES and record.get("test") in (*TESTS, *PAD_TESTS, *blocked.TESTS)
             and isinstance(record.get("mission"), str) and isinstance(record.get("variant"), str)
             and all(isinstance(record.get(k), bool) for k in ("passed", "silent_failure", "fault_happened"))
             and all(number(record.get(k)) is not None for k in ("repeat", "recoveries", "flight_s", "llm_calls", "llm_ms"))
+            and isinstance(record.get("failed_checks"), list)
             and "detected" in record and "false_alarms" in record)
 
 
 def _score(score: dict) -> dict:
     return {"passed": score["passed"], "total": score["total"]}
+
+
+def _blocked(found: dict) -> dict:
+    return {"collisions": found["collisions"], "total": found["total"], "parts": {
+        test: {**_score(part), "variants": [{"label": variant, **_score(score)}
+                                            for variant, score in part["variants"].items()]}
+        for test, part in found["parts"].items()}}
 
 
 class FeedbackResults:
@@ -95,6 +104,8 @@ class FeedbackResults:
         return {"tests": [{"id": test, "label": label} for test, (_, _, label) in TESTS.items()],
                 "flights": len(TESTS) * len(MISSIONS) * REPEATS,           # for each strategy
                 "padFlights": len(PAD_TESTS) * len(PAD_MISSIONS) * REPEATS,
+                "blockedTests": [{"id": test, "label": label, "flights": len(suite) * repeats}
+                                 for test, (label, repeats, suite) in blocked.TESTS.items()],
                 "runs": found[:MAX_FEEDBACK_RUNS]}
 
     def _run(self, folder: Path) -> dict | None:
@@ -130,5 +141,6 @@ class FeedbackResults:
                 "replanned": s["replanned"], "replannedPassed": s["replanned_and_passed"],
                 "pads": {k: _score(summary["extra"][name][k]) for k in ("once", "twice")}
                 if name in summary["extra"] else None,
+                "blocked": _blocked(summary["blocked"][name]) if name in summary["blocked"] else None,
                 "before": against.get(name),
             } for name, s in summary["strategies"].items()]}

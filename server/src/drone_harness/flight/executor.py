@@ -60,7 +60,7 @@ import math
 import threading
 from typing import Callable
 
-from drone_harness.drone.driver import (MAX_MOVE_M, MIN_MOVE_M, PAD_WAIT_S, TOF_GAP_S, DroneError, Heights,
+from drone_harness.drone.driver import (FRONT_RANGE_M, MAX_MOVE_M, MIN_MOVE_M, PAD_WAIT_S, TOF_GAP_S, DroneError, Heights,
                                         LowBattery, NoReply, TelloDriver)
 from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target, search_move
 from drone_harness.flight.describe import number
@@ -85,6 +85,9 @@ STILL_M = 0.1  # a height that changed less than this did not follow a climb: th
 TAKEOFF_HEIGHT_M = 0.8  # where the TT's own takeoff ends, for open loop, which does not measure it
 RESENT = "The drone did not get the command, so it was sent again. "
 
+FRONT_STOP_M = 0.4      # a forward move ends at least this far before what the front sensor sees
+FRONT_PIECE_M = 0.8     # as far as it flies on one look with nothing in sight
+
 Emit = Callable[..., None]
 
 
@@ -98,6 +101,7 @@ class StepResult:
     corrected: int = 0     # how often the difference was flown
     resent: int = 0        # how often the drone never got the command, so it was sent again
     left: str | None = None  # what the sensors show is still to fly of it, as DSL; None if they cannot tell
+    blocked: float | None = None  # how far ahead something stands in the way, in metres
     lost: bool = False     # the drone no longer knows where it is, so nothing may fly it sideways
 
     @property
@@ -584,6 +588,35 @@ def _centre(drone: TelloDriver, fix: PadFix, height: float, cancel: threading.Ev
     return f"{said}; flown {what}, now {math.hypot(after.x, after.y):.2f} m off"
 
 
+def _look_and_fly(drone: TelloDriver, step: Step, cancel: threading.Event, fixes: int) -> StepResult:
+    """A forward move with the front sensor watching (drone.watch_front). It flies only as far as the sensor
+    has seen to be free, and ends where something stands in the way of the rest."""
+    before, left, seen = _start_heights(drone, cancel), step.args[0], None
+    while left > 0 and not cancel.is_set():
+        seen = drone.front_distance()
+        if left <= (FRONT_RANGE_M if seen is None else seen) - FRONT_STOP_M:
+            drone.move("forward", left)
+            left = 0
+        elif seen is not None:
+            break
+        else:  # what is left stays long enough for the TT to fly
+            piece = min(FRONT_PIECE_M, left - MIN_MOVE_M)
+            drone.move("forward", piece)
+            left = round(left - piece, 3)
+    result = _check_height(drone, step, before.best, before, cancel, fixes)
+    if result.status != "verified":
+        return result
+    if left:
+        result.status, result.blocked, result.left = "deviated", round(seen, 2), _still(forward=left)
+        result.reason = (f"Something is in the way {seen:.2f} m ahead, so the drone stopped after "
+                         f"{step.args[0] - left:.2f} m of {step.args[0]:.2f} m. {result.reason}")
+        return result
+    result.status = "unverified"
+    result.reason = ("The way ahead was free. Drone confirmed the move; horizontal distance is not measured on the "
+                     f"TT. {result.reason}")
+    return result
+
+
 def _held(drone: TelloDriver, step: Step, what: str) -> StepResult:
     height = drone.height()
     where = f" at {height:.2f} m" if height is not None else ""
@@ -641,6 +674,8 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         result = _check_height(drone, step, before.best + delta, before, cancel, fixes)
         result.reason, result.resent = said + result.reason, resent
         return result
+    if n == "mf" and drone.watch_front:
+        return _look_and_fly(drone, step, cancel, fixes)
     if n in ("mf", "mb", "ml", "mr", "go"):
         # Over a table the ToF height drops: climbing back up would put the drone that much higher.
         before = _start_heights(drone, cancel)

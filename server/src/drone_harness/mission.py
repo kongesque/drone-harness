@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 import itertools
 import json
+import math
 from pathlib import Path
 import queue
 import threading
@@ -20,6 +21,7 @@ import time
 from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
+from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import MOVES, doubt, strays
 from drone_harness.planner.llm import LLMError
@@ -36,6 +38,7 @@ MAX_QUESTIONS = 2
 # correct or resend it, then the plan stops; or the rules once and then the LLM replans.
 STRATEGIES = ("open_loop", "rule_based", "llm_replan")
 MAX_RECOVERIES = 2       # recovery plans flown per run
+SAME_HEADING_DEG = 20    # places seen blocked on headings this close are parts of one thing
 # How often the rules may fix one step when rule_based is chosen in the simulator: as many tries as
 # llm_replan gets (one by the rules, then the LLM's), so comparing them compares the methods. Everywhere
 # else, the real drone included, the rules fix a step once.
@@ -149,6 +152,7 @@ class FlightSession:
         self._jobs: queue.Queue = queue.Queue(maxsize=1)
         self._reply: queue.Queue = queue.Queue(maxsize=1)
         self._cancel = threading.Event()
+        self._blocks: list[PoseState] = []  # where the run found its way blocked
         self._stop = threading.Event()
         self._busy = False
         self._halting: threading.Thread | None = None  # a hold's or landing's `stop`, sent off the worker
@@ -641,7 +645,11 @@ class FlightSession:
     def _may_recover(self, run: Run, failed) -> bool:
         """Whether the LLM may be asked to go on after `failed`. Not when anything else stopped the
         run, when the drone no longer answers or has to land, or for a plan no model made."""
-        if self.strategy != "llm_replan" or self.planner is None or run.source != "operator":
+        if run.source != "operator":
+            return False
+        by_llm = self.strategy == "llm_replan" and self.planner is not None
+        by_rule = self.strategy == "rule_based" and failed.blocked is not None  # only a way around something
+        if not by_llm and not by_rule:
             return False
         if failed.status not in ("failed", "deviated") or self._cancel.is_set() or self.drone.emergency_requested:
             return False
@@ -654,8 +662,19 @@ class FlightSession:
         # came down, and nobody asked for another takeoff.
         return failed.step.name == "tk" and (battery is None or battery >= self.envelope.min_battery_pct)
 
-    @staticmethod
-    def _failure_report(run: Run, done: list, failed, remaining: list) -> dict:
+    def _blocked_before(self) -> list[str]:
+        """Where the way was blocked earlier on this heading, seen from the drone. The first is on the plan's line."""
+        here, places = self._pose(), []
+        for i, was in enumerate(self._blocks):
+            if abs((was.yaw - here.yaw + 180) % 360 - 180) > SAME_HEADING_DEG:
+                continue
+            yaw = math.radians(here.yaw)
+            right = (was.y - here.y) * math.cos(yaw) - (was.x - here.x) * math.sin(yaw)
+            side = f"{abs(right):.2f} m to the {'right' if right > 0 else 'left'} of here" if abs(right) >= 0.1 else "here"
+            places.append(side + (", on the line of the original plan" if i == 0 else ""))
+        return places
+
+    def _failure_report(self, run: Run, done: list, failed, remaining: list) -> dict:
         """What the harness knows of the failure, from the drone's own sensors only."""
         earlier = [{"command": r["failed"]["command"], "reason": r["failed"]["reason"], "recovery_plan": r["plan"]}
                    for r in run.recoveries]
@@ -666,6 +685,10 @@ class FlightSession:
                                 "already_corrected_once": bool(failed.corrected), "already_sent_twice": bool(failed.resent),
                                 "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(failed.left, failed.left)},
                 **({"position": f"lost. {LOST}"} if failed.lost else {}),
+                **({"way_ahead": f"something is in the way {failed.blocked:.2f} m ahead"}
+                   if failed.blocked is not None else {}),
+                **({"blocked_before": before} if failed.blocked is not None and (before := self._blocked_before())
+                   else {}),
                 "steps_not_flown_yet": [step.rendered for step in remaining],
                 "recovery_attempt": len(run.recoveries) + 1, "recovery_attempts_allowed": MAX_RECOVERIES}
 
@@ -707,19 +730,36 @@ class FlightSession:
             return draft.text, ""
         return None, f"no valid recovery plan after several attempts (last problem: {feedback})"
 
+    def _detour(self, run: Run, failed, remaining: list, flown: int) -> tuple[str | None, str]:
+        """The way around what blocks the drone, by the rules (flight/detour.py). The DSL, or None and why."""
+        again = bool(run.recoveries[:-1]) and flown == 2  # the first detour's own move past it
+        dsl = detour(failed.left, remaining, again)
+        try:
+            check_plan(compile_plan(dsl), self._pose(), self.envelope)
+        except PlanError as exc:
+            return None, f"the way around cannot be flown: {exc}"
+        return dsl, ""
+
     def _recover(self, run: Run, done: list, failed, remaining: list, kept: int) -> tuple[list | None, str]:
-        """Get a recovery plan and, on the real drone or wherever plans need approval, the operator's
-        approval of it. The new steps replace the run's after the first `kept` (the last of those
-        failed). Its steps, or None and why the run ends here."""
-        attempt = len(run.recoveries) + 1
+        """Get a recovery plan, from the LLM or for a blocked way by the rules, and, on the real drone or
+        wherever plans need approval, the operator's approval of it. The new steps replace the run's after
+        the first `kept` (the last of those failed). Its steps, or None and why the run ends here."""
+        attempt, by_rule = len(run.recoveries) + 1, self.strategy == "rule_based"
+        flown = kept - (run.recoveries[-1]["after_step"] if run.recoveries else 0)
         report = self._failure_report(run, done, failed, remaining)
+        if failed.blocked is not None:
+            self._blocks.append(self._pose())
         entry = {"attempt": attempt, "after_step": kept, "failed": failed.to_dict(), "plan": None}
         self._update(run, recoveries=[*run.recoveries, entry])
         self.events.emit("recovery.started", runId=run.id, attempt=attempt, report=report,
-                         summary=f"{failed.step.rendered} failed: {failed.reason}. Asking for a recovery plan")
+                         summary=f"{failed.step.rendered} failed: {failed.reason}. "
+                                 + ("Looking for a way around" if by_rule else "Asking for a recovery plan"))
         try:
-            rest = None if failed.left is None else [*(compile_plan(failed.left) if failed.left else []), *remaining]
-            dsl, why = self._recovery_plan(run, report, rest, failed.lost)
+            # Around something, or as the request says, the plan may end anywhere.
+            rest = None if failed.left is None or failed.blocked is not None else [
+                *(compile_plan(failed.left) if failed.left else []), *remaining]
+            dsl, why = (self._detour(run, failed, remaining, flown) if by_rule else
+                        self._recovery_plan(run, report, rest, failed.lost))
         except _Cancelled:
             return None, ""
         if dsl is None:
@@ -730,6 +770,7 @@ class FlightSession:
         self._update(run, steps=[*run.steps[:kept], *({"command": s.rendered, "status": "pending", "reason": ""}
                                                        for s in steps)])
         self.events.emit("recovery.planned", runId=run.id, attempt=attempt, dsl=dsl, kept=kept, requiresApproval=ask,
+                         by="rule" if by_rule else "llm",
                          reason=failed.reason, summary=f"Recovery plan: {dsl}")
         if ask:
             answer = self._ask(run, "approval", "A step failed. The drone hovers until you approve this new plan.",
@@ -801,6 +842,7 @@ class FlightSession:
                 return []
         self.events.emit("plan.approved", runId=run.id, by="operator" if self.require_approval else "auto",
                          summary="Plan approved" if self.require_approval else "Plan approved automatically")
+        self._blocks = []
         done: list = []      # results of the steps flown so far that went well
         base, tries, why = 0, 0, ""
         while True:

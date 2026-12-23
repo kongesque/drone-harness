@@ -301,7 +301,7 @@ class Planner:
         user = f"{_context(state, history)}\n\nOriginal request:\n{task}\n\nReport:\n{json.dumps(report, indent=1)}"
         if feedback:
             user += f"\n\nYour previous recovery plan was rejected: {feedback}\nReturn a corrected plan, or `ld;`."
-        system = _prompt("recover.txt", self.envelope)
+        system = _prompt("recover.txt", self.envelope) + (_prompt("blocked.txt", self.envelope) if "way_ahead" in report else "")
         raw, call = self._complete("recover", [{"role": "system", "content": system},
                                                {"role": "user", "content": user}], max_tokens=400)
         draft = parse_draft(raw)
