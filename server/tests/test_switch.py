@@ -71,6 +71,7 @@ def test_reset_starts_the_simulator_over_with_a_full_battery(app):
     old.drone.tello._battery = 30.0
     assert post(app, {"type": "drone.reset"}) == (202, {"accepted": True})
     assert app.session is not old and app.bridge.id != first.id
+    assert old._stop.is_set() and not app.session._stop.is_set()  # the replaced session is closed
     assert app.session.drone.kind == "sim" and app.session.drone.battery() == 100
     assert app.bridge.mode == "sim"
 

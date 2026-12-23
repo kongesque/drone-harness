@@ -359,11 +359,9 @@ class ContractBridge:
         # The one model that plans every run (set on the server), so the UI can show it.
         model = ({"model": {"id": s.planner.model}, "thinking": s.planner.effort}
                  if s.planner is not None else {})
-        # Non-interactive baseline episodes carry benchmark=True so the UI keeps them out of the chat thread.
-        benchmark = {} if s.interactive else {"benchmark": True}
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=ui_limits(s.envelope), requiresApproval=s.require_approval,
-                                         llm=s.planner is not None, **model, **benchmark)
+                                         llm=s.planner is not None, **model)
         telemetry = self.drone.telemetry()
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
         self._emit("link.status", link="pi_llm", state="ok" if s.planner else "down")

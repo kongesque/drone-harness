@@ -18,7 +18,8 @@ sides" ambiguous (`complex_06`, `complex_07`), every reasonable reading is liste
 `full/` holds the same 75 scenarios at the upstream lengths (`length_scale` 1.0):
 commands, oracle, start states, and visible history are copied unchanged from the
 upstream YAML, and `reference_plans` are the TT references with every length × 2.
-`--suite full` selects it.
+`load_scenarios(suite="full")` loads it, and
+`python -m drone_harness.eval regrade` uses it for a run that was flown with it.
 
 Start positions use the upstream north/east values as forward/right from the
 takeoff point; headings are relative to the takeoff heading (the TT has no compass).

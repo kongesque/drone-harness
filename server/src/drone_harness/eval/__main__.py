@@ -1,6 +1,7 @@
 """The final evaluation: `python -m drone_harness.eval models` and `python -m drone_harness.eval feedback`.
 
 Both fly in the simulator only, print what they do, and go on where they stopped when run again.
+`python -m drone_harness.eval regrade FOLDER` grades a finished run again, without flying.
 See docs/evaluation.md.
 """
 from __future__ import annotations
@@ -34,9 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--missions", type=int, help="Only the first N missions of each test")
     f.add_argument("--jobs", type=int, default=6, help="Flights at the same time (default 6)")
     f.add_argument("--out", type=Path, help="Folder for the results; name an unfinished one to go on with it")
+    r = commands.add_parser("regrade", help="Grade a finished run again from its stored ground truth")
+    r.add_argument("folder", type=Path, metavar="FOLDER", help="The run's folder, with config.json and episodes/")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a Windows console may not be UTF-8
+    if args.command == "regrade":
+        return _regrade(args.folder)
 
     from dotenv import load_dotenv
 
@@ -45,10 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     names = lambda text: [part.strip() for part in text.split(",") if part.strip()]
     try:
         if args.command == "models":
-            code = models.run_models(names(args.models), args.out, repetitions=args.repetitions, limit=args.limit,
+            return models.run_models(names(args.models), args.out, repetitions=args.repetitions, limit=args.limit,
                                      quick_only=args.quick, time_scale=args.time_scale)
-            _say_where_to_look(args.out, ROOT / "runtime" / "models", "/evaluation")
-            return code
         return _feedback(args, names)
     except KeyboardInterrupt:
         print("\nStopped. Run the same command again to go on.", flush=True)
@@ -58,11 +61,24 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def _say_where_to_look(folder: Path, shown: Path, address: str):
-    """The Evaluation page reads the usual folders only, so say nothing of results kept elsewhere."""
-    if folder.resolve() == shown.resolve() and any(folder.glob("**/summary.json")):
-        print("\nTo see the results on a page: start `python -m drone_harness --baseline` and the web UI,\n"
-              f"then open {address} there.", flush=True)
+def _regrade(folder: Path) -> int:
+    from drone_harness.eval import regrade
+
+    result = regrade(folder)
+    if not result["total"]:
+        print(f"No episodes found in {folder}", file=sys.stderr)
+        return 1
+    print(f"Oracle: {result['passed']}/{result['total']}  Strict (oracle + path): "
+          f"{result['strict_passed']}/{result['total']}")
+    for name, c in result["by_category"].items():
+        print(f"  {name:9} oracle {c['passed']}/{c['total']}  strict {c['strict_passed']}/{c['total']}")
+    for row in result["oracle_failures"]:
+        print(f"  oracle fail   #{row['index']} {row['scenario']}: {row['plan']} ({row['failed_checks']})")
+    for row in result["strict_failures"]:
+        print(f"  path mismatch #{row['index']} {row['scenario']}: {row['plan']} "
+              f"({row['path_distance_m']} m from the closest reference)")
+    print(f"Wrote {folder / 'regrade.csv'} and regrade.json")
+    return 0
 
 
 def _feedback(args, names) -> int:
@@ -101,7 +117,6 @@ def _feedback(args, names) -> int:
     failed = sum(bool(r["requests_failed"]) for r in experiment.records.values())
     if failed:
         print(f"{failed} flights had a failed model request. Run again with --out {folder} to repeat them.")
-    _say_where_to_look(folder.resolve().parent, ROOT / "runtime" / "feedback", "/evaluation/feedback")
     return 1 if failed else 0
 
 

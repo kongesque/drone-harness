@@ -1,9 +1,11 @@
 import json
+import threading
 
 import pytest
 
-from conftest import FakeLLM, serve, speed, wait_until_done
-from drone_harness.eval import BaselineRunner, Scenario, grade, load_scenarios, plan_skills
+from conftest import FakeLLM, speed
+from drone_harness.eval import CATEGORIES, BaselineRunner, Scenario, grade, load_scenarios, plan_skills
+from drone_harness.eval.scenarios import quick_scenarios
 from drone_harness.flight import Envelope
 from drone_harness.planner import Planner
 
@@ -77,6 +79,7 @@ def test_question_fails_episode_without_operator(tmp_path):
 
 # ---- strict path check -------------------------------------------------------
 from drone_harness.eval import regrade
+from drone_harness.eval.__main__ import main as command
 from drone_harness.eval.strict import path_check, reference_path, start_pose
 
 
@@ -115,7 +118,7 @@ def test_every_bundled_scenario_has_valid_references(suite):
             assert path_check(flown(ref, s.initial_state), [ref], s.initial_state)["distance"] == 0
 
 
-def test_runner_records_strict_result_and_regrade_matches(tmp_path):
+def test_runner_records_strict_result_and_regrade_matches(tmp_path, capsys):
     scenarios = [scenario(id="simple_forward_2_land", command="Take off to 1 m, fly forward 1 m, land.",
                           oracle={"min_alt_m": 0.75, "min_path_m": 0.75}, reference_plans=["tk(1);mf(1);ld;"]),
                  scenario(id="simple_backward_2_land", command="Take off to 1 m, fly backward 1 m, land.",
@@ -127,6 +130,21 @@ def test_runner_records_strict_result_and_regrade_matches(tmp_path):
     totals = regrade(runner.folder)  # uses the bundled scenario definitions by id
     assert (totals["passed"], totals["strict_passed"]) == (2, 1)
     assert totals["strict_failures"][0]["scenario"] == "simple_backward_2_land"
+    # The same from the command line.
+    (runner.folder / "regrade.csv").unlink()
+    capsys.readouterr()
+    assert command(["regrade", str(runner.folder)]) == 0
+    said = capsys.readouterr().out
+    assert "Oracle: 2/2  Strict (oracle + path): 1/2" in said and "  simple    oracle 2/2  strict 1/2" in said
+    assert "path mismatch #2 simple_backward_2_land: tk(1);mf(1);ld;" in said and "oracle fail" not in said
+    assert f"Wrote {runner.folder / 'regrade.csv'} and regrade.json" in said
+    assert (runner.folder / "regrade.csv").is_file()
+    assert json.loads((runner.folder / "regrade.json").read_text())["strict_passed"] == 1
+
+
+def test_regrading_a_folder_without_episodes_says_so(tmp_path, capsys):
+    assert command(["regrade", str(tmp_path)]) == 1
+    assert f"No episodes found in {tmp_path}" in capsys.readouterr().err
 
 
 def test_regrade_uses_the_suite_the_run_was_flown_with(tmp_path):
@@ -171,322 +189,55 @@ def test_short_stops_between_commands_are_not_hover():
     assert compute_metrics(timeline(*stops, (1.5, 0, 0, 0)))["hover_s"] == pytest.approx(1.5, abs=0.15)
 
 
-def test_benchmark_endpoints_list_runs_and_episodes(sim_drone, tmp_path):
-    from drone_harness.api.server import WebApp
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.mission import FlightSession
+# ---- the runner, without a command around it -------------------------------------
 
+def test_a_runs_summary_counts_by_category_and_names_the_failed_checks(tmp_path):
     scenarios = [scenario(id="up", command="Take off to 1 m, land.", oracle={"min_alt_m": 0.75}),
                  scenario(id="high", category="compound", command="Take off to 2 m, land.", oracle={"min_alt_m": 1.75})]
-    planner = Planner(FakeLLM("tk(1);ld;", "tk(1);ld;"), model="m")
-    runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
+    runner = BaselineRunner(Planner(FakeLLM("tk(1);ld;", "tk(1);ld;"), model="m"), scenarios, repetitions=1,
+                            time_scale=speed(0.01), runtime_dir=tmp_path)
     runner.run()
-    (tmp_path / "baselines" / "20260101_000000").mkdir()  # no config: not a run
-    (tmp_path / "baselines" / "notes").mkdir()
-    app = WebApp(FlightSession(sim_drone), port=0)
-    get, post = serve(app)
-    try:
-        # A flight server started without --baseline has no Evaluation page.
-        assert get("/api/ui/chats")[1]["benchmark"] is False
-        assert get("/api/ui/benchmarks")[0] == 404
-        assert get(f"/api/ui/benchmarks/{runner.folder.name}")[0] == 404
-        assert post({"type": "benchmark.delete", "id": runner.folder.name})[0] == 409
-        app.benchmark = BenchmarkHost(planner, runtime_dir=tmp_path)
-        assert get("/api/ui/chats")[1]["benchmark"] is True
-        status, body = get("/api/ui/benchmarks")
-        assert status == 200 and body["active"] is None
-        [run] = body["runs"]
-        assert run["id"] == runner.folder.name and run["status"] == "completed"
-        assert (run["completed"], run["passed"], run["total"]) == (2, 1, 2)
-        assert run["byCategory"]["compound"] == {"total": 1, "passed": 0, "strictPassed": 0}
-        status, detail = get(f"/api/ui/benchmarks/{run['id']}")
-        assert status == 200 and [e["scenario"] for e in detail["episodes"]] == ["up", "high"]
-        assert detail["episodes"][1]["failedChecks"][0]["name"] == "min_alt_m"
-        assert "events" not in detail["episodes"][0]
-        assert get("/api/ui/benchmarks/..%2F..")[0] == 404
-        assert get("/api/ui/benchmarks/20260101_000000")[0] == 404
-        # Deleting: only a run, and only once.
-        assert post({"type": "benchmark.delete", "id": "../notes"}) == (409, {"accepted": False, "reason": "No such run."})
-        assert post({"type": "benchmark.delete", "id": "20260101_000000"})[0] == 409
-        assert post({"type": "benchmark.delete", "id": run["id"]}) == (202, {"accepted": True})
-        assert not runner.folder.exists() and get("/api/ui/benchmarks")[1]["runs"] == []
-        assert post({"type": "benchmark.delete", "id": run["id"]})[0] == 409
-    finally:
-        app.shutdown()
+    summary = json.loads((runner.folder / "summary.json").read_text())
+    assert (summary["status"], summary["completed"], summary["passed"], summary["total"]) == ("completed", 2, 1, 2)
+    assert summary["by_category"]["compound"] == {"total": 1, "passed": 0, "strict_passed": 0}
+    rows = [json.loads(line) for line in (runner.folder / "results.jsonl").read_text().splitlines()]
+    assert [r["scenario"] for r in rows] == ["up", "high"] and not rows[1]["checks"]["min_alt_m"]["ok"]
 
 
-def test_the_benchmark_page_starts_a_run_with_its_model_and_thinking(sim_drone, tmp_path):
-    from drone_harness.api.server import WebApp
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.mission import FlightSession
-
-    replies = ["tk(1);ld;"] * 8
-    app = WebApp(FlightSession(sim_drone), port=0)
-    sessions = []
-    host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path, time_scale=speed(0.01),
-                         on_session=lambda s: (sessions.append(s), setattr(app, "session", s)))
-    app.benchmark = host
-    get, post = serve(app)
-    try:
-        assert post({"type": "benchmark.start", "size": "huge"}) == (409, {"accepted": False, "reason": "Unknown run size 'huge'."})
-        assert post({"type": "benchmark.start", "model": {"id": "gpt"}})[0] == 409
-        assert post({"type": "benchmark.start", "size": "quick", "model": {"id": "deepseek-v4-pro"},
-                     "thinking": "high"}) == (202, {"accepted": True})
-        assert get("/api/ui/benchmarks")[1]["active"] == host.runner.folder.name
-        # One run at a time.
-        assert post({"type": "benchmark.start", "size": "quick"})[0] == 409
-        assert post({"type": "benchmark.delete", "id": host.runner.folder.name}) == (
-            409, {"accepted": False, "reason": "Stop the run before deleting it."})
-        wait_until_done(host)
-        [run] = get("/api/ui/benchmarks")[1]["runs"]
-        assert (run["model"], run["thinking"], run["total"], run["completed"]) == ("deepseek-v4-pro", "high", 3, 3)
-        # The quick check is one scenario of each category, not three easy ones.
-        assert {name: c["total"] for name, c in run["byCategory"].items()} == {"simple": 1, "compound": 1, "complex": 1}
-        assert len(sessions) == 3
-    finally:
-        app.shutdown()
-
-
-def test_an_unfinished_run_without_a_runner_reads_as_interrupted(tmp_path):
-    from drone_harness.eval.results import list_runs
-
-    folder = tmp_path / "20260101_120000"
-    folder.mkdir()
-    (folder / "config.json").write_text(json.dumps({"mode": "agentic", "repetitions": 5, "scenarios": [{}] * 3}))
-    (folder / "summary.json").write_text(json.dumps({"status": "running", "completed": 4, "passed": 3}))
-    [run] = list_runs(tmp_path)
-    assert (run["status"], run["total"], run["completed"]) == ("interrupted", 15, 4)
-    # The same run while its runner is attached is going, not interrupted.
-    assert list_runs(tmp_path, folder.name, {"status": "running"})[0]["status"] == "running"
-
-
-def test_benchmark_list_carries_server_defaults_and_validates_inputs(sim_drone, tmp_path):
-    from drone_harness.api.server import WebApp
-    from drone_harness.chats import ChatStore
-    from drone_harness.cli import main as cli_main
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.mission import FlightSession
-
+def test_the_quick_check_flies_one_scenario_of_each_category():
+    assert [s.category for s in quick_scenarios()] == list(CATEGORIES)
     with pytest.raises(ValueError, match="Unknown category"):
         load_scenarios(categories=("bogus",))
-    planner = Planner(FakeLLM("tk(1);ld;"), model="deepseek-v4-pro", thinking=True)
-    with pytest.raises(ValueError, match="positive"):
-        BenchmarkHost(planner, runtime_dir=tmp_path, time_scale=0)
-    with pytest.raises(ValueError, match="category"):
-        BenchmarkHost(planner, runtime_dir=tmp_path, categories=())
-    with pytest.raises(SystemExit):
-        cli_main(["--baseline", "--time-scale", "0"])
-
-    store = ChatStore(tmp_path / "chats.sqlite3")
-    app = WebApp(FlightSession(sim_drone), port=0, store=store)
-    host = BenchmarkHost(planner, runtime_dir=tmp_path, categories=("simple",), time_scale=speed(0.01),
-                         on_session=lambda s: setattr(app, "session", s))
-    app.benchmark = host
-    get, post = serve(app)
-    try:
-        # Attaching BenchmarkHost turns off mission saving consistently across chats and bridge.
-        assert get("/api/ui/chats")[1] == {"saving": False, "current": None, "chats": [], "benchmark": True}
-        status, body = get("/api/ui/benchmarks")
-        assert status == 200
-        assert (body["model"], body["thinking"], body["plan"], body["active"]) == ("deepseek-v4-pro", "high", "harness", None)
-        for bad in (
-            {"type": "benchmark.start", "size": 3},
-            {"type": "benchmark.start", "model": "deepseek-flash"},
-            {"type": "benchmark.start", "model": {"id": ""}},
-            {"type": "benchmark.start", "thinking": ""},
-            {"type": "benchmark.start", "thinking": 1},
-            {"type": "benchmark.start", "plan": "best"},
-            {"type": "benchmark.start", "plan": ["harness"]},
-        ):
-            assert post(bad)[0] == 409
-        with pytest.raises(ValueError, match="Repetitions"):
-            host.start(repetitions=0)
-        with pytest.raises(ValueError, match="Limit"):
-            host.start(limit=0)
-    finally:
-        app.shutdown()
 
 
-def test_benchmark_refuses_to_interrupt_an_active_flight_and_restores_idle_session_afterwards(sim_drone, tmp_path):
-    import time
-    from drone_harness.api.server import WebApp
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.mission import FlightSession
+@pytest.mark.parametrize("killed", [False, True])
+def test_cancelling_a_run_stops_it_and_does_not_grade_the_flight_under_way(tmp_path, killed):
+    entered, release = threading.Event(), threading.Event()
 
-    replies = ["tk(1);ld;"] * 4
-    app = WebApp(FlightSession(sim_drone), port=0)
-    host = BenchmarkHost(Planner(FakeLLM(*replies), model="deepseek-flash"), runtime_dir=tmp_path,
-                         categories=("simple",), time_scale=speed(0.01),
-                         on_session=lambda s: setattr(app, "session", s))
-    app.benchmark = host
-    get, post = serve(app)
-    try:
-        # Starting a baseline while an interactive flight is in the air is refused.
-        assert post({"type": "run.start", "instruction": "/dsl tk(1);hv(60);ld;"})[0] == 202
-        deadline = time.monotonic() + 5
-        while not app.session.busy and time.monotonic() < deadline:
-            time.sleep(0.02)
-        status, declined = post({"type": "benchmark.start", "size": "quick"})
-        assert status == 409 and "Finish the mission" in declined["reason"]
-        assert post({"type": "safety.stop", "action": "land"})[0] == 202
-        while (app.session.busy or app.session.drone.flying) and time.monotonic() < deadline:
-            time.sleep(0.02)
-
-        # Now start a baseline run and verify the idle session returns once it finishes.
-        runner = host.start(limit=1, repetitions=1)
-        wait_until_done(host)
-        assert runner.folder.is_dir()
-        # After the baseline finishes, app.session is a live interactive simulator session again.
-        assert app.session.interactive is True and not app.session._stop.is_set()
-        assert app.session.drone.tello.time_scale == sim_drone.tello.time_scale
-        events = get("/api/ui/events?after=0")[1]["events"]
-        assert "benchmark" not in events[0]
-        assert post({"type": "drone.reset"}) == (202, {"accepted": True})
-        assert app.session.drone.tello.time_scale == sim_drone.tello.time_scale
-        assert post({"type": "run.start", "instruction": "/dsl tk(1);ld;"}) == (202, {"accepted": True})
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            events = get("/api/ui/events?after=0")[1]["events"]
-            if any(e["type"] == "run.finished" and e["outcome"] == "success" for e in events):
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("Interactive flight did not finish on the restored idle session")
-    finally:
-        app.shutdown()
-
-
-def test_cancelling_or_shutting_down_a_running_baseline_marks_episodes_and_stops_cleanly(sim_drone, tmp_path):
-    import threading
-    import time
-    from drone_harness.api.server import WebApp
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.mission import FlightSession
-
-    entered = threading.Event()
-    release = threading.Event()
-
-    class SlowLLM:
-        def __init__(self):
-            from types import SimpleNamespace
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
-
+    class SlowLLM(FakeLLM):
         def create(self, **request):
-            from types import SimpleNamespace
             entered.set()
             release.wait(timeout=5)
-            return SimpleNamespace(model=request["model"], usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
-                                   choices=[SimpleNamespace(message=SimpleNamespace(content="tk(1);hv(10);ld;"))])
+            return super().create(**request)
 
-    app = WebApp(FlightSession(sim_drone), port=0)
-    done_results = []
-    host = BenchmarkHost(Planner(SlowLLM(), model="deepseek-flash"), runtime_dir=tmp_path,
-                         categories=("simple",), time_scale=0.05,
-                         on_session=lambda s: setattr(app, "session", s),
-                         on_done=lambda _runner, result: done_results.append(result))
-    app.benchmark = host
-    get, post = serve(app)
+    runner = BaselineRunner(Planner(SlowLLM("tk(1);hv(10);ld;"), model="m"), [scenario(), scenario(id="t")],
+                            repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path)
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(runner.run()), daemon=True)
+    thread.start()
     try:
-        assert post({"type": "benchmark.start", "size": "quick"}) == (202, {"accepted": True})
         assert entered.wait(timeout=5)
-        # During a baseline episode, session.started carries benchmark=True and commands are blocked.
-        session_started = get("/api/ui/events?after=0")[1]["events"][0]
-        assert session_started["type"] == "session.started" and session_started.get("benchmark") is True
-        for blocked in (
-            {"type": "run.start", "instruction": "/dsl tk(1);ld;"},
-            {"type": "plan.reject", "runId": "r1", "planId": "p1"},
-            {"type": "question.skip", "runId": "r1"},
-            {"type": "chat.new"},
-            {"type": "chat.resume", "chatId": "abc"},
-            {"type": "chat.delete_all"},
-            {"type": "drone.reset"},
-        ):
-            status, body = post(blocked)
-            assert status == 409 and "evaluation is running" in body["reason"]
-
-        # Emergency kill stops the baseline without overwriting the episode's killed safety state,
-        # and does not grade the cancelled episode.
-        episode_session = app.session
-        assert post({"type": "safety.stop", "action": "kill"}) == (202, {"accepted": True})
-        wait_until_done(host)
-        release.set()
-        safety_events = [e for e in episode_session.events_after(0) if e["type"] == "safety.state"]
-        assert safety_events and safety_events[-1]["state"] == "killed"
-        assert done_results[-1]["status"] == "cancelled" and done_results[-1]["completed"] == 0
-        run_id = get("/api/ui/benchmarks")[1]["runs"][0]["id"]
-        assert get(f"/api/ui/benchmarks/{run_id}")[1]["run"]["status"] == "cancelled"
-        assert app.session.interactive is True
-
-        # Wait until the next wall-clock second to start a second run, then shut down mid-run.
-        while host.runner and host.runner.folder.name == time.strftime("%Y%m%d_%H%M%S"):
-            time.sleep(0.05)
-        entered.clear()
-        release.clear()
-        second = host.start(limit=2, repetitions=1)
-        assert entered.wait(timeout=5)
-        app.shutdown()
-        release.set()
-        assert not host.running
-        saved = json.loads((second.folder / "summary.json").read_text())
-        assert saved["status"] == "cancelled"
+        session = runner.session
+        if killed:
+            session.emergency()
+        runner.cancel()
     finally:
         release.set()
-        app.shutdown()
-
-
-def test_symlinks_unicode_ids_corrupt_files_and_deleted_folders_are_handled_safely(tmp_path):
-    import shutil
-    from drone_harness.eval import BenchmarkHost
-    from drone_harness.eval.results import list_runs, load_run
-
-    root = tmp_path / "baselines"
-    root.mkdir()
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "config.json").write_text(json.dumps({"scenarios": [{}], "repetitions": 1}))
-
-    # Symlink with a valid run-id name must never be read or deleted.
-    link = root / "20260102_120000"
-    link.symlink_to(outside, target_is_directory=True)
-    # Non-ASCII digits must not match RUN_ID.
-    unicode_dir = root / "٢٠٢٦٠١٠٢_١٢٠٠٠٠"
-    unicode_dir.mkdir()
-    (unicode_dir / "config.json").write_text(json.dumps({"scenarios": [{}], "repetitions": 1}))
-    # Corrupt summary.json and null repetitions must not crash list_runs or load_run.
-    corrupt = root / "20260103_120000"
-    corrupt.mkdir()
-    (corrupt / "config.json").write_text(json.dumps({"scenarios": [{}], "repetitions": None}))
-    (corrupt / "summary.json").write_text("[]")
-    (corrupt / "results.jsonl").write_text('{"index": 1, "checks": "bad"}\n')
-
-    runs = list_runs(root)
-    assert [r["id"] for r in runs] == ["20260103_120000"]
-    assert runs[0]["repetitions"] == 0 and runs[0]["total"] == 0
-    assert load_run(root, "20260102_120000") is None
-    assert load_run(root, "٢٠٢٦٠١٠٢_١٢٠٠٠٠") is None
-    assert load_run(root, "20260103_120000")["episodes"][0]["failedChecks"] == []
-
-    host = BenchmarkHost(Planner(FakeLLM("tk(1);ld;"), model="deepseek-flash"),
-                         runtime_dir=tmp_path, categories=("simple",), time_scale=speed(0.01))
-    with pytest.raises(ValueError, match="No such run"):
-        host.delete("20260102_120000")
-    assert outside.is_dir() and (outside / "config.json").is_file()
-    with pytest.raises(ValueError, match="No such run"):
-        host.delete("٢٠٢٦٠١٠٢_١٢٠٠٠٠")
-
-    # Deleting the latest finished run clears host.runner so it is no longer reported by live().
-    runner = host.start(limit=1, repetitions=1)
-    wait_until_done(host)
-    run_id = runner.folder.name
-    host.delete(run_id)
-    assert host.runner is None and host.live() == (None, None)
-    assert load_run(root, run_id) is None
-
-    # If a finished run's folder is removed externally on disk, live() drops the stale reference.
-    import time
-    while run_id == time.strftime("%Y%m%d_%H%M%S"):
-        time.sleep(0.05)
-    runner2 = host.start(limit=1, repetitions=1)
-    wait_until_done(host)
-    shutil.rmtree(runner2.folder)
-    assert host.live() == (None, None) and host.runner is None
+        thread.join(timeout=30)
+    assert not thread.is_alive()
+    assert (result["status"], result["completed"], result["cancel_requested"]) == ("cancelled", 0, True)
+    assert json.loads((runner.folder / "summary.json").read_text())["status"] == "cancelled"
+    assert (runner.folder / "results.jsonl").read_text() == ""
+    # An emergency stop stays one: the runner does not ask a killed drone to land.
+    states = [e["state"] for e in session.events_after(0) if e["type"] == "safety.state"]
+    assert states[-1] == "killed" if killed else "landing" in states

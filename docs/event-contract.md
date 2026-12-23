@@ -15,7 +15,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), how much it thinks by default (`thinking`), and whether this is a non-interactive baseline episode (`benchmark`) |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), and how much it thinks by default (`thinking`) |
 | Session | `link.status` | Health of Mac to Pi, Pi to drone, Pi to LLM, with latency |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending |
 | Session | `safety.state` | `normal`, `holding`, `landing`, `killed`, with the source (UI, hardware button, agent, supervisor). `killed` records that an emergency stop was sent. `holding` from the supervisor means a landing failed: nothing new flies and `/land` can be sent again. |
@@ -72,8 +72,6 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
-| `benchmark.start` | On an evaluation server (`--baseline`): start a run in the simulator. `size` is `quick` (one scenario of each category, once) or `full` (every scenario 3 times). Optional: `plan`, `plain` (a basic prompt, one try), `context` (the harness's planner, one try) or `harness` (also correction and replanning; default: the server's own setting); `model` (`{ id }`), one that `GET /api/ui/benchmarks/models` lists, local ones included; and `thinking` as for `run.start`, only `instant` for a local model. Declined, with the reason, while a run is going and when the model cannot be used |
-| `benchmark.delete` | On an evaluation server: permanently delete a finished run (`id`, its folder name) |
 
 `GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
 latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`
@@ -104,11 +102,6 @@ shares the active session's decoder. `POST /api/ui/connection/camera/stop?viewer
 releases that preview and waits for cleanup if it was the last viewer.
 Inactive viewers also expire.
 
-An evaluation server also answers the Evaluation page's questions, none of them events:
-`GET /api/ui/benchmarks` (the runs started there), `/api/ui/benchmarks/<id>`,
-`/api/ui/benchmarks/models`, `/api/ui/benchmarks/comparison` and `/api/ui/benchmarks/feedback`.
-Their shapes are in `web/app/src/sources/evaluation.ts`. Other servers answer 404.
-
 ## Derived in the UI (not sent)
 
 - **Phase** (`planning`, `awaiting_reply`, `awaiting_approval`, `executing`, `verifying`, `diagnosing`, `correcting`, `finished`). It drives the Observe, Verify, Diagnose, Correct strip. See `reducer.ts`.
@@ -128,6 +121,6 @@ Their shapes are in `web/app/src/sources/evaluation.ts`. Other servers answer 40
 - `safety.release` semantics (what resumes after a hold) are assumed.
 - `move` actions (forward and back) are in the vocabulary. Their verification is `unverified` unless mission pads measure them (`missionPads`): then `verify.result` carries `expected` with the metric `distance_cm` (the distance asked) and `observed` as how far the move went that way; `task.started` has no expectation for them. A deviation across the move, at the right distance, has the failure type `unknown`.
 - `limits` carries altitude and takeoff battery, and optionally the flight radius, whether flips are allowed (`allowFlips`), the move speed (`speedCmS`), the landing battery (`landBatteryPct`), and whether plans on the drone wait for approval (`approvePlans`), and whether mission pads measure moves (`missionPads`, with `padGapCm`). Logs saved before a field existed lack it. Add fields as the safety layer grows.
-- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`), whether natural-language planning is on (`llm`), and whether the session is a non-interactive baseline episode (`benchmark`).
+- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
 - The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.
 - Whether the backend sends one stream or one per run in the Compare view is undecided. The contract works with either, since events carry `runId`.

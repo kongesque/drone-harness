@@ -46,6 +46,11 @@ def test_the_model_name_chooses_the_server(monkeypatch):
     assert not isinstance(create_planner().client, OllamaClient)
 
 
+def test_an_ordinary_mission_cannot_switch_to_a_local_model():
+    with pytest.raises(ValueError, match="not available"):
+        Planner(None, model="deepseek-flash").with_model("ollama/tiny:1b")
+
+
 def test_setup_calls(ollama):
     client, seen = OllamaClient(), []
     assert client.version() == "0.40.25" and client.installed() == {"tiny:1b": "abc"}

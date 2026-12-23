@@ -189,11 +189,6 @@ interface Base {
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
 export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
-/**
- * What an evaluation run flies. `plain`: a basic prompt, one try. `context`: the harness's planner, one try.
- * `harness`: also a check of the plan, correction and replanning.
- */
-export type PlanSetting = 'plain' | 'context' | 'harness'
 
 export interface SessionStartedEvent extends Base {
   type: 'session.started'
@@ -208,8 +203,6 @@ export interface SessionStartedEvent extends Base {
   model?: { id: string }
   /** How much the model thinks, unless a request says otherwise. Absent without an LLM. */
   thinking?: ThinkingEffort
-  /** True for a non-interactive baseline evaluation episode (shown on the Evaluation page, not as a chat mission). Absent otherwise. */
-  benchmark?: boolean
 }
 
 export interface LinkStatusEvent extends Base {
@@ -561,19 +554,6 @@ export type ClientMessage =
   | { type: 'chat.rename'; chatId: string; title: string }
   | { type: 'chat.delete'; chatId: string }
   | { type: 'chat.delete_all' }
-  /**
-   * On an evaluation server: start a run, quick (one scenario of each category) or full (every
-   * scenario 3 times). Without `plan`, the server's own setting holds. Local models (`ollama/...`) run with thinking off.
-   */
-  | {
-      type: 'benchmark.start'
-      size: 'quick' | 'full'
-      model?: { id: string }
-      plan?: PlanSetting
-      thinking?: ThinkingEffort
-    }
-  /** On an evaluation server: permanently delete a finished run. */
-  | { type: 'benchmark.delete'; id: string }
 
 /** The Tello SDK state packet fields, in the SDK's own units. */
 export type DroneStateField =

@@ -3,7 +3,6 @@ import json
 import os
 import sys
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -39,36 +38,6 @@ class FakeLLM:
                                choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason=self.finish)])
 
 
-def serve(app):
-    """Serves `app` on a free port; returns get and post helpers for its HTTP API."""
-    from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
-
-    threading.Thread(target=app.serve_forever, daemon=True).start()
-    host = app.url.removeprefix("http://")
-
-    def call(path, body=None):
-        headers = {"Host": host}
-        data = None
-        if body is not None:
-            headers.update({"Origin": app.url, "Content-Type": "application/json"})
-            data = json.dumps(body).encode()
-        try:
-            with urlopen(Request(app.url + path, data=data, headers=headers)) as response:
-                return response.status, json.loads(response.read())
-        except HTTPError as error:
-            return error.code, json.loads(error.read())
-
-    return (lambda path: call(path)), (lambda body: call("/api/ui/command", body))
-
-
-def wait_until_done(host, timeout=30.0):
-    deadline = time.monotonic() + timeout
-    while host.running and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not host.running
-
-
 @pytest.fixture
 def sim_drone():
     driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=0.05)
@@ -82,7 +51,6 @@ class StubOllama:
     def __init__(self):
         self.requests, self.replies, self.status = [], [], 200
         self.models = [{"name": "tiny:1b", "digest": "abc"}]
-        self.abilities = {}         # what /api/show says of a model; others can chat
         self.load_error = None      # what loading a model answers instead of loading it
         stub = self
 
@@ -110,9 +78,6 @@ class StubOllama:
                     lines = [{"status": "pulling"}, {"digest": "a", "total": 100, "completed": 50},
                              {"digest": "b", "total": 100}, {"digest": "a", "total": 100, "completed": 100}]
                     return self._send(b"\n".join(json.dumps(line).encode() for line in lines))
-                if self.path == "/api/show":
-                    abilities = stub.abilities.get(body["model"], ["completion"])
-                    return self._send(json.dumps({"capabilities": abilities}).encode())
                 if self.path == "/api/generate" and stub.load_error and body["keep_alive"]:
                     return self._send(json.dumps({"error": stub.load_error}).encode(), 500)
                 if self.path == "/api/generate":

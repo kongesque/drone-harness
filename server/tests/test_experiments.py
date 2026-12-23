@@ -10,7 +10,7 @@ from drone_harness.drone.faults import TURNS
 from drone_harness.eval import models
 from drone_harness.eval.feedback import (MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, FeedbackExperiment, Flight,
                                          as_markdown, flights, fly, grade_flight, summarise)
-from drone_harness.eval.files import read_lines, stable_seed
+from drone_harness.eval.files import read_lines, stable_seed, write_json
 from drone_harness.eval.runner import BaselineRunner
 from drone_harness.eval.scenarios import Scenario
 from drone_harness.eval.stats import paired, rates, scenario_interval, wilson
@@ -143,6 +143,23 @@ def test_a_run_stops_when_the_model_server_is_gone(tmp_path):
     assert result["status"] == "error" and result["completed"] == 2 and "failed 2 episodes in a row" in result["error"]
 
 
+def test_runs_that_are_not_alike_are_pointed_out(tmp_path):
+    for model, repetitions, commit, done, strict in (("deepseek-flash", 3, "a", 225, 180),
+                                                     ("ollama/other:1b", 5, "b", 40, 30)):
+        folder = tmp_path / models.folder_name(model) / "harness"
+        folder.mkdir(parents=True)
+        write_json(folder / "config.json", {"model": model, "repetitions": repetitions, "code": {"commit": commit}})
+        write_json(folder / "summary.json", {
+            "completed": done, "total": 225, "passed": done, "strict_passed": strict, "scenario_count": 75,
+            "by_category": {"simple": {"total": done, "passed": done, "strict_passed": strict}}})
+    models.write_summary(tmp_path)
+    text = (tmp_path / "summary.md").read_text("utf-8")
+    assert "Do not compare these rows: the runs differ in code version, repeats." in text
+    # The interval is that of 75 scenarios, not of 225 flights; an unfinished run says how much is left.
+    assert "| deepseek-flash | LLM + Context + Feedback | 80% | – | – | 180/225, 80% | 70%–87% | 100% |" in text
+    assert "| 30/40 (of 225), 75% |" in text
+
+
 def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
     class Always(FakeLLM):
         def create(self, **request):
@@ -166,6 +183,23 @@ def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
     # Again: nothing left to fly, and it says so.
     assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=speed(0.01)) == 0
     assert "already finished" in capsys.readouterr().out
+
+
+def test_a_local_model_is_loaded_flown_without_thinking_and_unloaded(ollama, tmp_path, capsys):
+    name = "qwen3.5:2b-q4_K_M"
+    ollama.models = [{"name": name, "digest": "a1"}]
+    options = dict(repetitions=1, limit=1, time_scale=speed(0.01))
+    assert models.run_models([name], tmp_path, **options) == 0
+    calls = [(path, body.get("keep_alive")) for path, body in ollama.requests]
+    assert calls[0] == ("/api/generate", "30m") and calls[-1] == ("/api/generate", 0)  # loaded, then unloaded
+    chats = [body for path, body in ollama.requests if path == "/api/chat"]
+    assert chats and not any(body["think"] for body in chats)
+    config = json.loads((tmp_path / models.folder_name(name) / "harness" / "config.json").read_text("utf-8"))
+    assert (config["model"], config["thinking"], config["provider"]["digest"]) == (f"ollama/{name}", "instant", "a1")
+    capsys.readouterr()
+    ollama.load_error = "not enough memory"
+    assert models.run_models([name], tmp_path / "again", **options) == 1
+    assert "not enough memory" in capsys.readouterr().out
 
 
 def test_a_folder_is_not_gone_on_with_in_another_plan_setting(tmp_path):
