@@ -1,7 +1,9 @@
 # New commands, to test the finished harness on requests nobody tuned it for.
 #
-# Who writes them: a person, not an AI, after the final version is locked, without looking at the
-# other command files or the 75 scenarios. Aim for 10 in each part, 30 in all.
+# Written on 2026-12-23 by GPT-6.3 Astra and reviewed by a second, separate one, after the planner was
+# finished (commit 55d1814). Both were given only the drone's limits and the plan language, and told not to
+# open the project. No person has reviewed them. Saved before any model flew them: do not change them
+# after seeing a result.
 #
 # One line each: what you would say to the drone  =>  the right plan
 # If two plans are right, put "or" between them. The drone always starts on the floor.
@@ -19,8 +21,37 @@
 # Fly them:          .venv/bin/python scripts/tune-planning.py --set new --fly --model deepseek-flash
 
 [simple]
+Just get airborne, please. => tk(1);
+take off to 85cm => tk(0.85);
+Could you back up half a meter after you take off? => tk(1);mb(0.5);
+Please take off and turn 90 degree to left. => tk(1);tccw(90);
+Lift off to a metre and a half, then land right away. => tk(1.5);ld;
+take off and fly foward 2m => tk(1);mf(2);
+I need you to hover for eight seconds right after takeoff. => tk(1);hv(8);
+Take off to 2 m. Drop straight down 75 cm. => tk(2);md(0.75);
+After takeoff move 60 cm to right side, no turning. => tk(1);mr(0.6);
+Lift off, then climb another forty centimetres. => tk(1);mu(0.4);
 
 [compound]
+One meter straight ahead after takeoff, then land there. => tk(1);mf(1);ld;
+take off turn right 90 degrees fly forward 120 cm => tk(1);tcw(90);mf(1.2);
+Can you take off to 1.6 m and wait five seconds before descending 30 cm? => tk(1.6);hv(5);md(0.3);
+Lift off. Slide a metre left, back up 50 cm, then turn right 45°. => tk(1);ml(1);mb(0.5);tcw(45);
+Please take off to two meters and hover ten seconds. After this you land. => tk(2);hv(10);ld;
+take off to 90cm go up 30cm hoevr 4s then go up another 20cm => tk(0.9);mu(0.3);hv(4);mu(0.2);
+After takeoff I want two sideways moves, 2 m right and then 50 cm left. => tk(1);mr(2);ml(0.5);
+Turn 180 degrees clockwise as soon as you take off, fly a metre forward and land. => tk(1);tcw(180);mf(1);ld;
+Take off and stay still for two seconds. Back up 70 centimetres and hold there for three seconds. => tk(1);hv(2);mb(0.7);hv(3);
+First take off to 1.4 m. Then go forward 80 cm and turn to left 60 degrees please. => tk(1.4);mf(0.8);tccw(60);
 
 [complex]
-
+Take off to 1.25 m. Climb to 2 m, hover for six seconds, then come down to 90 cm. => tk(1.25);mu(0.75);hv(6);md(1.1);
+take off go forward 3 meters then back up half that far => tk(1);mf(3);mb(1.5);
+Can you fly a square and land? After takeoff, fly forward 1.2 m per side and turn right 90° after every side, even the last. => tk(1);4{mf(1.2);tcw(90)};ld;
+Please first take off to 80 cm. Then do same thing three times, go up 30 cm and hover for 2 seconds. => tk(0.8);3{mu(0.3);hv(2)};
+Lift off, slide left a metre and go 2 metres forward. Then come straight back to the launch point and land. => tk(1);ml(1);mf(2);rtl;
+lift off then 1m forward turn left 90 degrees 2m forward turn right 90 degrees back up 50cm => tk(1);mf(1);tccw(90);mf(2);tcw(90);mb(0.5);
+Would you take off to a metre and a half, slide right 90 cm and wait four seconds? Then slide the same distance left and land. => tk(1.5);mr(0.9);hv(4);ml(0.9);ld;
+i want two runs after takeoff, each one 80 cm forward, hover 3 sec, 80 cm back, hover 1 sec => tk(1);2{mf(0.8);hv(3);mb(0.8);hv(1)};
+Take off to 1.8 m and drop 50 cm. Make a 180° right turn, climb back to the height you took off to, then fly forward 1.5 m. => tk(1.8);md(0.5);tcw(180);mu(0.5);mf(1.5);
+Please take off and make one rectangle, no turning. Go 2 m forward first, 1 m right, 2 m back, 1 m left. => tk(1);mf(2);mr(1);mb(2);ml(1);

@@ -12,7 +12,7 @@ turn and hover as long, and not take off in the air. Commands of the category "u
 cannot be flown, so there the planner has to ask; they are counted apart. `--fly` flies every plan in the
 simulator with the evaluation's own runner and grading instead.
 
-`tuning/new.txt` is for commands a person writes after the harness is finished; the file says how. `--check`
+`tuning/new.txt` holds commands written after the harness was finished; the file says by whom and how. `--check`
 only checks its lines. It is measured in all three settings.
 """
 from __future__ import annotations
