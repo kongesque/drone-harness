@@ -170,7 +170,7 @@ def test_the_comparison_prefers_full_runs_and_marks_quick_checks(tmp_path):
     write_run(tmp_path / "results-other-1b" / "other-1b" / "harness", "ollama/other:1b", 375, 1)  # an unpacked zip
     data = comparison(tmp_path)
     rows = {row["id"]: row for row in data["models"]}
-    assert data["flights"] == 375 and len(rows) == 8 and list(rows)[-1] == "ollama/other:1b"
+    assert data["flights"] == 375 and len(rows) == 3 + len(LOCAL_MODELS) and list(rows)[-1] == "ollama/other:1b"
     flash = rows["deepseek-flash"]
     assert not flash["quickCheck"] and flash["harness"]["strictPassed"] == 300 and flash["firstPlan"]["completed"] == 40
     assert flash["harness"]["interval"] == (0.7566, 0.8374)

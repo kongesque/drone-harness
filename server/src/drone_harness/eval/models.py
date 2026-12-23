@@ -23,7 +23,7 @@ from drone_harness.planner.ollama import OPTIONS, PREFIX
 
 # In the order they fly: the main local model first, so its result can be sent while the rest go on.
 LOCAL_MODELS = ("qwen3.5:9b-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:8b-q4_K_M", "qwen3.5:2b-q4_K_M",
-                "gemma4:e2b-it-qat")
+                "gemma4:e2b-it-qat", "qwen3.5:0.8b-q8_0")
 SETTINGS = {"harness": False, "first-plan": True}  # folder: one_shot
 ENVELOPE = dict(max_height_m=3.0, max_radius_m=5.0)  # as `--baseline --suite tt`
 MAX_FAILED_REQUESTS = 3

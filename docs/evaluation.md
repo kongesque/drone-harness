@@ -15,7 +15,7 @@ You need Windows 11, about 30 GB of free disk space, and an NVIDIA GPU with 8 GB
 4. Close games, browsers and other programs that use the GPU.
 5. Double-click `server\scripts\run-models.bat`.
 
-It downloads five models (24 GB), checks each one on three scenarios, and then flies the full
+It downloads six models (25 GB), checks each one on three scenarios, and then flies the full
 suite: 75 scenarios × 5, with the harness and with one-shot planning. That is 750
 flights per model. Leave the computer on and plugged in. The window shows the time left.
 
