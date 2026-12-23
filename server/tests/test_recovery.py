@@ -9,9 +9,8 @@ from test_mission import wait_idle
 from drone_harness.api.bridge import ContractBridge
 from drone_harness.drone import DroneError, Fault, SimTello, TelloDriver
 from drone_harness.drone.faults import CLIMBS, TURNS
-from drone_harness.flight.dsl import Step
-from drone_harness.flight.executor import StepResult
-from drone_harness.mission import MAX_RECOVERIES, FlightSession, _still_to_fly
+from drone_harness.flight.executor import _still
+from drone_harness.mission import MAX_RECOVERIES, FlightSession
 from drone_harness.planner import Planner
 
 PLAN = "tk(1);tcw(90);mf(1);ld;"
@@ -136,13 +135,13 @@ def test_a_recovery_that_does_not_finish_the_plan_goes_back_once(drone):
     assert len(llm.requests) == 2 and run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;"  # the model keeps it
 
 
-@pytest.mark.parametrize("name, args, left, dsl", [
-    ("tcw", (90,), 14.2, "tcw(14.2);"), ("tcw", (90,), -20, "tccw(20);"), ("tccw", (90,), 0.4, ""), ("o", (), -45, "tccw(45);"),
-    ("mu", (1,), 0.4, "mu(0.4);"), ("md", (1,), -0.4, "md(0.4);"), ("mu", (1,), 0.1, ""), ("tk", (1.5,), 0.5, "mu(0.5);"),
-    ("mu", (1,), None, None), ("mf", (1,), 0.5, None),
+@pytest.mark.parametrize("left, dsl", [
+    ({"turn": 14.2}, "tcw(14.2);"), ({"turn": -20}, "tccw(20);"), ({"turn": 0.4}, ""),
+    ({"up": 0.4}, "mu(0.4);"), ({"up": -0.24}, "md(0.24);"), ({"up": 0.1}, ""),
+    ({"forward": 0.01, "right": -0.41}, "ml(0.41);"), ({"forward": -0.3, "right": 0.25}, "mb(0.3);mr(0.25);"),
 ])
-def test_what_is_left_of_a_failed_step(name, args, left, dsl):
-    assert _still_to_fly(StepResult(Step(name, args), "deviated", "", left=left)) == dsl
+def test_what_is_left_of_a_failed_step(left, dsl):
+    assert _still(**left) == dsl
 
 
 @pytest.mark.parametrize("stop", ["hold", "land"])

@@ -17,11 +17,10 @@ import queue
 import threading
 import time
 
-from drone_harness.drone.driver import MIN_MOVE_M, DroneError, TelloDriver
+from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
-from drone_harness.flight.describe import number
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
-from drone_harness.flight.executor import ExecutionReport, StepResult, execute
+from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import doubt, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
@@ -115,16 +114,6 @@ class EventLog:
     def after(self, seq: int = 0) -> list[dict]:
         with self._lock:
             return [e for e in self._events if e["seq"] > seq]
-
-
-def _still_to_fly(failed: StepResult) -> str | None:
-    """What a failed step has still to fly, as DSL ("" for nothing), or None when the sensors cannot tell."""
-    kinds = {"tcw": ("tcw", "tccw", 1), "tk": ("mu", "md", MIN_MOVE_M)}  # more, less, the least the TT flies
-    kinds |= {"tccw": kinds["tcw"], "o": kinds["tcw"], "mu": kinds["tk"], "md": kinds["tk"]}
-    if failed.left is None or failed.step.name not in kinds:
-        return None
-    more, less, least = kinds[failed.step.name]
-    return f"{more if failed.left > 0 else less}({number(abs(failed.left))});" if abs(failed.left) >= least else ""
 
 
 class FlightSession:
@@ -655,7 +644,6 @@ class FlightSession:
     @staticmethod
     def _failure_report(run: Run, done: list, failed, remaining: list) -> dict:
         """What the harness knows of the failure, from the drone's own sensors only."""
-        left = _still_to_fly(failed)
         earlier = [{"command": r["failed"]["command"], "reason": r["failed"]["reason"], "recovery_plan": r["plan"]}
                    for r in run.recoveries]
         return {"original_plan": run.plan, **({"earlier_failures": earlier} if earlier else {}),
@@ -663,7 +651,7 @@ class FlightSession:
                 "failed_step": {"command": failed.step.rendered, "status": failed.status, "reason": failed.reason,
                                 "expected": failed.expected, "observed": failed.observed,
                                 "already_corrected_once": failed.corrected, "already_sent_twice": failed.resent,
-                                "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(left, left)},
+                                "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(failed.left, failed.left)},
                 "steps_not_flown_yet": [step.rendered for step in remaining],
                 "recovery_attempt": len(run.recoveries) + 1, "recovery_attempts_allowed": MAX_RECOVERIES}
 
@@ -713,8 +701,7 @@ class FlightSession:
         self.events.emit("recovery.started", runId=run.id, attempt=attempt, report=report,
                          summary=f"{failed.step.rendered} failed: {failed.reason}. Asking for a recovery plan")
         try:
-            left = _still_to_fly(failed)
-            rest = None if left is None else [*(compile_plan(left) if left else []), *remaining]
+            rest = None if failed.left is None else [*(compile_plan(failed.left) if failed.left else []), *remaining]
             dsl, why = self._recovery_plan(run, report, rest)
         except _Cancelled:
             return None, ""

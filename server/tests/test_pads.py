@@ -1,5 +1,6 @@
 """Mission pads: horizontal moves measured and corrected once (drone/pads.py, flight/executor.py)."""
 import math
+import re
 import threading
 
 import pytest
@@ -550,6 +551,7 @@ def test_a_correction_that_overshoots_still_deviates():
         assert [r.status for r in results] == ["verified", "deviated"]
         assert results[1].corrected and "from the target" in results[1].reason
         assert results[1].observed["forward_m"] == pytest.approx(1.32, abs=0.08)  # after the correction
+        assert re.fullmatch(r"mb\(0\.[23]\d?\);", results[1].left)  # for the planner, if it is asked to go on
     finally:
         drone.land()
         drone.close()
@@ -573,7 +575,7 @@ def test_a_miss_too_large_to_trust_is_not_corrected_and_stops_the_plan():
     try:
         results = fly(drone, "tk(1);mf(0.5);mf(0.5);ld;")
         assert [r.status for r in results] == ["verified", "deviated"]
-        assert "not corrected" in results[1].reason
+        assert "not corrected" in results[1].reason and results[1].left is None
         assert corrections(drone) == 0
         assert drone.flying  # it hovers where it is
     finally:
