@@ -138,7 +138,7 @@ cd server
 
 - **Models** shows the simulator in 3D and compares the models, with the harness and with their first
   plan only. Press **New run**, pick a model, plan, thinking level and size (Quick check: 3 flights,
-  or Full: 75 scenarios × 5), and press **Start** to watch the flights. Open a run to see its scores
+  or Full: 75 scenarios × 3), and press **Start** to watch the flights. Open a run to see its scores
   and why each flight failed, or to delete it.
 - **Feedback** shows the experiment with simulated faults.
 
@@ -149,7 +149,7 @@ The full comparison and the feedback experiment are flown from the terminal: see
 
 ```bash
 cd server
-.venv/bin/python -m drone_harness --baseline --start                            # full: 75 scenarios × 5
+.venv/bin/python -m drone_harness --baseline --start                            # full: 75 scenarios × 3
 .venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # quick check
 DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # another model
 DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # with thinking
@@ -159,7 +159,7 @@ The terminal prints the score when the run ends; Ctrl+C stops it. The run also s
 Evaluation page if the web UI is open.
 
 Results are saved in `server/runtime/baselines/<timestamp>/`. More options (`--suite full`,
-`--categories`, `--one-shot`, `--regrade`) are in the
+`--categories`, `--plan`, `--regrade`) are in the
 [server README](server/README.md#baseline-evaluation).
 
 ## Rules

@@ -299,8 +299,8 @@ command, `python -m drone_harness.eval`: see [docs/evaluation.md](../docs/evalua
 is the scenario suite they build on, and the Evaluation page.
 
 Runs the 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) evaluation
-scenarios (25 simple, 25 compound, 25 complex) five times each in the simulator:
-375 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
+scenarios (25 simple, 25 compound, 25 complex) three times each in the simulator:
+225 episodes, graded from simulator ground truth. DeepSeek models need `DEEPSEEK_API_KEY`; local
 models need Ollama running. Without either, the server still starts and shows earlier results.
 
 ```bash
@@ -310,8 +310,8 @@ models need Ollama running. Without either, the server still starts and shows ea
 ```
 
 `--baseline` makes this an evaluation server: the React UI's sidebar shows **Evaluation**. **New
-run** there takes a model, a plan (Harness, or One-shot), a thinking level and a size (Quick
-check: one scenario of each category, once; Full: every scenario 5 times). A local model is loaded
+run** there takes a model, a plan (Plain LLM, LLM + Context, or Harness), a thinking level and a size (Quick
+check: one scenario of each category, once; Full: every scenario 3 times). A local model is loaded
 when its run starts and unloaded when it ends, and always runs with thinking off. One run goes at a
 time. `--start` starts a run at launch with the options below and the server's default model
 (`DRONE_HARNESS_MODEL`), for use without the UI. The page also shows the results of
@@ -329,7 +329,8 @@ time. `--start` starts a run at launch with the options below and the server's d
 - Every episode uses a fresh simulated TT and flight session. Complex scenarios
   seed conversation history and can start airborne at a given position and heading.
 - The full pipeline runs (plan, flight-area check, replan on rejection).
-  `--one-shot` flies the first plan instead. A clarification question fails the
+  `--plan context` flies the first plan as written instead, and `--plan plain` that of a plain LLM
+  with a basic prompt. A clarification question fails the
   episode, since no operator answers.
 - Grading uses the upstream requirements oracle: max altitude, path length, end
   distance, total yaw, hover time, and required/forbidden skills.
@@ -389,7 +390,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `GET /api/ui/benchmarks` | Baseline runs in `runtime/baselines/`, newest first, and the one still going (404 without `--baseline`) |
 | `GET /api/ui/benchmarks/<id>` | One baseline run's score and its episodes (plan, failed checks, summary) |
 | `GET /api/ui/benchmarks/models` | The models a run can use: DeepSeek's, the comparison's local models, and other chat models in Ollama. Each says whether it can be used now, and why not |
-| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, with the harness and with one-shot planning |
+| `GET /api/ui/benchmarks/comparison` | Every model's scores in `runtime/models/`, as a plain LLM, with context and with the harness |
 | `GET /api/ui/benchmarks/feedback` | The feedback experiment's runs in `runtime/feedback/`, newest first, each with its scores by strategy and test |
 
 What the bridge adds:

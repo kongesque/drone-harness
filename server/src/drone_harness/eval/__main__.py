@@ -19,10 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m drone_harness.eval", description=__doc__)
     parser.add_argument("--time-scale", type=float, default=0.1, help="Real seconds per simulated second (default 0.1)")
     commands = parser.add_subparsers(dest="command", required=True)
-    m = commands.add_parser("models", help="Compare models on the 75 scenarios, with and without the harness")
+    m = commands.add_parser("models", help="Compare models on the 75 scenarios, as plain LLMs and with the harness")
     m.add_argument("--models", default=",".join(models.LOCAL_MODELS),
-                   help="Comma-separated Ollama names, or deepseek-flash (default: the five local models)")
-    m.add_argument("--repetitions", type=int, default=5)
+                   help="Comma-separated Ollama names, or deepseek-flash (default: the local models)")
+    m.add_argument("--repetitions", type=int, default=models.REPETITIONS)
     m.add_argument("--limit", type=int, help="Only the first N scenarios")
     m.add_argument("--quick", action="store_true", help="Only the quick check, no full run")
     m.add_argument("--out", type=Path, default=ROOT / "runtime" / "models")

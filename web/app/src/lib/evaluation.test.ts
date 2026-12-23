@@ -29,7 +29,7 @@ describe('evaluation labels', () => {
   })
 
   it('compares every model once, with those only installed at the end', () => {
-    const row = { id: 'ollama/a', local: true, quickCheck: true, harness: null, firstPlan: null }
+    const row = { id: 'ollama/a', local: true, quickCheck: true, plain: null, context: null, harness: null }
     const listed = [
       { id: 'ollama/a', local: true, available: true, reason: null },
       { id: 'ollama/b', local: true, available: true, reason: null },
@@ -53,6 +53,8 @@ describe('evaluation labels', () => {
 
   it('names a run, its status, and ordered categories', () => {
     expect(runTitle({ suite: 'tt', mode: 'agentic', model: 'deepseek-flash', thinking: 'instant' })).toBe('deepseek-v4.1-flash')
+    expect(runTitle({ suite: 'tt', mode: 'plain', model: 'ollama/m:1b' })).toBe('m:1b, plain LLM')
+    expect(runTitle({ suite: 'tt', mode: 'context', model: 'ollama/m:1b' })).toBe('m:1b, LLM + context')
     expect(runTitle({ suite: 'tt', mode: 'one_shot', model: 'ollama/m:1b' })).toBe('m:1b, one-shot')
     expect(runTitle({ suite: 'full', mode: 'agentic', model: null, thinking: 'high' })).toBe('Unknown model, high thinking, full lengths')
     expect(unfinished({ status: 'cancelled', completed: 2, total: 3 })).toBe('Stopped, 2 of 3 flown')

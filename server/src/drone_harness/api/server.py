@@ -372,7 +372,7 @@ class WebApp:
         active = live_id if live is not None and live["status"] == "running" else None
         return {"active": active, "model": getattr(host.planner, "model", None),
                 "thinking": getattr(host.planner, "effort", None),
-                "plan": "first-plan" if host.one_shot else "harness",
+                "plan": host.plan,
                 "runs": list_runs(host.root, live_id, live)}
 
     def benchmark_run(self, run_id: str) -> dict | None:

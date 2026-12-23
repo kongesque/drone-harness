@@ -1,7 +1,7 @@
-"""The model comparison: every model on the 75 Talk-to-Fly scenarios, with and without the harness.
+"""The model comparison: every model on the 75 Talk-to-Fly scenarios, in three plan settings.
 
-For each model: check that it answers at all, fly the suite with the harness (plan, check, correct,
-replan) and then with its first plan only, and pack the results in one zip to send. Everything can
+For each model: check that it answers at all, fly the suite as a plain LLM, then with the harness's
+planner (context), then with the whole harness, and pack the results in one zip to send. Everything can
 be stopped and started again; finished episodes are kept.
 """
 from __future__ import annotations
@@ -24,7 +24,9 @@ from drone_harness.planner.ollama import OPTIONS, PREFIX
 # In the order they fly: the main local model first, so its result can be sent while the rest go on.
 LOCAL_MODELS = ("qwen3.5:9b-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:8b-q4_K_M", "qwen3.5:2b-q4_K_M",
                 "gemma4:e2b-it-qat", "qwen3.5:0.8b")
-SETTINGS = {"harness": False, "first-plan": True}  # folder: one_shot
+# The folder of each setting and its name in the tables; every one adds a layer to the one before.
+SETTINGS = {"plain": "Plain LLM", "context": "LLM + Context", "harness": "Harness"}
+REPETITIONS = 3  # at temperature 0 a model nearly repeats itself, so more add little
 ENVELOPE = dict(max_height_m=3.0, max_radius_m=5.0)  # as `--baseline --suite tt`
 MAX_FAILED_REQUESTS = 3
 
@@ -52,10 +54,10 @@ def _planner(model: str):
     return planner.with_effort("instant")
 
 
-def _runner(model: str, scenarios, *, repetitions: int, one_shot: bool, folder: Path, provider: dict,
+def _runner(model: str, scenarios, *, repetitions: int, plan: str, folder: Path, provider: dict,
             time_scale: float, on_episode=None, resume: bool = True) -> BaselineRunner:
     return BaselineRunner(_planner(model), scenarios, repetitions=repetitions, time_scale=time_scale,
-                          one_shot=one_shot, envelope=Envelope(**ENVELOPE), runtime_dir=folder, folder=folder,
+                          plan=plan, envelope=Envelope(**ENVELOPE), runtime_dir=folder, folder=folder,
                           resume=resume, provider=provider, max_failed_requests=MAX_FAILED_REQUESTS,
                           on_episode=on_episode)
 
@@ -82,15 +84,15 @@ def prepare(models: list[str], client: OllamaClient) -> dict[str, str]:
 
 
 def quick_check(model: str, client: OllamaClient | None, provider: dict, folder: Path, time_scale: float) -> list[str]:
-    """One scenario of each category, with and without the harness. What is broken, if anything.
+    """One scenario of each category in every setting. What is broken, if anything.
     Wrong plans are results, not faults of the setup, so they are only shown."""
     scenarios = quick_scenarios()
     problems, spent, calls, tokens = [], 0, 0, 0
     if client is not None:
         client.load(model)
-    for setting, one_shot in SETTINGS.items():
+    for setting in SETTINGS:
         lines = []
-        runner = _runner(model, scenarios, repetitions=1, one_shot=one_shot, folder=folder / setting,
+        runner = _runner(model, scenarios, repetitions=1, plan=setting, folder=folder / setting,
                          provider=provider, time_scale=time_scale, on_episode=lines.append, resume=False)
         result = runner.run()
         if result["error"]:
@@ -138,7 +140,7 @@ def pack(folder: Path, target: Path):
     part.replace(target)
 
 
-def run_models(models: list[str], out: Path, *, repetitions: int = 5, limit: int | None = None,
+def run_models(models: list[str], out: Path, *, repetitions: int = REPETITIONS, limit: int | None = None,
                quick_only: bool = False, time_scale: float = 0.1) -> int:
     """The whole comparison. 0 when every model finished, 1 when something needs attention."""
     out.mkdir(parents=True, exist_ok=True)
@@ -155,7 +157,7 @@ def run_models(models: list[str], out: Path, *, repetitions: int = 5, limit: int
     scenarios = load_scenarios()[:limit]
     ready, trouble = [], []
     checks = out / "quick-check" / datetime.now().strftime("%Y%m%d_%H%M%S")
-    say("\nQuick check: does every model answer? (3 scenarios, with and without the harness)")
+    say("\nQuick check: does every model answer? (3 scenarios, in each of the 3 settings)")
     for model in models:
         done = [read_json(out / folder_name(model) / s / "summary.json") for s in SETTINGS]
         if not quick_only and all(d and d.get("status") == "completed" for d in done):
@@ -179,7 +181,7 @@ def run_models(models: list[str], out: Path, *, repetitions: int = 5, limit: int
     if quick_only or not ready:
         return 1 if trouble else 0
 
-    say(f"\nFull run: {len(scenarios)} scenarios × {repetitions}, twice for each model. "
+    say(f"\nFull run: {len(scenarios)} scenarios × {repetitions}, in {len(SETTINGS)} settings for each model. "
         "You can stop with Ctrl+C and start again later; finished flights are kept.")
     for model in ready:
         say(f"\n{model}")
@@ -188,9 +190,9 @@ def run_models(models: list[str], out: Path, *, repetitions: int = 5, limit: int
             provider = _provider(model, client if is_local(model) else None, digests)
             if client is not None and is_local(model):
                 client.load(model)
-            for setting, one_shot in SETTINGS.items():
+            for setting in SETTINGS:
                 total = len(scenarios) * repetitions
-                runner = _runner(model, scenarios, repetitions=repetitions, one_shot=one_shot, folder=folder / setting,
+                runner = _runner(model, scenarios, repetitions=repetitions, plan=setting, folder=folder / setting,
                                  provider=provider, time_scale=time_scale)
                 runner.on_episode = _progress(setting, total, runner.progress["completed"])
                 result = _run(runner)
@@ -238,7 +240,7 @@ def summarise(out: Path) -> list[dict]:
             continue
         rows.append(score_row(config_path.parent.name, config, summary))
     order = {folder_name(m): i for i, m in enumerate(("deepseek-flash", *LOCAL_MODELS))}
-    rows.sort(key=lambda r: (order.get(folder_name(r["model"]), 99), r["setting"] != "harness"))
+    rows.sort(key=lambda r: (order.get(folder_name(r["model"]), 99), list(SETTINGS).index(r["setting"])))
     return rows
 
 
@@ -264,7 +266,7 @@ def write_summary(out: Path):
             c = r["by_category"].get(category)
             cells.append(f"{c['strict_passed'] / c['total']:.0%}" if c and c["total"] else "–")
         part = "" if r["completed"] == r["total"] else f" (of {r['total']})"
-        text += (f"| {r['model']} | {'Harness' if r['setting'] == 'harness' else 'One-shot'} | {' | '.join(cells)} | "
+        text += (f"| {r['model']} | {SETTINGS[r['setting']]} | {' | '.join(cells)} | "
                  f"{r['strict_passed']}/{r['completed']}{part}, {r['strict_passed'] / r['completed']:.0%} | "
                  f"{r['interval'][0]:.0%}–{r['interval'][1]:.0%} | {r['passed'] / r['completed']:.0%} |\n")
     (out / "summary.md").write_text(text, encoding="utf-8")

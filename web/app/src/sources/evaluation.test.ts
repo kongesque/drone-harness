@@ -7,11 +7,11 @@ const answer = (status: number, body: unknown) =>
 describe('evaluation source', () => {
   it('lists runs and server defaults with safe fallbacks when empty', async () => {
     expect(await fetchRuns(answer(200, {}))).toEqual({ active: null, model: null, thinking: null, plan: 'harness', runs: [] })
-    expect(await fetchRuns(answer(200, { active: '20261220_140301', model: 'deepseek-v4-pro', thinking: 'high', plan: 'first-plan', runs: [] }))).toEqual({
+    expect(await fetchRuns(answer(200, { active: '20261220_140301', model: 'deepseek-v4-pro', thinking: 'high', plan: 'plain', runs: [] }))).toEqual({
       active: '20261220_140301',
       model: 'deepseek-v4-pro',
       thinking: 'high',
-      plan: 'first-plan',
+      plan: 'plain',
       runs: [],
     })
     const missing = await fetchRuns(answer(404, {})).catch((error: unknown) => error)

@@ -582,7 +582,7 @@ class FlightSession:
                     steps, start = compile_plan(draft.text), self._pose()
                     check_plan(steps, start, self.envelope)
                     why = None
-                    if self.plan_attempts > 1:  # one-shot flies the draft as it is written
+                    if self.plan_attempts > 1:  # with one try, the draft is flown as it is written
                         check_draft(steps, start.flying)
                         why = doubt(task, steps, start, history, self.envelope)
                 except PlanError as exc:

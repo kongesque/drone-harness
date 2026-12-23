@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { categoryLabel, comparedModels, interval, percent, sortCategories } from '@/lib/evaluation'
+import { categoryLabel, comparedModels, interval, percent, PLANS, sortCategories } from '@/lib/evaluation'
 import { modelName } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { fetchComparison, fetchModels, type ComparedModel, type Scores } from '@/sources/evaluation'
@@ -12,13 +12,10 @@ const keepReading = () => RESULTS_MS
 const loadModels = () => fetchModels()
 const once = () => null
 
-/** The name, the two settings side by side, and room for the chevron; every row and its details share it. */
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_4.25rem_4.25rem_1rem] gap-x-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_1rem]'
+/** The name, the three settings side by side, and room for the chevron; every row and its details share it. */
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_3.5rem_1rem] gap-x-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_6.5rem_1rem] sm:gap-x-3'
 
-const SETTINGS = [
-  { key: 'harness', label: 'Harness' },
-  { key: 'firstPlan', label: 'One-shot' },
-] as const
+const SETTINGS = PLANS.map(({ value, label }) => ({ key: value, label }))
 
 /** A model's results, with what decides how they are shown: a percentage is only for a whole run. */
 interface Shown {
@@ -36,7 +33,7 @@ function share(shown: Shown, score: Scores | null, passed: number | undefined, t
 function Details(shown: Shown) {
   const { model, flights } = shown
   const values = (show: (score: Scores) => string) => SETTINGS.map(({ key }) => (model[key] ? show(model[key]) : '–'))
-  const categories = sortCategories({ ...model.harness?.byCategory, ...model.firstPlan?.byCategory }).map(([name]) => name)
+  const categories = sortCategories(Object.assign({}, ...SETTINGS.map(({ key }) => model[key]?.byCategory))).map(([name]) => name)
   const whole = SETTINGS.some(({ key }) => isWhole(shown, model[key]))
   const rows = [
     ...categories.map((name) => ({
@@ -108,7 +105,7 @@ function ModelRow({ model, flights }: Shown) {
 }
 
 /**
- * Every model with the harness and with one-shot planning, side by side. A row opens to its scores
+ * Every model as a plain LLM, with context and with the harness, side by side. A row opens to its scores
  * by category. The runs are flown from the command line and may still be going, so it is read again
  * every few seconds.
  */

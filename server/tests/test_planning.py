@@ -54,6 +54,18 @@ def test_the_requests_are_byte_for_byte_the_measured_ones():
     assert digest(llm) == "cd6f4f5dcec10240bec72bea9152cf420c08c9ca8d507bd0fdca5f0df7308fdd"
 
 
+def test_the_plain_llm_gets_the_basic_prompt_it_always_had():
+    """The baseline of the evaluation: the request of the planner from before it was tuned, byte for byte."""
+    llm = FakeLLM("tk(1);")
+    tuned = Planner(llm, model="m", thinking=False)
+    plain = tuned.as_plain()
+    assert plain.plan("Fly 1 m forward", STATE, HISTORY).text == "tk(1);" and not tuned.plain
+    assert digest(llm) == "09fa50b3ee4874472936e02911c6783b51e12ccfa34acfd77d19df6ce854ebc9"
+    assert plain.with_effort("low").plain and plain.with_envelope(Envelope()).plain
+    with pytest.raises(ValueError, match="one try"):
+        plain.plan("Fly 1 m forward", STATE, HISTORY, ("mf(9);", "too far"))
+
+
 def test_a_long_conversation_is_shown_from_its_last_commands():
     text = situation("Again", STATE, HISTORY * 20)
     assert text.count("ago") == 12 and text.count("mu(0.2);") == 12  # each with its result, none cut in half

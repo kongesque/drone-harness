@@ -34,7 +34,7 @@ def fly(part: int) -> list[dict]:
     scenarios = load_scenarios()[part::PARTS]
     planner = Planner(reference_client([s.reference_plans[0] for s in scenarios]), model="reference")
     with tempfile.TemporaryDirectory() as folder:
-        runner = BaselineRunner(planner, scenarios, repetitions=1, one_shot=True, runtime_dir=Path(folder),
+        runner = BaselineRunner(planner, scenarios, repetitions=1, plan="context", runtime_dir=Path(folder),
                                 envelope=Envelope(max_height_m=3.0))
         runner.run()
         return read_lines(runner.folder / "results.jsonl")

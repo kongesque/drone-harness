@@ -48,7 +48,7 @@ export function comparedModels(compared: readonly ComparedModel[], available: re
     ...compared,
     ...available
       .filter((model) => !known.has(model.id))
-      .map(({ id, local }) => ({ id, local, quickCheck: false, harness: null, firstPlan: null })),
+      .map(({ id, local }) => ({ id, local, quickCheck: false, plain: null, context: null, harness: null })),
   ]
 }
 
@@ -68,12 +68,19 @@ export function runDate(run: Pick<EvaluationRun, 'id' | 'started'>, locale?: str
   return date.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-export const PLAN_LABEL: Record<PlanSetting, string> = { harness: 'Harness', 'first-plan': 'One-shot' }
+/** The plan settings, each with one layer more than the one before. */
+export const PLANS: readonly { value: PlanSetting; label: string }[] = [
+  { value: 'plain', label: 'Plain LLM' },
+  { value: 'context', label: 'LLM + Context' },
+  { value: 'harness', label: 'Harness' },
+]
 
-/** "deepseek-v4-pro", or "deepseek-v4-pro, one-shot": what a run flew. */
+/** "deepseek-v4-pro", or "deepseek-v4-pro, plain LLM": what a run flew. `one_shot` is in runs from before the plain LLM. */
 export function runTitle(run: Pick<EvaluationRun, 'suite' | 'mode' | 'model'> & { thinking?: EvaluationRun['thinking'] }): string {
   return [
     run.model ? modelName(run.model) : 'Unknown model',
+    run.mode === 'plain' && 'plain LLM',
+    run.mode === 'context' && 'LLM + context',
     run.mode === 'one_shot' && 'one-shot',
     run.thinking && run.thinking !== 'instant' && `${run.thinking} thinking`,
     run.suite === 'full' && 'full lengths',

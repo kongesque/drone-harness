@@ -192,6 +192,7 @@ class Planner:
         # can use the whole budget before any answer is written. Off unless asked for.
         thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
         self.effort = "high" if thinking else "instant"  # high is DeepSeek's own default
+        self.plain = False
 
     def with_model(self, model: str) -> Planner:
         """This planner on another model, sharing its client. For one run."""
@@ -217,6 +218,13 @@ class Planner:
             return self
         planner = copy.copy(self)
         planner.effort = effort
+        return planner
+
+    def as_plain(self) -> Planner:
+        """This planner as a plain LLM, the evaluation's baseline: a basic prompt with the raw state and
+        history, answered with the plan alone. For one try only: it takes no refused or doubted plan."""
+        planner = copy.copy(self)
+        planner.plain = True
         return planner
 
     def _complete(self, purpose: str, messages: list[dict], *, max_tokens: int, **extra) -> tuple[str, LLMCall]:
@@ -247,6 +255,15 @@ class Planner:
         """Plan the request from the situation in words. The reply first works out the parts of the request,
         then writes the plan. `refused` is the last plan and why the drone cannot fly it, `doubted` the last
         plan and why it may not be the one asked for."""
+        if self.plain:
+            if refused or doubted:
+                raise ValueError("The plain planner has one try.")
+            user = f"{_context(state, history)}\n\nOperator request:\n{task}"
+            raw, call = self._complete("plan", [{"role": "system", "content": _prompt("plain.txt", self.envelope)},
+                                                {"role": "user", "content": user}], max_tokens=400)
+            draft = parse_draft(raw)
+            draft.call = call
+            return draft
         messages = [{"role": "system", "content": _prompt("planner.txt", self.envelope, short=True)},
                     *_examples(self.envelope),
                     {"role": "user", "content": situation(task, state, history)}]

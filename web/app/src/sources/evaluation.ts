@@ -33,7 +33,7 @@ export interface EvaluationRun extends Scores {
   id: string
   status: EvaluationStatus
   suite: 'tt' | 'full'
-  mode: 'agentic' | 'one_shot' | null
+  mode: 'agentic' | 'context' | 'plain' | 'one_shot' | null
   model: string | null
   /** The planner's thinking level; null in runs from before it was recorded. */
   thinking: ThinkingEffort | null
@@ -109,8 +109,9 @@ export interface ComparedModel {
   local: boolean
   /** The scores are from the newest quick check, a few flights only, because there is no run of its own. */
   quickCheck: boolean
+  plain: Scores | null
+  context: Scores | null
   harness: Scores | null
-  firstPlan: Scores | null
 }
 
 export interface Comparison {
@@ -180,7 +181,7 @@ export async function fetchRuns(fetcher: typeof fetch = fetch): Promise<Evaluati
     active: body.active ?? null,
     model: typeof body.model === 'string' && body.model ? body.model : null,
     thinking: body.thinking ?? null,
-    plan: body.plan === 'first-plan' ? 'first-plan' : 'harness',
+    plan: body.plan ?? 'harness',
     runs: body.runs ?? [],
   }
 }

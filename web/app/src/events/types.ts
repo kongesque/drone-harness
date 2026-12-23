@@ -188,8 +188,11 @@ interface Base {
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
 export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
-/** What an evaluation run flies: the whole harness (check, correct, replan), or the first plan as written. */
-export type PlanSetting = 'harness' | 'first-plan'
+/**
+ * What an evaluation run flies. `plain`: a basic prompt, one try. `context`: the harness's planner, one try.
+ * `harness`: also a check of the plan, correction and replanning.
+ */
+export type PlanSetting = 'plain' | 'context' | 'harness'
 
 export interface SessionStartedEvent extends Base {
   type: 'session.started'
@@ -559,8 +562,7 @@ export type ClientMessage =
   | { type: 'chat.delete_all' }
   /**
    * On an evaluation server: start a run, quick (one scenario of each category) or full (every
-   * scenario 5 times). `plan` flies the whole harness or the model's first plan only; without it the
-   * server's own setting holds. Local models (`ollama/...`) run with thinking off.
+   * scenario 3 times). Without `plan`, the server's own setting holds. Local models (`ollama/...`) run with thinking off.
    */
   | {
       type: 'benchmark.start'

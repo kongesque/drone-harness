@@ -46,11 +46,13 @@ def main(argv: list[str] | None = None) -> int:
                           help="With --baseline: start a run right away with the options below (no UI needed)")
     baseline.add_argument("--suite", choices=("tt", "full"), default="tt",
                           help="tt: lengths x0.5 for the TT (default); full: upstream Talk-to-Fly lengths")
-    baseline.add_argument("--repetitions", type=int, default=5, help="With --start: runs of each scenario (default %(default)s)")
+    baseline.add_argument("--repetitions", type=int, default=3, help="With --start: runs of each scenario (default %(default)s)")
     baseline.add_argument("--categories", default="simple,compound,complex",
                           help="Comma-separated scenario categories (default %(default)s)")
     baseline.add_argument("--limit", type=int, help="With --start: only the first N scenarios (for a quick check)")
-    baseline.add_argument("--one-shot", action="store_true", help="Fly the first plan: no correction and no replanning")
+    baseline.add_argument("--plan", choices=("plain", "context", "harness"), default="harness",
+                          help="plain: a basic prompt, one try; context: the harness's planner, one try; "
+                               "harness: also correction and replanning (default)")
     baseline.add_argument("--regrade", type=Path, metavar="FOLDER",
                           help="Re-grade a finished baseline folder from its stored ground truth, then exit")
     baseline.add_argument("--time-scale", type=float, default=0.1,
@@ -200,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             host = BenchmarkHost(planner, runtime_dir=ROOT / "runtime", envelope=envelope, suite=args.suite,
                                  categories=tuple(c.strip() for c in args.categories.split(",") if c.strip()),
-                                 time_scale=args.time_scale, one_shot=args.one_shot,
+                                 time_scale=args.time_scale, plan=args.plan,
                                  on_session=lambda s: setattr(app, "session", s), on_done=finished)
         except ValueError as exc:
             app.shutdown()

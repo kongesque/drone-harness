@@ -4,8 +4,9 @@
     .venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --fly
 
 `tuning/development.json` was used to choose the harness's planning steps, `tuning/validation.json` to
-check them, and `tuning/check.json` to check the later ones. Each command is planned by the real session, with the harness and one-shot. Only the
-plan is graded, which takes no flight: its path must follow a reference plan as in `eval/strict.py`,
+check them, and `tuning/check.json` to check the later ones. Each command is planned by the real
+session, with the harness and with its planner alone (context: one try, no correction). `--setting plain`
+is the evaluation's plain LLM. Only the plan is graded, which takes no flight: its path must follow a reference plan as in `eval/strict.py`,
 turn and hover as long, and not take off in the air. Commands of the category "unclear" lack a detail or
 cannot be flown, so there the planner has to ask; they are counted apart. `--fly` flies every plan in the
 simulator with the evaluation's own runner and grading instead.
@@ -88,7 +89,7 @@ def grade_plan(dsl: str | None, s: Scenario) -> bool:
             and hovered >= s.oracle["min_hover_s"])
 
 
-def plan_only(planner, s: Scenario, one_shot: bool) -> dict:
+def plan_only(planner, s: Scenario, setting: str) -> dict:
     """The plan the session would fly for a command, from the state the evaluation starts it in."""
     drone = TelloDriver.open("sim", time_scale=TIME_SCALE / 20, seed=stable_seed(s.id, 1))
     drone.connect()
@@ -99,7 +100,7 @@ def plan_only(planner, s: Scenario, one_shot: bool) -> dict:
         drone.tello.teleport(x_m=x, y_m=y, z_m=init["altitude_m"], yaw_deg=init["heading_deg"])
         drone.set_position_estimate(x, y)
     session = FlightSession(drone, planner=planner, envelope=Envelope(**ENVELOPE), interactive=False,
-                            one_shot=one_shot)
+                            one_shot=setting != "harness")
     session.history = [{"role": "assistant", "kind": "history_seed", "content": line} for line in s.visible_history]
     run = Run(1, s.command, "operator", model=planner.model, effort=planner.effort)
     dsl = session._plan(run)
@@ -114,9 +115,9 @@ def plan_only(planner, s: Scenario, one_shot: bool) -> dict:
             "events": [e for e in events if e["type"].startswith(("llm.", "plan.", "system."))]}
 
 
-def fly(planner, scenarios: list[Scenario], one_shot: bool) -> list[dict]:
+def fly(planner, scenarios: list[Scenario], setting: str) -> list[dict]:
     with tempfile.TemporaryDirectory() as folder:
-        runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=TIME_SCALE, one_shot=one_shot,
+        runner = BaselineRunner(planner, scenarios, repetitions=1, time_scale=TIME_SCALE, plan=setting,
                                 envelope=Envelope(**ENVELOPE), runtime_dir=Path(folder))
         result = runner.run()
         if result["error"]:
@@ -140,7 +141,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True, help="deepseek-flash, or ollama/<name>")
     parser.add_argument("--set", default="development", choices=("development", "validation", "check"))
-    parser.add_argument("--setting", choices=("harness", "one-shot"), help="only this one")
+    parser.add_argument("--setting", choices=("plain", "context", "harness"), help="only this one")
     parser.add_argument("--fly", action="store_true", help="fly the plans in the simulator")
     parser.add_argument("--out", type=Path, help="write every plan and its grade to this file")
     args = parser.parse_args()
@@ -152,15 +153,14 @@ def main():
     if is_local(args.model):
         OllamaClient().load(args.model)  # so that loading is not timed
     scenarios, results = load(args.set), {}
-    for setting in [args.setting] if args.setting else ["one-shot", "harness"]:
-        one_shot = setting == "one-shot"
-        results[setting] = (fly(planner, scenarios, one_shot) if args.fly
-                            else [plan_only(planner, s, one_shot) for s in scenarios])
+    for setting in [args.setting] if args.setting else ["context", "harness"]:
+        results[setting] = (fly(planner, scenarios, setting) if args.fly else
+                            [plan_only(planner.as_plain() if setting == "plain" else planner, s, setting) for s in scenarios])
         report(setting, results[setting], scenarios)
     if len(results) == 2:
-        pairs = [(a["ok"], b["ok"]) for a, b, s in zip(results["one-shot"], results["harness"], scenarios)
+        pairs = [(a["ok"], b["ok"]) for a, b, s in zip(results["context"], results["harness"], scenarios)
                  if s.reference_plans]
-        print(f"harness against one-shot: {pairs.count((False, True))} fixed, {pairs.count((True, False))} broken")
+        print(f"harness against context: {pairs.count((False, True))} fixed, {pairs.count((True, False))} broken")
     if args.out:
         args.out.write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")
 

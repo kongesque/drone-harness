@@ -112,7 +112,7 @@ def scenario(name):
 
 
 def test_a_model_run_goes_on_and_repeats_only_what_the_server_spoilt(tmp_path):
-    options = dict(repetitions=1, time_scale=speed(0.01), one_shot=True, runtime_dir=tmp_path, folder=tmp_path / "m", resume=True)
+    options = dict(repetitions=1, time_scale=speed(0.01), plan="context", runtime_dir=tmp_path, folder=tmp_path / "m", resume=True)
     scenarios = [scenario("a"), scenario("b"), scenario("c")]
     first = BaselineRunner(planner("tk(1);", ""), scenarios, **options)  # the third request fails: no reply is left
     result = first.run()
@@ -129,7 +129,7 @@ def test_a_model_run_goes_on_and_repeats_only_what_the_server_spoilt(tmp_path):
 
 
 def test_a_run_stops_when_the_model_server_is_gone(tmp_path):
-    runner = BaselineRunner(planner(), [scenario(str(i)) for i in range(9)], repetitions=1, time_scale=speed(0.01), one_shot=True,
+    runner = BaselineRunner(planner(), [scenario(str(i)) for i in range(9)], repetitions=1, time_scale=speed(0.01), plan="context",
                             runtime_dir=tmp_path, max_failed_requests=2)
     result = runner.run()
     assert result["status"] == "error" and result["completed"] == 2 and "failed 2 episodes in a row" in result["error"]
@@ -146,13 +146,25 @@ def test_the_whole_comparison_with_a_stub_model(tmp_path, monkeypatch, capsys):
     said = capsys.readouterr().out
     assert "harness: 2/2" in said and "Send this file now" in said and "PROBLEM" not in said
     names = zipfile.ZipFile(tmp_path / "results-deepseek-flash.zip").namelist()
-    assert {"deepseek-flash/harness/results.csv", "deepseek-flash/first-plan/config.json"} <= set(names)
-    assert "| deepseek-flash | Harness |" in (tmp_path / "summary.md").read_text("utf-8")
+    assert {"deepseek-flash/harness/results.csv", "deepseek-flash/context/config.json", "deepseek-flash/plain/config.json"} <= set(names)
+    table = (tmp_path / "summary.md").read_text("utf-8")
+    assert [table.index(f"| deepseek-flash | {name} |") for name in models.SETTINGS.values()] == sorted(
+        table.index(f"| deepseek-flash | {name} |") for name in models.SETTINGS.values())
+    modes = {s: json.loads((tmp_path / "deepseek-flash" / s / "config.json").read_text("utf-8")) for s in models.SETTINGS}
+    assert [(c["mode"], c["strategy"]) for c in modes.values()] == [
+        ("plain", "rule_based"), ("context", "rule_based"), ("agentic", "llm_replan")]
     config = json.loads((tmp_path / "deepseek-flash" / "harness" / "config.json").read_text("utf-8"))
     assert config["strategy"] == "llm_replan" and config["computer"]["python"]
     # Again: nothing left to fly, and it says so.
     assert models.run_models(["deepseek-flash"], tmp_path, repetitions=1, limit=2, time_scale=speed(0.01)) == 0
     assert "already finished" in capsys.readouterr().out
+
+
+def test_a_folder_is_not_gone_on_with_in_another_plan_setting(tmp_path):
+    options = dict(repetitions=1, time_scale=speed(0.01), runtime_dir=tmp_path, folder=tmp_path / "m", resume=True)
+    BaselineRunner(planner(), [scenario("a")], plan="context", **options)
+    with pytest.raises(ValueError, match="mode changed"):
+        BaselineRunner(planner(), [scenario("a")], plan="plain", **options)
 
 
 def test_a_missing_ollama_is_explained(tmp_path, monkeypatch, capsys):

@@ -13,9 +13,9 @@ from typing import Callable
 
 from drone_harness.eval.catalog import HOW_TO_FIX, NO_KEY, OLLAMA_FAULTS, ModelCatalog
 from drone_harness.eval.experiments import FeedbackResults
-from drone_harness.eval.models import MAX_FAILED_REQUESTS, SETTINGS, _provider
+from drone_harness.eval.models import MAX_FAILED_REQUESTS, REPETITIONS, _provider
 from drone_harness.eval.results import RUN_ID
-from drone_harness.eval.runner import BaselineRunner
+from drone_harness.eval.runner import PLANS, BaselineRunner
 from drone_harness.eval.scenarios import CATEGORIES, load_scenarios, quick_scenarios
 from drone_harness.flight.dsl import Envelope
 from drone_harness.planner import OllamaClient, create_planner, is_local
@@ -23,12 +23,12 @@ from drone_harness.planner.llm import MODELS
 from drone_harness.planner.ollama import PREFIX
 
 # What the page offers, and the repetitions of each: quick is one scenario of each category.
-SIZES = {"quick": 1, "full": 5}
+SIZES = {"quick": 1, "full": REPETITIONS}
 
 
 class BenchmarkHost:
     def __init__(self, planner, *, runtime_dir: Path, envelope: Envelope | None = None, suite: str = "tt",
-                 categories: tuple[str, ...] = CATEGORIES, time_scale: float = 0.1, one_shot: bool = False,
+                 categories: tuple[str, ...] = CATEGORIES, time_scale: float = 0.1, plan: str = "harness",
                  on_session: Callable | None = None, on_done: Callable[[BaselineRunner, dict], None] | None = None,
                  catalog: ModelCatalog | None = None):
         """`planner` is the server's own; None when it has no API key, and then only local models fly."""
@@ -46,7 +46,7 @@ class BenchmarkHost:
         self.suite = suite
         self.categories = categories
         self.time_scale = time_scale
-        self.one_shot = one_shot
+        self.plan = plan
         self.on_session = on_session
         self.on_done = on_done or (lambda runner, result: None)
         self.on_finish: Callable[[], None] | None = None
@@ -100,9 +100,9 @@ class BenchmarkHost:
         return (planner if effort is None else planner.with_effort(effort)), digest
 
     def start(self, *, model: str | None = None, effort: str | None = None, plan: str | None = None,
-              quick: bool = False, limit: int | None = None, repetitions: int = 5) -> BaselineRunner:
+              quick: bool = False, limit: int | None = None, repetitions: int = REPETITIONS) -> BaselineRunner:
         """Starts a run in the background. Raises ValueError, with a reason, when it cannot.
-        `plan` is one of SETTINGS (default: the server's own); `quick` flies one scenario of each category."""
+        `plan` is one of PLANS (default: the server's own); `quick` flies one scenario of each category."""
         busy = "A run is going. Stop it first."
         if self.running:
             raise ValueError(busy)
@@ -110,7 +110,7 @@ class BenchmarkHost:
             raise ValueError("Repetitions must be at least 1.")
         if limit is not None and limit < 1:
             raise ValueError("Limit must be at least 1.")
-        if plan is not None and (not isinstance(plan, str) or plan not in SETTINGS):
+        if plan is not None and (not isinstance(plan, str) or plan not in PLANS):
             raise ValueError(f"Unknown plan setting {plan!r}.")
         # Ollama is asked here, before the lock: a slow answer must not hold up the page.
         planner, digest = self._planner(model, effort)
@@ -129,7 +129,7 @@ class BenchmarkHost:
                 raise ValueError(busy)
             try:
                 runner = BaselineRunner(planner, scenarios, repetitions=repetitions, time_scale=self.time_scale,
-                                        one_shot=self.one_shot if plan is None else SETTINGS[plan], envelope=self.envelope,
+                                        plan=plan or self.plan, envelope=self.envelope,
                                         speed_cm_s=self.envelope.speed_cm_s, runtime_dir=self.runtime_dir,
                                         on_session=self.on_session, suite=self.suite, **options)
             except FileExistsError:

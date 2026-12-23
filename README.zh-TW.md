@@ -118,7 +118,7 @@ cd server
 
 - **Models** 顯示 3D 模擬器，並比較各模型使用完整流程（Harness）與單次規劃（One-shot，直接飛第一個計畫）
   的結果。按 **New run**，選擇模型、計畫、思考程度與規模（Quick check：3 次飛行；Full：
-  75 個情境 × 5 次），再按 **Start** 即可觀看飛行。點開一次執行可查看分數與每次飛行失敗的原因，
+  75 個情境 × 3 次），再按 **Start** 即可觀看飛行。點開一次執行可查看分數與每次飛行失敗的原因，
   也可以刪除它。
 - **Feedback** 顯示模擬故障的實驗結果。
 
@@ -128,7 +128,7 @@ cd server
 
 ```bash
 cd server
-.venv/bin/python -m drone_harness --baseline --start                            # 完整：75 個情境 × 5 次
+.venv/bin/python -m drone_harness --baseline --start                            # 完整：75 個情境 × 3 次
 .venv/bin/python -m drone_harness --baseline --start --limit 3 --repetitions 1  # 快速檢查
 DRONE_HARNESS_MODEL=deepseek-v4-pro .venv/bin/python -m drone_harness --baseline --start  # 換模型
 DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start             # 開啟思考
@@ -137,7 +137,7 @@ DRONE_HARNESS_THINKING=1 .venv/bin/python -m drone_harness --baseline --start   
 執行結束時終端機會印出分數；按 Ctrl+C 可停止。若開著網頁介面，Evaluation 頁面也會顯示這次執行。
 
 結果存放在 `server/runtime/baselines/<時間戳記>/`。更多選項（`--suite full`、`--categories`、
-`--one-shot`、`--regrade`）請見 [server README](server/README.md#baseline-evaluation)。
+`--plan`、`--regrade`）請見 [server README](server/README.md#baseline-evaluation)。
 
 ## 規則
 

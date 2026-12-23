@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from drone_harness.eval.feedback import LABELS, MISSIONS, PAD_MISSIONS, PAD_TESTS, REPEATS, TESTS, summarise
-from drone_harness.eval.models import LOCAL_MODELS, SETTINGS, folder_name
+from drone_harness.eval.models import LOCAL_MODELS, REPETITIONS, SETTINGS, folder_name
 from drone_harness.eval.results import RUN_ID, folders, number, read_object, read_records, scores, text
 from drone_harness.eval.scenarios import load_scenarios
 from drone_harness.mission import STRATEGIES
@@ -17,7 +17,6 @@ from drone_harness.planner import is_local
 from drone_harness.planner.llm import MODELS
 from drone_harness.planner.ollama import PREFIX
 
-FULL_REPETITIONS = 5
 MAX_FEEDBACK_RUNS = 50
 
 
@@ -39,7 +38,7 @@ def _settings(folder: Path) -> tuple[str, dict] | None:
 
 
 def comparison(root: Path) -> dict:
-    """The model comparison: each model's scores in both settings. A model without a run of its own
+    """The model comparison: each model's scores in every setting. A model without a run of its own
     has the newest quick check it was in, which is only a few flights."""
     full: dict[str, dict] = {}
     # A zip opened in the file manager can end up in a folder of the zip's name.
@@ -59,8 +58,8 @@ def comparison(root: Path) -> dict:
     for model in [*known, *sorted((set(full) | set(quick)) - set(known))]:
         found = full.get(model) or quick.get(model) or {}
         rows.append({"id": model, "local": is_local(model), "quickCheck": bool(found) and model not in full,
-                     "harness": found.get("harness"), "firstPlan": found.get("first-plan")})
-    return {"flights": len(load_scenarios()) * FULL_REPETITIONS, "models": rows}
+                     **{setting: found.get(setting) for setting in SETTINGS}})
+    return {"flights": len(load_scenarios()) * REPETITIONS, "models": rows}
 
 
 # ---- feedback -------------------------------------------------------------------

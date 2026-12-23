@@ -33,6 +33,9 @@ CSV_FIELDS = ["index", "repetition", "scenario", "category", "passed", "strict_p
 # What must match for a run to go on: anything else would mix two experiments in one table.
 RESUME_KEYS = ("mode", "suite", "model", "thinking", "repetitions", "time_scale", "speed_cm_s", "envelope",
                "scenarios", "provider", "strategy")
+# What a run flies, each with one layer more than the one before: a plain LLM's plan, a plan made with the
+# harness's planner (both as written, from one try), and the whole harness. The value is the run's `mode`.
+PLANS = {"plain": "plain", "context": "context", "harness": "agentic"}
 HUNG_EPISODE_S = 1800.0  # an episode that takes this long, the model's time included, is ended
 
 
@@ -63,21 +66,21 @@ class FlightClock:
 
 
 class BaselineRunner:
-    def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 5, time_scale: float = 0.1,
-                 one_shot: bool = False, envelope: Envelope | None = None, speed_cm_s: int = 50,
+    def __init__(self, planner, scenarios: list[Scenario], *, repetitions: int = 3, time_scale: float = 0.1,
+                 plan: str = "harness", envelope: Envelope | None = None, speed_cm_s: int = 50,
                  runtime_dir: Path, on_session=None, suite: str = "tt", strategy: str | None = None,
                  folder: Path | None = None, resume: bool = False, provider: dict | None = None,
                  max_failed_requests: int | None = None, on_episode=None, prepare=None):
-        """`folder` is where results go (default: a new one named by the time). With `resume`, a run
+        """`plan` is one of PLANS. `folder` is where results go (default: a new one named by the time). With `resume`, a run
         already there goes on: finished episodes are kept, those spoilt by a failed request are flown
         again. `provider` describes the model server for the record. After `max_failed_requests`
         episodes in a row whose request failed, the run stops with an error. `prepare` is called once
         before the first episode and is not timed; if it fails, the run ends with that error."""
-        self.planner = planner
+        self.planner = planner.as_plain() if plan == "plain" else planner
         self.scenarios = scenarios
         self.repetitions = repetitions
         self.time_scale = time_scale
-        self.one_shot = one_shot
+        self.one_shot = one_shot = plan != "harness"
         self.envelope = envelope or Envelope()
         self.speed_cm_s = speed_cm_s
         self.suite = suite
@@ -95,7 +98,7 @@ class BaselineRunner:
         self.session: FlightSession | None = None
         self._started = time.time()
         self.progress = {
-            "status": "running", "mode": "one_shot" if one_shot else "agentic", "suite": suite,
+            "status": "running", "mode": PLANS[plan], "suite": suite,
             "model": getattr(planner, "model", None), "thinking": getattr(planner, "effort", None),
             "started": self._started, "scenario_count": len(scenarios),
             "repetitions": repetitions, "total": len(scenarios) * repetitions, "completed": 0,

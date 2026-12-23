@@ -16,8 +16,7 @@ You need Windows 11, about 30 GB of free disk space, and an NVIDIA GPU with 8 GB
 5. Double-click `server\scripts\run-models.bat`.
 
 It downloads six models (26 GB), checks each one on three scenarios, and then flies the full
-suite: 75 scenarios × 5, with the harness and with one-shot planning. That is 750
-flights per model. Leave the computer on and plugged in. The window shows the time left.
+suite: 75 scenarios × 3, in three plan settings. That is 675 flights per model. Leave the computer on and plugged in. The window shows the time left.
 
 | You see | Do this |
 |---|---|
@@ -61,7 +60,7 @@ written later as a fresh set for the changes after that. From `server/`:
 .venv/bin/python scripts/tune-planning.py --model ollama/qwen3.5:2b-q4_K_M --set validation
 ```
 
-It plans each command with one-shot and with the harness and grades the plan without flying it, which
+It plans each command with the harness and with its planner alone, and grades the plan without flying it, which
 takes minutes; `--fly` flies it. Both gave the same grade for 279 of 280 plans.
 
 ## See the results in the web UI
@@ -75,18 +74,26 @@ From `server/`, start the evaluation server and open the web UI's **Evaluation**
 **Models** and **Feedback** read the results folders, also while an experiment is still running.
 There is nothing to import: extract a `results-<model>.zip` from the other computer into
 `server/runtime/models/` and its model shows up. A model that has only flown the quick check shows
-counts, such as 3 / 3, and gets a percentage when all 375 flights are in.
+counts, such as 3 / 3, and gets a percentage when all 225 flights of a setting are in.
 
 **New run** on that page flies a single run to watch in 3D. Its result is listed on the page but is
 not part of the comparison.
 
 ## What is measured
 
-**Models.** The 75 Talk-to-Fly scenarios at TT scale, five times each, without faults, thinking off.
-*Harness* is the whole pipeline: plan, flight-area check, a comparison with the request, a plan
-sent back with the reason when one of these finds something, step checks, replanning.
-*One-shot* planning flies the model's first plan as written, with the step checks but no correction or
-replanning; its results are in the `first-plan` folders. The main score needs both the Talk-to-Fly
+**Models.** The 75 Talk-to-Fly scenarios at TT scale, three times each, without faults, thinking off, in
+three settings. Each one adds a layer to the one before, so the table shows what each layer brings.
+
+| Setting | Folder | What the model gets | What happens to its plan |
+|---|---|---|---|
+| Plain LLM | `plain` | A basic prompt, with the drone's state and the earlier commands as raw data | One try, flown as written |
+| LLM + Context | `context` | The same facts worked out in words by code, solved examples, and the task to write the parts of the request before the plan | One try, flown as written |
+| Harness | `harness` | The same as LLM + Context | Compared with the request and sent back with the reason when something is wrong; replanning when a step fails |
+
+In all three, a plan outside the flight limits is never flown, and the executor checks each step.
+The plain prompt is the project's planner from before it was tuned, and stays as it is.
+Three repeats are enough because the models run at temperature 0 and nearly repeat themselves: they
+show how steady a model is, and do not count as new commands. The main score needs both the Talk-to-Fly
 requirements and a flown path that follows a reference plan (see
 [the baseline](../server/README.md#baseline-evaluation)). Empty and unreadable replies are counted
 apart, so a setup fault does not look like a bad model.

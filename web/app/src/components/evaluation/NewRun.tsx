@@ -2,16 +2,11 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Picker, type PickerChoice } from '@/components/ui/picker'
 import type { PlanSetting, ThinkingEffort } from '@/events/types'
-import { PLAN_LABEL } from '@/lib/evaluation'
+import { PLANS } from '@/lib/evaluation'
 import { modelName } from '@/lib/models'
 import { fetchModels, type AvailableModel, type EvaluationList } from '@/sources/evaluation'
 import { Choices, Row } from './parts'
 import { request, usePolled } from './server'
-
-const PLANS: readonly { value: PlanSetting; label: string }[] = [
-  { value: 'harness', label: PLAN_LABEL.harness },
-  { value: 'first-plan', label: PLAN_LABEL['first-plan'] },
-]
 
 const THINKING: readonly { value: ThinkingEffort; label: string }[] = [
   { value: 'instant', label: 'Instant' },
@@ -22,7 +17,7 @@ const THINKING: readonly { value: ThinkingEffort; label: string }[] = [
 
 const SIZES = [
   { value: 'quick', label: 'Quick check', note: '3 flights' },
-  { value: 'full', label: 'Full', note: '375 flights' },
+  { value: 'full', label: 'Full', note: '225 flights' },
 ] as const
 
 type Size = (typeof SIZES)[number]['value']

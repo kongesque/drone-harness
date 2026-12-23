@@ -97,15 +97,15 @@ def test_a_local_model_is_loaded_flown_and_unloaded(ollama, sim_drone, tmp_path)
         assert post({**start, "thinking": "high"}) == (409, {"accepted": False, "reason": "Local models run with thinking off."})
         missing = post({**start, "model": {"id": "ollama/gemma4:e2b-it-qat"}})
         assert missing[0] == 409 and "ollama pull gemma4:e2b-it-qat" in missing[1]["reason"]
-        assert post({**start, "plan": "first-plan", "thinking": "instant"}) == (202, {"accepted": True})
+        assert post({**start, "plan": "plain", "thinking": "instant"}) == (202, {"accepted": True})
         wait_until_done(host)
         [run] = get("/api/ui/benchmarks")[1]["runs"]
-        assert (run["status"], run["mode"], run["model"], run["completed"]) == ("completed", "one_shot", SMALL, 3)
+        assert (run["status"], run["mode"], run["model"], run["completed"]) == ("completed", "plain", SMALL, 3)
         assert run["loadingModel"] is False
         calls = [(path, body.get("keep_alive")) for path, body in ollama.requests if path != "/api/show"]
         assert calls[0] == ("/api/generate", "30m") and calls[-1] == ("/api/generate", 0)  # loaded, then unloaded
         chats = [body for path, body in ollama.requests if path == "/api/chat"]
-        assert len(chats) == 3 and not any(body["think"] for body in chats)  # the first plan only
+        assert len(chats) == 3 and not any(body["think"] for body in chats)  # one try each
         config = json.loads((host.runner.folder / "config.json").read_text("utf-8"))
         assert config["provider"]["digest"] == "a1"
     finally:
@@ -142,8 +142,8 @@ def test_a_model_that_cannot_be_used_is_refused_and_nothing_is_left(tmp_path):
 
 
 def test_a_request_without_a_plan_setting_keeps_the_servers_own(tmp_path):
-    host = new_host(deepseek(), tmp_path, one_shot=True, categories=("simple",))
-    assert host.start_size("quick").progress["mode"] == "one_shot"
+    host = new_host(deepseek(), tmp_path, plan="context", categories=("simple",))
+    assert host.start_size("quick").progress["mode"] == "context"
     wait_until_done(host)
     while host.runner.folder.name == time.strftime("%Y%m%d_%H%M%S"):
         time.sleep(0.05)
@@ -153,7 +153,7 @@ def test_a_request_without_a_plan_setting_keeps_the_servers_own(tmp_path):
 
 # ---- the model comparison's results ------------------------------------------
 
-def write_run(folder, model, completed, strict, total=375, **summary):
+def write_run(folder, model, completed, strict, total=225, **summary):
     folder.mkdir(parents=True)
     (folder / "config.json").write_text(json.dumps({"model": model}))
     (folder / "summary.json").write_text(json.dumps({
@@ -162,20 +162,21 @@ def write_run(folder, model, completed, strict, total=375, **summary):
 
 
 def test_the_comparison_prefers_full_runs_and_marks_quick_checks(tmp_path):
-    write_run(tmp_path / "deepseek-flash" / "harness", "deepseek-flash", 375, 300)
-    write_run(tmp_path / "deepseek-flash" / "first-plan", "deepseek-flash", 40, 30, status="running")
+    write_run(tmp_path / "deepseek-flash" / "harness", "deepseek-flash", 225, 180)
+    write_run(tmp_path / "deepseek-flash" / "plain", "deepseek-flash", 40, 30, status="running")
     for day, strict in (("20260101_100000", 0), ("20260102_100000", 2)):
         for model in ("deepseek-flash", SMALL):
             write_run(tmp_path / "quick-check" / day / folder_name(model) / "harness", model, 3, strict, total=3)
-    write_run(tmp_path / "results-other-1b" / "other-1b" / "harness", "ollama/other:1b", 375, 1)  # an unpacked zip
+    write_run(tmp_path / "results-other-1b" / "other-1b" / "harness", "ollama/other:1b", 225, 1)  # an unpacked zip
     data = comparison(tmp_path)
     rows = {row["id"]: row for row in data["models"]}
-    assert data["flights"] == 375 and len(rows) == 3 + len(LOCAL_MODELS) and list(rows)[-1] == "ollama/other:1b"
+    assert data["flights"] == 225 and len(rows) == 3 + len(LOCAL_MODELS) and list(rows)[-1] == "ollama/other:1b"
     flash = rows["deepseek-flash"]
-    assert not flash["quickCheck"] and flash["harness"]["strictPassed"] == 300 and flash["firstPlan"]["completed"] == 40
-    assert flash["harness"]["interval"] == (0.7566, 0.8374)
-    assert rows[SMALL]["quickCheck"] and rows[SMALL]["harness"]["strictPassed"] == 2 and rows[SMALL]["firstPlan"] is None
-    assert rows["deepseek-v4-pro"] == {"id": "deepseek-v4-pro", "local": False, "quickCheck": False, "harness": None, "firstPlan": None}
+    assert not flash["quickCheck"] and flash["harness"]["strictPassed"] == 180 and flash["plain"]["completed"] == 40
+    assert flash["harness"]["interval"] == (0.7429, 0.8470)
+    assert rows[SMALL]["quickCheck"] and rows[SMALL]["harness"]["strictPassed"] == 2 and rows[SMALL]["plain"] is None
+    assert rows["deepseek-v4-pro"] == {"id": "deepseek-v4-pro", "local": False, "quickCheck": False,
+                                       "plain": None, "context": None, "harness": None}
 
 
 def test_strange_model_folders_are_left_out(tmp_path):
