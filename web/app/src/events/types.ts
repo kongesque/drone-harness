@@ -129,6 +129,7 @@ export interface Interpretation {
 }
 
 export interface Plan {
+  /** Its own for each version: approving names the plan that was shown. */
   id: string
   /** 1 for the first plan; incremented by each revision. */
   version: number

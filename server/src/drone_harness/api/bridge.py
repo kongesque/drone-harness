@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import itertools
 import math
 import threading
@@ -175,6 +175,7 @@ class _Run:
     expected_final: PoseState | None = None
     start_pose: PoseState | None = None
     start_truth: dict | None = None
+    start_ref: float = 0.0   # the simulator's heading that counts as forward where the plan starts
 
 
 @dataclass
@@ -475,6 +476,9 @@ class ContractBridge:
                 if run.approved_t is None:  # a recovery goes on with the flight already under way
                     run.approved_t = self._now()
                     run.start_truth = self._truth()
+                    if run.start_truth:  # a takeoff counts from the heading it starts at
+                        run.start_ref = ((self.drone.yaw_reference or 0.0) if run.start_truth["flying"]
+                                         else run.start_truth["yaw"])
                 self._emit("plan.approved", runId=rid, planId=run.plan_id,
                            by="user" if e.get("by") == "operator" else "auto")
         elif kind == "task.started":
@@ -489,7 +493,7 @@ class ContractBridge:
             steps = compile_plan(e["dsl"])
         except PlanError:
             return
-        run.plan_id = f"p{run.id[1:]}"
+        run.plan_id = f"p{run.id[1:]}.{run.version}"
         run.tasks = [_Task(f"t{next(run.task_ids)}", step) for step in steps]
         # Takeoff resets the driver's position estimate and heading reference, so a plan
         # flown from the ground starts at the origin of a new takeoff frame.
@@ -501,7 +505,8 @@ class ContractBridge:
             start = PoseState()
         run.start_pose = start
         try:
-            run.expected_final = check_plan(steps, start, self.session.envelope).final
+            check = check_plan(steps, start, self.session.envelope)
+            run.expected_final = replace(check.final, x=check.path[-1][0], y=check.path[-1][1])
         except PlanError:
             run.expected_final = None
         self._emit("plan.created", runId=run.id,
@@ -516,6 +521,7 @@ class ContractBridge:
         kept, dsl = e["kept"], e["dsl"]
         run.corrections += 1
         run.version += 1
+        run.plan_id = f"p{run.id[1:]}.{run.version}"  # an approval of the plan before is not one of this
         self._emit("correction.chosen", runId=run.id, taskId=run.tasks[kept - 1].id, attempt=e["attempt"],
                    source="llm", kind="replan", rationale=f"New plan for the rest: {dsl}")
         run.tasks = run.tasks[:kept] + [_Task(f"t{next(run.task_ids)}", step, e["attempt"])
@@ -653,7 +659,7 @@ class ContractBridge:
         if not (end and start_truth and plan_end and plan_start):
             return None, None
         # The takeoff frame: forward along the heading at takeoff, angle `ref` in the simulator frame.
-        ref = math.radians(self.drone.yaw_reference or 0.0)
+        ref = math.radians(run.start_ref)
         df, dr = plan_end.x - plan_start.x, plan_end.y - plan_start.y
         want_x = start_truth["x"] + df * math.cos(ref) - dr * math.sin(ref)
         want_y = start_truth["y"] + df * math.sin(ref) + dr * math.cos(ref)
@@ -761,7 +767,9 @@ class ContractBridge:
                 s.submit(text, effort=thinking, model=model)
             elif kind in ("plan.approve", "plan.reject"):
                 prompt = s.prompt
-                if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run:
+                run = self._latest
+                if not prompt or prompt["kind"] != "approval" or self._run_of(message.get("runId")) is not s.run \
+                        or run is None or message.get("planId") != run.plan_id:
                     return False, "This plan is no longer waiting for approval."
                 s.reply(prompt["id"], approve=kind == "plan.approve")
             elif kind == "question.skip":

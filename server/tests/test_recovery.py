@@ -248,3 +248,80 @@ def test_on_the_real_drone_a_recovery_always_waits_for_the_operator(drone, monke
     assert session.run.result == ("completed" if approve else "failed")
     assert drone.flying != approve
     session.close()
+
+
+def test_an_old_approval_does_not_fly_a_recovery_plan(drone):
+    """The message that approved the first plan, sent again, names a plan that no longer waits."""
+    session, _ = start(drone, "tcw(90);mf(1);ld;", strategy="llm_replan", require_approval=True)
+    bridge = ContractBridge(session)
+
+    def waiting():
+        deadline = time.monotonic() + 5
+        while not session.prompt and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return [e["plan"]["id"] for e in bridge.events_after(0) if e["type"] in ("plan.created", "plan.revised")][-1]
+
+    drone.tello.inject(LOST_TURN)
+    session.submit_plan("Take off, turn right, go forward 1 m and land", PLAN)
+    first = waiting()
+    approve = {"type": "plan.approve", "runId": "r1", "planId": first}
+    assert bridge.handle(approve) == (True, None)
+    deadline = time.monotonic() + 5
+    while not session.run.recoveries and time.monotonic() < deadline:
+        time.sleep(0.01)
+    second = waiting()
+    assert second != first
+    for kind in ("plan.approve", "plan.reject"):
+        assert bridge.handle({**approve, "type": kind})[0] is False
+    assert session.prompt and "cw 90" not in drone.tello.log
+    assert bridge.handle({**approve, "planId": second}) == (True, None)
+    wait_idle(session)
+    assert session.run.result == "completed"
+    session.close()
+
+
+@pytest.mark.parametrize("reply, why", [
+    ("tk(0.4);tcw(90);mf(1);ld;", "already flying"),
+    ('l("Which way?|Left|Right");tcw(90);mf(1);ld;', "asks a question"),
+    ('l("Which way?");tcw(90);mf(1);ld;', "asks a question"),
+])
+def test_a_recovery_plan_is_checked_like_any_plan(drone, reply, why):
+    run, llm = fly(drone, reply, "tcw(90);mf(1);ld;")
+    assert run.result == "completed" and run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;"
+    assert why in llm.requests[1]["messages"][1]["content"]
+
+
+def test_a_recovery_plan_that_was_cut_off_is_not_flown(drone):
+    session, llm = start(drone, *["tcw(90);mf(1);"] * 9)
+    llm.finish = "length"
+    drone.tello.inject(LOST_TURN)
+    session.submit_plan("Take off, turn right, go forward 1 m and land", PLAN)
+    wait_idle(session)
+    assert session.run.result == "failed" and "its end is missing" in session.run.summary
+    assert "forward 100" not in drone.tello.log
+    session.close()
+
+
+def test_a_drone_that_lost_its_position_is_not_flown_sideways(drone, monkeypatch):
+    """Whatever the LLM says: no sensor knows from where."""
+    from drone_harness.flight import executor
+
+    run_step = executor.run_step
+
+    def lost(drone, step, *args):
+        result = run_step(drone, step, *args)
+        if step.name == "mf":
+            result.status, result.reason, result.left, result.lost = "deviated", "The position is lost", None, True
+        return result
+
+    monkeypatch.setattr(executor, "run_step", lost)
+    drone.tello.clear_fault()
+    session, llm = start(drone, "mb(1);ld;", "ld;")
+    session.submit_plan("Go forward and back", "tk(1);mf(1);mb(1);ld;")
+    wait_idle(session)
+    told = [r["messages"][1]["content"] for r in llm.requests]
+    assert '"still_to_fly_of_it": "not known"' in told[0] and '"position": "lost.' in told[0]
+    assert len(told) == 2 and "must not fly sideways" in told[1]
+    assert not drone.flying and not any(c.startswith("back") for c in drone.tello.log)
+    assert session.run.result == "failed"
+    session.close()

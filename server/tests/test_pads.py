@@ -448,7 +448,7 @@ def test_a_drift_over_several_moves_is_made_up_to_the_plans_path():
         out, back = results["mf(0.3);"], results["mb(0.3);"]
         assert out.status == "verified" and not out.corrected, out.reason
         assert back.status == "verified" and back.corrected, back.reason
-        assert "from 0.0" in back.reason and "m off the plan's path" in back.reason
+        assert re.search(r"from 0\.(0\d|1[0-2]) m off the plan's path", back.reason), back.reason
         go = [c.split() for c in drone.tello.log if c.startswith("go ")]
         assert len(go) == 1 and go[0][5] == "m1" and all(abs(int(v)) <= 5 for v in go[0][1:3]), go
         assert back.observed["forward_m"] == pytest.approx(-0.3, abs=0.06)

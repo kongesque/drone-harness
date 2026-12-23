@@ -121,12 +121,24 @@ def _question(text: str) -> Draft:
     return Draft("question", question, options=options[:MAX_OPTIONS])
 
 
+def _is_dsl(text: str) -> bool:
+    try:
+        compile_plan(text)
+    except PlanError:
+        return False
+    return not _QUESTION.match(text)
+
+
 def parse_draft(raw: str) -> Draft:
     """Normalise a planner reply to one DSL line or one question."""
     text = raw.strip().strip("`").strip()
     text = re.sub(r"^(?:dsl|text)\s*\n", "", text, flags=re.I)
     lines = [line.strip().strip("`") for line in text.splitlines() if line.strip().strip("`")]
     line = lines[0] if lines else ""
+    for more in lines[1:]:  # a plan written one command a line
+        if not _is_dsl(line) or not _is_dsl(more):
+            break
+        line = f"{line.rstrip(';')};{more}"
     if line.lower().startswith("advice:"):
         return _question(line.split(":", 1)[1].strip())
     question = _QUESTION.match(line)

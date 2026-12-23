@@ -25,7 +25,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
 | Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects or resends a step, at most `retryCap` times, then the run stops) or `llm_replan` (the executor does so once, then the LLM plans the rest again, at most `retryCap` times) |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle, for a plan (`purpose: plan`) or for a recovery from a failed step (`correct`), with latency, tokens, outcome, and the model that answered |
-| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
+| Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Every version has its own `plan.id`. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
 | Run | `message.user`, `message.agent` | Your answers and short agent notes |
 | Run | `question.asked` | The planner needs an answer before it can plan (`questionId`, `text`, up to four suggested `options`, `timeoutS`). The run waits; nothing flies. The answer is a `user.message`, which comes back as `message.user`. With no answer in time, or on `question.skip`, the run ends without flying |
@@ -57,8 +57,8 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | Request | Purpose |
 |---|---|
 | `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash` or `deepseek-v4-pro`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
-| `plan.approve` | Approve a plan that requires approval |
-| `plan.reject` | Turn down a plan that waits for approval: the run ends and nothing flies, with no hold |
+| `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
+| `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |
 | `question.skip` | Give up on the open question: the run ends and nothing flies |
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |

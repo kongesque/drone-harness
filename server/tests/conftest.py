@@ -23,10 +23,10 @@ def speed(time_scale: float) -> float:
 
 
 class FakeLLM:
-    """OpenAI-compatible client stub returning scripted replies in order."""
+    """OpenAI-compatible client stub returning scripted replies in order. `finish` is why each reply ended."""
 
-    def __init__(self, *replies):
-        self.replies = list(replies)
+    def __init__(self, *replies, finish="stop"):
+        self.replies, self.finish = list(replies), finish
         self.requests = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
@@ -36,7 +36,7 @@ class FakeLLM:
         if isinstance(reply, dict):
             reply = json.dumps(reply)
         return SimpleNamespace(model=request["model"], usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
-                               choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
+                               choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason=self.finish)])
 
 
 def serve(app):

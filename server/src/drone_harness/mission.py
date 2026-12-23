@@ -21,7 +21,7 @@ from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.executor import ExecutionReport, execute
-from drone_harness.planner.doubts import doubt, strays
+from drone_harness.planner.doubts import MOVES, doubt, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 
@@ -41,6 +41,7 @@ MAX_RECOVERIES = 2       # recovery plans flown per run
 # else, the real drone included, the rules fix a step once.
 SIM_RULE_FIXES = 1 + MAX_RECOVERIES
 NOTHING_FLOWN = "Nothing was flown."
+LOST = "The drone does not know where it is, so it must not fly sideways: hover, or land with ld"
 # Raw state packet fields written to state.csv during a TT flight, in the SDK's units: `h` and `tof` in
 # cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight. Then the
 # mission pad: `mid` the pad in view (-1 none, -2 detection off), `x`, `y`, `z` in cm on it, `mpry` its
@@ -200,6 +201,7 @@ class FlightSession:
         self.drone.min_takeoff_battery = self.envelope.min_battery_pct
         self.drone.land_battery = self.envelope.land_battery_pct
         self.drone.max_height_m = self.envelope.max_height_m
+        self.drone.min_height_m = self.envelope.min_height_m
         self.drone.max_radius_m = self.envelope.max_radius_m
         self.drone.mission_pads = self.envelope.mission_pads
         self.drone.pad_spacing_m = self.envelope.pad_gap_m + PAD_SIZE_M  # from centre to centre
@@ -576,14 +578,10 @@ class FlightSession:
                 return None
             if draft.kind == "plan":
                 try:
-                    if draft.call and draft.call.cut_off:
-                        raise PlanError("the reply was too long and its end is missing; write each part once, "
-                                        "and repeats as a loop")
-                    steps, start = compile_plan(draft.text), self._pose()
-                    check_plan(steps, start, self.envelope)
-                    why = None
-                    if self.plan_attempts > 1:  # with one try, the draft is flown as it is written
-                        check_draft(steps, start.flying)
+                    start, why = self._pose(), None
+                    checked = self.plan_attempts > 1  # with one try, the draft is flown as it is written
+                    steps = self._check_reply(draft, start, task if checked else None)
+                    if checked:
                         why = doubt(task, steps, start, history, self.envelope)
                 except PlanError as exc:
                     self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
@@ -624,6 +622,18 @@ class FlightSession:
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {refused and refused[1]}")
         return None
 
+    def _check_reply(self, draft, start: PoseState, request: str | None) -> list:
+        """The steps of a model's plan, or PlanError if it must not fly. Without a `request` only the
+        reply's end and the flight limits are checked, not what no operator can have meant."""
+        if draft.call and draft.call.cut_off:
+            raise PlanError("the reply was too long and its end is missing; write each part once, "
+                            "and repeats as a loop")
+        steps = compile_plan(draft.text)
+        check_plan(steps, start, self.envelope)
+        if request is not None:
+            check_draft(steps, start.flying, request)
+        return steps
+
     # ---- recovery from a failed step ----------------------------------------
     def _may_recover(self, run: Run, failed) -> bool:
         """Whether the LLM may be asked to go on after `failed`. Not when anything else stopped the
@@ -652,13 +662,15 @@ class FlightSession:
                                 "expected": failed.expected, "observed": failed.observed,
                                 "already_corrected_once": failed.corrected, "already_sent_twice": failed.resent,
                                 "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(failed.left, failed.left)},
+                **({"position": f"lost. {LOST}"} if failed.lost else {}),
                 "steps_not_flown_yet": [step.rendered for step in remaining],
                 "recovery_attempt": len(run.recoveries) + 1, "recovery_attempts_allowed": MAX_RECOVERIES}
 
-    def _recovery_plan(self, run: Run, report: dict, rest: list | None) -> tuple[str | None, str]:
+    def _recovery_plan(self, run: Run, report: dict, rest: list | None, lost: bool) -> tuple[str | None, str]:
         """Ask the LLM for a plan that goes on from a failed step. It passes the same check as any plan, and
-        goes back once if it does not end where `rest` does, the steps still to fly if known. The DSL, or
-        None and why there is none. Raises _Cancelled."""
+        goes back once if it does not end where `rest` does, the steps still to fly if known. A drone that is
+        `lost` is flown nowhere but up, down or to the ground. The DSL, or None and why there is none.
+        Raises _Cancelled."""
         planner = self.planner.with_model(run.model or self.planner.model).with_effort(run.effort)
         feedback = doubted = None
         for left in reversed(range(self.plan_attempts)):
@@ -674,8 +686,10 @@ class FlightSession:
             if draft.kind == "question":
                 return None, f"the planner asked instead: {draft.text}"
             try:
-                steps, pose = compile_plan(draft.text), self._pose()
-                check_plan(steps, pose, self.envelope)
+                pose = self._pose()
+                steps = self._check_reply(draft, pose, run.text)
+                if lost and any(step.name in (*MOVES, "rtl", "flip") for step in steps):
+                    raise PlanError(f"The position is lost. {LOST}")
             except PlanError as exc:
                 self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                  summary=f"Recovery plan {draft.text} rejected: {exc}")
@@ -702,7 +716,7 @@ class FlightSession:
                          summary=f"{failed.step.rendered} failed: {failed.reason}. Asking for a recovery plan")
         try:
             rest = None if failed.left is None else [*(compile_plan(failed.left) if failed.left else []), *remaining]
-            dsl, why = self._recovery_plan(run, report, rest)
+            dsl, why = self._recovery_plan(run, report, rest, failed.lost)
         except _Cancelled:
             return None, ""
         if dsl is None:

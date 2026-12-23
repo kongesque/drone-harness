@@ -272,9 +272,11 @@ def test_cancelling_a_plan_ends_the_run_without_flying_or_holding(sim_drone):
     bridge = ContractBridge(session)
     try:
         bridge.handle({"type": "run.start", "scenarioId": "hop"})
-        wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
-        assert bridge.handle({"type": "plan.reject", "runId": "r9", "planId": "p1"})[0] is False
-        assert bridge.handle({"type": "plan.reject", "runId": "r1", "planId": "p1"}) == (True, None)
+        events = wait_for(bridge, lambda es: any(e["type"] == "plan.created" for e in es))
+        plan = next(e for e in events if e["type"] == "plan.created")["plan"]["id"]
+        for wrong in ({"runId": "r9", "planId": plan}, {"runId": "r1", "planId": "p9"}, {"runId": "r1"}):
+            assert bridge.handle({"type": "plan.reject", **wrong})[0] is False
+        assert bridge.handle({"type": "plan.reject", "runId": "r1", "planId": plan}) == (True, None)
         events = wait_for(bridge, finished)
         end = next(e for e in events if e["type"] == "run.finished")
         assert end["outcome"] == "stopped" and "nothing was flown" in end["report"]
