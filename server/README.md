@@ -345,7 +345,7 @@ time. `--start` starts a run at launch with the options below and the server's d
   Fréchet distance within 0.3 m in position and height, 108° in heading; the same
   absolute tolerance in both suites). Each
   scenario lists its reference plans; ambiguous ones list every reasonable reading.
-- `scripts/check-grading.py` flies every reference plan and must report 75/75: it shows that a
+- `scripts/check-grading.py` flies every reference plan and must report 80/80: it shows that a
   computer's timing is good enough to grade on.
 - Re-grade a finished run from its stored ground truth, with no flights or API
   calls: `.venv/bin/python -m drone_harness --regrade runtime/baselines/<timestamp>`.

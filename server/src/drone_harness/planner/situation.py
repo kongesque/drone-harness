@@ -61,7 +61,8 @@ def earlier_commands(history: list[dict]) -> list[Command]:
     commands: list[Command] = []
     for entry in history:
         text, last = str(entry.get("content") or ""), commands[-1] if commands else None
-        question, result = _ASKED.match(text), _RESULT.match(text)
+        own = entry.get("role") == "user"  # words, whatever they look like
+        question, result = (None, None) if own else (_ASKED.match(text), _RESULT.match(text))
         if question:
             if last:
                 last.asked = question.group(2).split("|")[0].strip()
@@ -75,7 +76,7 @@ def earlier_commands(history: list[dict]) -> list[Command]:
                 last.note = f"then {why}" if last.steps else f"nothing was flown: {why}"
             continue
         steps, words = None, text.strip()
-        if entry.get("role") != "user":
+        if not own:
             steps, words = _split(text)
             words = _EMPTY_LABEL.sub("", _LABEL.sub("", words)).strip(" .;()\n")
         if last and last.asked:

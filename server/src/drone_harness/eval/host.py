@@ -82,10 +82,9 @@ class BenchmarkHost:
             raise ValueError("Choose a model.")
         digest = None
         if is_local(wanted):
-            if model is not None:  # the evaluation flies local models without thinking
-                if effort not in (None, "instant"):
-                    raise ValueError("Local models run with thinking off.")
-                effort = "instant"
+            if effort not in (None, "instant"):  # the evaluation flies local models without thinking
+                raise ValueError("Local models run with thinking off.")
+            effort = "instant"
             digest = self.catalog.require_local(wanted)
         if own is not None and wanted == own.model:
             planner = own

@@ -68,6 +68,7 @@ def test_with_more_fixes_a_step_is_tried_again_until_it_is_right(drone, plan, ki
     assert result.status == "verified" and (result.resent if kind == "lost_command" else result.corrected), result
     assert drone.tello.truth()[axis] == pytest.approx(end, abs=2 if axis == "yaw" else 0.1)
     assert len(drone.tello.fault_log) == 2
+    assert (result.resent, result.corrected) == ((2, 0) if kind == "lost_command" else (0, 2))  # each is counted
 
 
 @pytest.mark.parametrize("kind, reason", [("lost_command", "sent 4 times"), ("short", "Heading")])

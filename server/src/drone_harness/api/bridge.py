@@ -542,7 +542,8 @@ class ContractBridge:
                 "dsl": dsl}  # no rationale: the DSL would only repeat the steps
 
     def _retry_cap(self, run: _Run) -> int:
-        """How many corrections a step may get by the rules, or the LLM's for the run on top."""
+        """How often a step may be corrected, and as often sent again, by the rules; or how many plans the
+        LLM may make for the run on top."""
         strategy = self.session.strategy
         if strategy == "open_loop":
             return 0
@@ -613,17 +614,16 @@ class ContractBridge:
         elif expected and expected["metric"] == "yaw_delta_deg" and "yaw_deg" in observed_raw:
             observed = round(_wrap(observed_raw["yaw_deg"] - expected["baseline"]), 1)
             residual = round(_wrap(expected["target"] - observed), 1)
-        if e.get("resent"):
+        for _ in range(e.get("resends", 0)):
             run.corrections += 1
             self._emit("correction.chosen", runId=run.id, taskId=task.id, attempt=run.corrections,
                        source="rule", kind="resend", ruleId="resend_once",
-                       rationale="No reply came and the drone had not moved, so the command was sent once more.")
-        if e.get("corrected"):
+                       rationale="No reply came and the drone had not moved, so the command was sent again.")
+        for _ in range(e.get("corrections", 0)):
             run.corrections += 1
             self._emit("correction.chosen", runId=run.id, taskId=task.id, attempt=run.corrections,
                        source="rule", kind="residual", ruleId="residual_once",
-                       rationale="The first reading was outside the tolerance, so one correction "
-                                 "for the remainder was sent.")
+                       rationale="The reading was off, so a correction for the remainder was sent.")
         verdict = {"verified": "verified", "unverified": "unverified"}.get(status, "deviated")
         self._emit("verify.result", runId=run.id, taskId=task.id, verdict=verdict,
                    expected=expected, observed=observed, residual=residual)

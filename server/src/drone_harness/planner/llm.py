@@ -81,11 +81,14 @@ def _examples(envelope: Envelope) -> list[dict]:
                 check_plan(compile_plan(example["plan"]), pose, envelope)
         except PlanError:
             continue
+        # An answer the flight area has no room for is not offered.
+        plan = re.sub(r"\|(\d+(?:\.\d+)?) m(?=[|\"])", lambda m: m[0] if float(m[1]) <= envelope.max_radius_m else "",
+                      example["plan"])
         state = {"flying": pose.flying, "height_m": pose.z, "heading_deg_from_takeoff": pose.yaw,
                  "position_m_from_takeoff": {"forward": pose.x, "right": pose.y}}
         history = [{"role": "assistant", "content": plan} for plan in example.get("flown", [])]
         turns += [{"role": "user", "content": situation(example["request"], state, history)},
-                  {"role": "assistant", "content": f"Parts: {example['parts']}\nPlan: {example['plan']}"}]
+                  {"role": "assistant", "content": f"Parts: {example['parts']}\nPlan: {plan}"}]
     return turns
 
 

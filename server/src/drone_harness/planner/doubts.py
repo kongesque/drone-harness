@@ -21,11 +21,14 @@ MOVES = ("mf", "mb", "ml", "mr", "go")
 _flags = re.I | re.X
 
 # ---- sizes: "1.5 m", "two metres", "half a metre", "3 by 1 metre", "90 degrees", "for 5 seconds" ------------
-_WORDS = {"a": 1, "an": 1, "another": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
-          "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
-          "forty-five": 45, "fifty": 50, "sixty": 60, "ninety": 90, "half a": 0.5, "half an": 0.5,
-          "one and a half": 1.5, "two and a half": 2.5}
-_NUMBER = r"(?:\d+(?:[.,]\d+)?|" + "|".join(w.replace(" ", r"\s") for w in sorted(_WORDS, key=len, reverse=True)) + ")"
+_WORDS = {"a": 1, "an": 1, "another": 1, "half a": 0.5, "half an": 0.5, "one and a half": 1.5, "two and a half": 2.5}
+_UNITS = {word: n for n, word in enumerate("one two three four five six seven eight nine ten eleven twelve thirteen "
+                                           "fourteen fifteen sixteen seventeen eighteen nineteen".split(), start=1)}
+_TENS = {word: 10 * n for n, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+_or = lambda words: "(?:" + "|".join(w.replace(" ", r"\s") for w in sorted(words, key=len, reverse=True)) + ")"
+_SMALL = rf"(?:{_or(_TENS)}(?:[\s-]{_or(_UNITS)})?|{_or(_UNITS)})"
+_NUMBER = (rf"(?:\d+(?:[.,]\d+)?|(?:a|one|two|three)\shundred(?:\s(?:and\s)?{_SMALL})?"
+           rf"|(?:one|two)\sand\sa\shalf|{_SMALL}|{_or(_WORDS)})")
 _SIZE = re.compile(rf"""(?<![\w.]) (?P<first>{_NUMBER}) (?:\sby\s(?P<second>{_NUMBER}))? [\s-]*
     (?: (?P<cm>cm|centimet(?:er|re)s?) | (?P<m>m|met(?:er|re)s?) | (?P<deg>deg|degrees?) | (?P<s>s|sec|seconds?) )
     (?!\w|\s?/|\sper\b|\sa\ssecond) (?P<half>\sand\sa\shalf)?""", _flags)  # a speed is not a size
@@ -33,7 +36,9 @@ _SIZE = re.compile(rf"""(?<![\w.]) (?P<first>{_NUMBER}) (?:\sby\s(?P<second>{_NU
 # ---- words ---------------------------------------------------------------------------------------------------
 _LAND = r"(?:land(?:s|ed|ing)?|touch(?:es|ing)?\sdown|set(?:ting)?\s(?:it|yourself|the\sdrone)\sdown)"
 _LANDS = re.compile(rf"\b{_LAND}\b", _flags)
-_NO_LANDING = re.compile(rf"\b(?:without|not|don't|no|never|instead\sof|skip|leave\sout)\s(?:\w+\s){{0,3}}{_LAND}\b", _flags)
+# "without turning and land" rules out the turning only.
+_NO_LANDING = re.compile(rf"""\b(?:without|not|don't|no|never|instead\sof|skip|leave\sout)\s
+    (?:(?!(?:and|but|then|until|till|before)\b)\w+\s){{0,3}}{_LAND}\b""", _flags)
 # Words that may mean a landing too.
 _ENDS_LOW = re.compile(r"\b(?:home|base|ground|floor|down|flight|mission|everything|all|end|done|finish(?:ed)?)\b", re.I)
 _BACK = re.compile(r"""\b(?:return|back|go|come|fly|get)\b (?:(?!\baway\b)[^.;])*?
@@ -48,6 +53,7 @@ _WAYS = {"right": re.compile(r"\bright(?:wards?)?\b(?!\s(?:now|away|after|there|
 # What a request rules out or only sets as a limit, to the end of the clause: "not to the right", "below 2 m".
 _RULED_OUT = re.compile(r"""\b(?:not|don't|never|without|instead\sof|rather\sthan|at\smost|below|under|within|
     (?:more|less|higher|lower|longer|further|farther)\sthan)\b .*? (?=[,;:]|\.(?!\d)|\b(?:and|but|then)\b|$)""", _flags)
+_ALONG = re.compile(r"\b(?:forwards?|ahead|backwards?)\b", re.I)
 _EITHER_WAY = re.compile(r"""\bside(?:ways|step)\b | \bto\s(?:the|one)\sside\b |
     \b(?:turn|rotate|yaw|spin)\s(?:by\s)?(?!180|360)\d+\s?deg""", _flags)
 _HOW = {"right": "mr flies right; tcw, sq and crc turn right", "left": "ml flies left; tccw, sqccw and crcccw turn left",
@@ -56,11 +62,23 @@ _OPPOSITE = {"right": "left", "left": "right", "up": "down", "down": "up"}
 _TO_HEIGHT = re.compile(r"""\b(?:up|down|climb|rise|ascend|descend|lower|drop|take\s?off|height|altitude)\b
     [^,.;]{0,12}\sto\s(?=[\w.])""", _flags)
 _LEVEL = re.compile(r"\s(?:further\s)?(?:forwards?|ahead|back(?:wards)?|away|to\sthe|left|right)\b", re.I)  # "up to 2 m ahead"
-_REVERSED = re.compile(r"\b(?:undo|cancel|mirror|opposite|reverse|went|flew|did|came|was|were|had)\b", re.I)  # another move's way
+_REVERSED = re.compile(r"\b(?:never\smind|forget|undo|cancel|mirror|opposite|reverse|went|flew|did|came|was|were|had)\b", re.I)  # another move's way
 _SHAPE = re.compile(r"\b(square|rectangle|circle|triangle|pentagon|hexagon|octagon)s?\b", re.I)
 _PART = re.compile(r"\b(?:sides?\sof|half|rest|remaining|missing|last|finish|complete|continue|other|part|first)\b", re.I)
 _EACH = re.compile(r"\b(?:each|every)\b", re.I)
 _WAIT = re.compile(r"\b(?:wait|hover|pause|stop|stay|hold)(?:s|ing)?\b", re.I)
+
+
+def _value(words: str) -> float:
+    """The number that `_NUMBER` matched: "2.5", "half a", "one hundred and eighty"."""
+    if words in _WORDS:
+        return _WORDS[words]
+    if words[0].isdigit():
+        return float(words.replace(",", "."))
+    total = 0
+    for word in re.split(r"[\s-]", words):
+        total = (total or 1) * 100 if word == "hundred" else total + {**_UNITS, **_TENS}.get(word, 0)
+    return total
 
 
 def sizes(text: str) -> list[tuple[float, str, str]]:
@@ -72,7 +90,7 @@ def sizes(text: str) -> list[tuple[float, str, str]]:
             words = " ".join(amount.lower().split())
             if unit == "s" and words in ("a", "another"):  # "a second time"
                 continue
-            value = (_WORDS.get(words) or float(words.replace(",", "."))) + (0.5 if match["half"] else 0)
+            value = _value(words) + (0.5 if match["half"] else 0)
             out.append((value / 100 if match["cm"] else value, unit, match.group().strip()))
     return out
 
@@ -136,6 +154,8 @@ def _direction(request: str, steps: list[Step], start: PoseState, poses: list[Po
              "left": any(s.name in ("ml", "tccw") or s.name == "go" and s.args[1] < 0 for s in steps),
              "up": any(b > (a or 0) for a, b in zip(heights, heights[1:])),
              "down": any(a is not None and b < a for a, b in zip(heights, heights[1:]))}
+    if _ALONG.search(request) and not any(s.name in (*MOVES, "rtl") for s in steps):
+        return f"the request says {_ALONG.search(request).group().lower()}, and nothing in it flies there: use mf or mb"
     for way, opposite in _OPPOSITE.items():
         if _WAYS[way].search(request) and not flown[way] and flown[opposite]:
             return f"the request says {way}, and it only goes {opposite}: {_HOW[way]}"

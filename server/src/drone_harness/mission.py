@@ -608,6 +608,8 @@ class FlightSession:
                 return None
             questions += 1
             answer = self._ask(run, "question", question, options=options)
+            if not answer or answer.get("skip"):  # what was asked, for the next request
+                self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]
             if answer is None:
                 summary = (NOTHING_FLOWN if self._cancel.is_set()
                            else f"No answer in {PROMPT_TIMEOUT_S // 60} minutes; nothing was flown.")
@@ -619,6 +621,7 @@ class FlightSession:
             self.events.emit("message.user", runId=run.id, text=answer["text"], summary=f"Answer: {answer['text']}")
             self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]
             task, refused, doubted = answer["text"], None, None
+        self.history.append({"role": "user", "content": task})
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {refused and refused[1]}")
         return None
 
@@ -660,7 +663,7 @@ class FlightSession:
                 "steps_done": [r.step.rendered for r in done],
                 "failed_step": {"command": failed.step.rendered, "status": failed.status, "reason": failed.reason,
                                 "expected": failed.expected, "observed": failed.observed,
-                                "already_corrected_once": failed.corrected, "already_sent_twice": failed.resent,
+                                "already_corrected_once": bool(failed.corrected), "already_sent_twice": bool(failed.resent),
                                 "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(failed.left, failed.left)},
                 **({"position": f"lost. {LOST}"} if failed.lost else {}),
                 "steps_not_flown_yet": [step.rendered for step in remaining],

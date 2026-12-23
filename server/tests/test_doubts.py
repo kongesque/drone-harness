@@ -48,6 +48,8 @@ HOW_FAR = [{"role": "user", "content": "Fly forward and land"}, {"role": "assist
     ("Take off, look around and land", GROUND, "tk(1);tcw(360);ld", []), ("Go to the spot 2 m ahead and 1 m to the left", AIR, "go(2,-1,0)", []),
     ("Fly the square a second time", AIR, "sq(1)", SQUARE), ("Do 3 x 1 m steps forward", AIR, "3{mf(1)}", []),
     ("2 m", AIR, "mf(2);ld", HOW_FAR), ("Never mind, just land", AIR, "ld", HOW_FAR),
+    ("Go one metre without turning and land", AIR, "mf(1);ld", []), ("Go forward 1 m and don't turn until you land", AIR, "mf(1);ld", []),
+    ("Go forward twenty-five centimetres", AIR, "mf(0.25)", []), ("Turn right by one hundred and eighty degrees", AIR, "tcw(180)", []),
     ("往前飛 2 公尺", AIR, "mf(1);ld", []),  # the check knows English only
 ])
 def test_a_plan_that_does_what_was_asked_is_not_doubted(request_, start, dsl, history):
@@ -72,15 +74,16 @@ def test_a_plan_that_does_what_was_asked_is_not_doubted(request_, start, dsl, hi
     ("Climb to 1.5 m", AIR, "mu(1.5)", [], "to a height of 1.5 m"),
     ("Shift sideways by 1 m", AIR, "mr(1)", [], "to which side"), ("Turn 90 degrees", AIR, "tcw(90)", [], "to which side"),
     ("Fly forward", AIR, "mf(1)", [], "says how far"), ("2 m", AIR, "mf(1);ld", HOW_FAR, "the request says 2 m"),
+    ("Fly 1 m forward", GROUND, "tk(1)", [], "says forward"), ("Do not turn or land", GROUND, "tk(1);ld", [], "lands"),
 ])
 def test_a_plan_that_plainly_does_something_else_is_doubted(request_, start, dsl, history, why):
     assert why in doubt(request_, compile_plan(dsl), start, history, Envelope())
 
 
 def test_sizes_are_read_from_figures_and_words():
-    text = "1,5 m, two metres, half a metre, 80 cm, 3 by 1 metre, forty-five degrees, 2 seconds, a second time, one and a half metres, 5 m/s"
+    text = "1,5 m, two metres, half a metre, 80 cm, 3 by 1 metre, forty-five degrees, a hundred and twenty degrees, twenty five cm, 2 seconds, a second time, one and a half metres, 5 m/s"
     assert [size[:2] for size in sizes(text)] == [
-        (1.5, "m"), (2, "m"), (0.5, "m"), (0.8, "m"), (3, "m"), (1, "m"), (45, "deg"), (2, "s"), (1.5, "m")]
+        (1.5, "m"), (2, "m"), (0.5, "m"), (0.8, "m"), (3, "m"), (1, "m"), (45, "deg"), (120, "deg"), (0.25, "m"), (2, "s"), (1.5, "m")]
 
 
 def test_no_reference_plan_of_the_tuning_commands_is_doubted():
