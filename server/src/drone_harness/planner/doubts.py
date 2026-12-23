@@ -45,6 +45,9 @@ _WAYS = {"right": re.compile(r"\bright(?:wards?)?\b(?!\s(?:now|away|after|there|
          "left": re.compile(r"\bleft(?:wards?)?\b(?!\s(?:over|to\s(?:do|fly)))", _flags),
          "up": re.compile(r"\b(?:climb|ascend|rise|go\sup|higher)\b", _flags),
          "down": re.compile(r"\b(?:descend|lower|drop|go\sdown|come\sdown)\b", _flags)}
+# What a request rules out or only sets as a limit, to the end of the clause: "not to the right", "below 2 m".
+_RULED_OUT = re.compile(r"""\b(?:not|don't|never|without|instead\sof|rather\sthan|at\smost|below|under|within|
+    (?:more|less|higher|lower|longer|further|farther)\sthan)\b .*? (?=[,;:]|\.(?!\d)|\b(?:and|but|then)\b|$)""", _flags)
 _EITHER_WAY = re.compile(r"""\bside(?:ways|step)\b | \bto\s(?:the|one)\sside\b |
     \b(?:turn|rotate|yaw|spin)\s(?:by\s)?(?!180|360)\d+\s?deg""", _flags)
 _HOW = {"right": "mr flies right; tcw, sq and crc turn right", "left": "ml flies left; tccw, sqccw and crcccw turn left",
@@ -103,7 +106,7 @@ def _landing(request: str, steps: list[Step], start: PoseState, poses: list[Pose
 
 
 def _return(request: str, steps: list[Step], start: PoseState, poses: list[PoseState]) -> str | None:
-    back = _BACK.search(request)
+    back = _BACK.search(_RULED_OUT.sub("", request))
     first = next((i for i, step in enumerate(steps) if step.name in MOVES), None)
     if not back or first is None or any(step.name == "rtl" for step in steps):
         return None
@@ -122,6 +125,7 @@ def _return(request: str, steps: list[Step], start: PoseState, poses: list[PoseS
 def _direction(request: str, steps: list[Step], start: PoseState, poses: list[PoseState]) -> str | None:
     if _REVERSED.search(request):
         return None
+    request = _RULED_OUT.sub("", request)
     turns = {step.name for step in steps if step.name in _TURNS}
     asked = {name for name, words in _TURNS.items() if words.search(request)}
     if len(asked) == 1 and turns and not turns & asked:
@@ -172,17 +176,17 @@ def _shape(request: str, steps: list[Step]) -> str | None:
 
 def _size(request: str, steps: list[Step], start: PoseState, poses: list[PoseState],
           earlier: list[Command]) -> str | None:
-    asked = sizes(request)
-    if not asked:
+    if not sizes(request):
         known = any(sizes(c.words) or any(s.args for s in c.steps or ()) for c in earlier)
         if not known and not _BACK.search(request) and not re.search(r"\d", request) and \
                 any(s.name in (*MOVES, "mu", "md") for s in steps):
             return "neither the request nor an earlier command says how far or how big: ask for that instead"
         return None
+    request = _RULED_OUT.sub("", request)
     flown = {"deg": _amounts(steps, _TURNS), "s": _amounts(steps, ("hv",)),
              "m": _amounts(steps, ("mf", "mb", "ml", "mr", "mu", "md"))}
     flown["m"] |= {abs(v) for s in steps if s.name == "go" for v in (*s.args, math.hypot(*s.args))}
-    flown["m"] |= {pose.z for pose in poses} | {abs(pose.z - start.z) for pose in poses}
+    flown["m"] |= {start.z} | {pose.z for pose in poses} | {abs(pose.z - start.z) for pose in poses}
     flown["m"] |= {math.dist((pose.x, pose.y), spot) for pose in poses for spot in ((0.0, 0.0), (start.x, start.y))}
     around = {sides * length / math.pi for _, sides, length in polygons(steps)}
     flown["m"] |= around | {width / 2 for width in around}
@@ -194,7 +198,7 @@ def _size(request: str, steps: list[Step], start: PoseState, poses: list[PoseSta
             if unit == "m" and all(abs(pose.z - value) > 0.05 for pose in poses):
                 return (f"the request says to a height of {words}, and it is never at that height: "
                         "mu and md take the change of height")
-    for value, unit, words in asked:
+    for value, unit, words in sizes(request):
         if not any(abs(value - v) <= (0.03 if unit == "m" else 1.5) for v in flown[unit]):
             return f"the request says {words}, and nothing in it is that"
     return None
