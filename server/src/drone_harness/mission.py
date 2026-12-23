@@ -432,13 +432,25 @@ class FlightSession:
             finally:
                 with self._lock:
                     self.prompt = None
-                    halting, self._halting = self._halting, None
-                if halting is not None:
-                    halting.join(timeout=5)  # its `stop` goes before the `land` below, not into it
-                if self._land_requested or job[0] == "land":
-                    self._land_requested = False
-                    self._land()
-                self._busy = False
+                self._end_job(job[0] == "land")
+
+    def _end_job(self, land: bool):
+        """Land if the job was a landing (`land`) or one was asked for meanwhile; then the session is idle.
+        Whether a landing is asked for and that the session is idle are settled in one step, under the lock
+        land() takes: one that comes as a job ends is either seen here or finds the session idle and queues
+        itself. Between the two it would be forgotten, with the drone left hovering."""
+        while True:
+            with self._lock:
+                halting, self._halting = self._halting, None
+                land, self._land_requested = land or self._land_requested, False
+                if halting is None and not land:
+                    self._busy = False
+                    return
+            if halting is not None:
+                halting.join(timeout=5)  # its `stop` goes before the `land` below, not into it
+            if land:
+                land = False
+                self._land()
 
     def _land(self):
         if not self.drone.flying:

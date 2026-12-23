@@ -157,6 +157,28 @@ def test_a_stopped_run_says_how_it_left_the_drone(sim_drone, stop, says):
     session.close()
 
 
+def test_a_landing_asked_for_as_a_run_ends_is_not_forgotten(sim_drone):
+    """/land comes in the moment between the worker's last look for one and the session being idle."""
+    class Moment(FlightSession):
+        def __setattr__(self, name, value):
+            if name == "_busy" and value is False and self.__dict__.pop("land_now", False):
+                asked = threading.Thread(target=self.land)  # the web page's request has its own thread
+                asked.start()
+                asked.join(0.2)  # it may have to wait for the lock the worker holds
+            super().__setattr__(name, value)
+
+    session = Moment(sim_drone)
+    session.__dict__["land_now"] = True
+    session.submit("/dsl tk(1);")
+    deadline = time.monotonic() + 5
+    while (session.run is None or session.run.result is None or sim_drone.flying) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert session.run.result == "completed" and not sim_drone.flying
+    wait_idle(session)
+    assert [e["state"] for e in session.events_after(0) if e["type"] == "safety.state"] == ["landing", "normal"]
+    session.close()
+
+
 def test_a_failed_landing_holds_and_can_be_tried_again(sim_drone, monkeypatch):
     session = FlightSession(sim_drone)
     session.submit("/dsl tk(1);")
