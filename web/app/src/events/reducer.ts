@@ -226,7 +226,6 @@ export interface MissionState {
     llm?: boolean
     model?: { id: string }
     thinking?: ThinkingEffort
-    benchmark?: boolean
   } | null
   /** Limits changed since the session started; read them with `currentLimits`. */
   limits: SafetyLimits | null
@@ -429,7 +428,6 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         llm: event.llm,
         model: event.model,
         thinking: event.thinking,
-        benchmark: event.benchmark,
       },
     }
   }

@@ -1,13 +1,12 @@
 import { useId, useState } from 'react'
-import { ChevronRight, Gauge, Plus, Search, Settings } from 'lucide-react'
+import { ChevronRight, Plus, Search, Settings } from 'lucide-react'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
 import { useLayoutStore } from '@/store/layout'
 import { useChatsStore } from '@/store/chats'
 import { useLiveStore, useShownChatId } from '@/store/live'
-import { goHome, goToEvaluation, goToChat } from '@/store/navigation'
-import { useEvaluationPage } from '@/store/page'
+import { goHome, goToChat } from '@/store/navigation'
 import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
 
@@ -21,21 +20,18 @@ const row =
  * the inner column keeps its width so nothing reflows mid-animation. "Recent" lists the missions
  * the flight server saved, newest first, each with a ⋯ menu to rename or delete it; the mission
  * still flying opens live, earlier ones open as they finished. The list folds away when its label
- * is clicked. Evaluation, above Settings, opens the experiments; it shows only on an evaluation server.
+ * is clicked.
  */
 export function LeftRail() {
   const { open, overlay, dismiss } = useRail()
   const available = useLiveStore((state) => state.available)
   const saving = useChatsStore((state) => state.saving)
-  const evaluationServer = useChatsStore((state) => state.benchmark)
   const loaded = useChatsStore((state) => state.loaded)
   const chats = useChatsStore((state) => state.chats)
   const opening = useChatsStore((state) => state.opening)
   // The mission being opened is the selected one right away, before its events arrive.
   const shownChat = useShownChatId()
-  const evaluation = useEvaluationPage()
-  // On the Evaluation page no mission is selected, even with one still open behind it.
-  const selectedChat = evaluation ? undefined : (opening ?? shownChat)
+  const selectedChat = opening ?? shownChat
   const showChats = available === true && loaded && saving
   // Until the server has answered, the list is skeleton rows, not the recorded runs it would swap out.
   const listPending = available === null || (available === true && !loaded)
@@ -145,22 +141,6 @@ export function LeftRail() {
           </div>
         </nav>
 
-        {/* On the Evaluation page it shows at once, before the server has said it offers it. */}
-        {((available === true && evaluationServer) || evaluation) && (
-          <button
-            type="button"
-            aria-current={evaluation ? 'page' : undefined}
-            className={cn(row, evaluation && 'bg-accent font-medium')}
-            onClick={() => {
-              goToEvaluation()
-              setRightOpen(false)
-              dismiss()
-            }}
-          >
-            <Gauge className="size-4 shrink-0" aria-hidden />
-            Evaluation
-          </button>
-        )}
         <button type="button" className={row} onClick={() => {
             setSettingsOpen(true)
             dismiss()

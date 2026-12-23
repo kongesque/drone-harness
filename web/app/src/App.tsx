@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { setCommandChannel } from '@/commands/channel'
 import { createLiveChannel } from '@/commands/live'
-import { EvaluationPage } from '@/components/evaluation/EvaluationPage'
 import { Composer } from '@/components/composer/Composer'
 import { IconButton } from '@/components/layout/IconButton'
 import { LeftRail } from '@/components/layout/LeftRail'
@@ -30,7 +29,6 @@ import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, startCameraSettingSync, useLayoutStore } from '@/store/layout'
 import { useHasMission, useLiveStore, useShownChatId } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
-import { showPage, useEvaluationPage } from '@/store/page'
 import { startSafetyWatcher } from '@/store/safety'
 import { startThemeSync } from '@/store/theme'
 
@@ -42,9 +40,6 @@ import { startThemeSync } from '@/store/theme'
  *
  * On start the app looks for a flight server (server/, proxied by Vite). If one answers, the UI
  * goes live; otherwise it stays on New mission, which says the server is not running.
- *
- * The Evaluation page (`/evaluation`) takes the main column like New mission does: no top bar and no
- * live panel.
  */
 
 /** The open mission: the run thread and the message box. Both share one column. */
@@ -79,8 +74,7 @@ function App() {
   const hasMission = useHasMission()
   const detected = useLiveStore((state) => state.available !== null)
   const opening = useChatsStore((state) => state.opening !== null)
-  const evaluation = useEvaluationPage()
-  const missionOpen = (hasMission || opening) && !evaluation
+  const missionOpen = hasMission || opening
 
   // Go live if a flight server answers; otherwise stay on New mission. Until the answer
   // (a moment on localhost) the page stays empty rather than flashing a replay.
@@ -100,9 +94,8 @@ function App() {
             .then(() => openCurrentRoute())
           return
         }
-        // No flight server: there is nothing saved to open, so `/c/<id>` and `/evaluation` go to New
-        // mission, which says the server is not running.
-        showPage({ kind: 'missions' })
+        // No flight server: there is nothing saved to open, so `/c/<id>` goes to New mission, which
+        // says the server is not running.
         useChatsStore.setState({ opening: null })
         useLayoutStore.getState().setRightOpen(false)
         if (window.location.pathname !== '/') window.history.replaceState(null, '', '/')
@@ -156,15 +149,13 @@ function App() {
           {missionOpen && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
             <main className="relative flex min-w-0 flex-1 flex-col">
-              {evaluation ? (
-                <EvaluationPage />
-              ) : missionOpen ? (
+              {missionOpen ? (
                 <MissionView loading={opening} />
               ) : detected ? (
                 <NewMissionPage />
               ) : null}
             </main>
-            {!evaluation && <RightPanel />}
+            <RightPanel />
           </div>
         </div>
         <SettingsDialog />

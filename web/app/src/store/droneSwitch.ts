@@ -80,7 +80,7 @@ export function startFollowingServerSession(): () => void {
       // The same stream started over, so what belonged to the old session goes with it: the count
       // of runs hidden by New mission, and which saved mission was the open one.
       useLiveStore.setState({ since: 0 })
-      if (!session.benchmark) void useChatsStore.getState().refresh()
+      void useChatsStore.getState().refresh()
     }
     if (!useDroneSwitchStore.getState().connecting) useLayoutStore.getState().setFlightMode(session.mode)
   })

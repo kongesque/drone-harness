@@ -14,8 +14,6 @@ export interface ChatsStore {
   loaded: boolean
   /** The server saves missions. */
   saving: boolean
-  /** The server is an evaluation server (started with --baseline). */
-  benchmark: boolean
   /** The mission being opened, until its events have arrived: the chat shows a loading circle. */
   opening: string | null
   /** Why the last mission could not be opened, for the sidebar. */
@@ -52,7 +50,6 @@ function initialOpening(): string | null {
 export const useChatsStore = create<ChatsStore>()((set, get) => ({
   loaded: false,
   saving: false,
-  benchmark: false,
   // Loading `/c/<id>` starts out opening that mission, so the first paint shows the loading circle.
   opening: initialOpening(),
   openError: null,
@@ -129,7 +126,7 @@ export function startChatSync(isLive: () => boolean): () => void {
     timer = setTimeout(() => void useChatsStore.getState().refresh(), REFRESH_DELAY_MS)
   }
   const unsubscribe = useMissionStore.subscribe((state, previous) => {
-    if (!isLive() || state.mission.session?.benchmark) return
+    if (!isLive()) return
     const { runOrder, runs } = state.mission
     if (runOrder !== previous.mission.runOrder) return schedule()
     const last = runOrder.at(-1)

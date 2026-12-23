@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadFixture } from '@/sources/fixtures'
 import { useLayoutStore, startAutoOpenLiveSession } from './layout.ts'
 import { useMissionStore } from './mission.ts'
-import { showPage } from './page.ts'
 
 const events = loadFixture('partial-rotation.llm-replan')
 const runStarted = events.findIndex((event) => event.type === 'run.started')
@@ -13,7 +12,6 @@ describe('layout store', () => {
   beforeEach(() => {
     useMissionStore.getState().replace([])
     useLayoutStore.setState({ leftOpen: true, rightOpen: false })
-    showPage({ kind: 'missions' })
   })
 
   it('toggles each side independently', () => {
@@ -61,20 +59,6 @@ describe('layout store', () => {
     useMissionStore.getState().replace(events.slice(0, initialized + 1))
     useLayoutStore.getState().setRightOpen(false)
     useMissionStore.getState().replace(events.slice(0, runStarted + 1))
-    expect(useLayoutStore.getState().rightOpen).toBe(false)
-    stop()
-  })
-
-  it('never opens the live panel for evaluation episodes or while on the Evaluation page', () => {
-    const stop = startAutoOpenLiveSession()
-    const benchmarkEvents = events.slice(0, initialized + 1).map((event) =>
-      event.type === 'session.started' ? { ...event, benchmark: true } : event,
-    )
-    useMissionStore.getState().replace(benchmarkEvents)
-    expect(useLayoutStore.getState().rightOpen).toBe(false)
-
-    showPage({ kind: 'evaluation', tab: 'models', id: null })
-    useMissionStore.getState().replace(events.slice(0, initialized + 1))
     expect(useLayoutStore.getState().rightOpen).toBe(false)
     stop()
   })

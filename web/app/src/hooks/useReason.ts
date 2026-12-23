@@ -8,7 +8,6 @@ const situation = ({ mission }: MissionStore, wanted: string) =>
   [
     wanted,
     mission.session?.mode,
-    mission.session?.benchmark,
     mission.links.pi_drone?.state,
     mission.safety.state,
     activeRun(mission)?.id,

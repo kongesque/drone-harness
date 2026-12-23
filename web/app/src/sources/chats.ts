@@ -26,8 +26,6 @@ export interface ChatList {
   /** The chat new runs go into, or null until the next run opens one. */
   current: string | null
   chats: ChatSummary[]
-  /** True on an evaluation server (started with --baseline): the sidebar offers Evaluation. */
-  benchmark: boolean
 }
 
 export interface SavedChat extends ChatSummary {
@@ -42,7 +40,6 @@ export async function fetchChats(fetcher: typeof fetch = fetch): Promise<ChatLis
     saving: body.saving === true,
     current: body.current ?? null,
     chats: body.chats ?? [],
-    benchmark: body.benchmark === true,
   }
 }
 
