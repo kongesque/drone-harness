@@ -129,3 +129,8 @@ cd server
 - [server/README.md](server/README.md)：飛行 DSL、安全限制、實體無人機、API
 - [web/app/README.md](web/app/README.md)：前端程式結構
 - [docs/proposal.md](docs/proposal.md)：專案要驗證的問題
+
+## 授權
+
+[MIT](LICENSE)。部分檔案屬於其他作者，依其各自的授權條款：請見
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
