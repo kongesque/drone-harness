@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Drone } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { HOVER_TRANSITION } from '@/components/ui/surface'
 import { useDroneStatus } from '@/hooks/useDroneStatus'
 import type { DroneTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,7 @@ const DOT: Record<DroneTone, string> = {
   ok: 'bg-ok',
   warn: 'bg-warn',
   danger: 'bg-danger',
-  unknown: 'bg-neutral-500',
+  unknown: 'bg-muted-foreground',
 }
 
 const NAME = { sim: 'Simulated TT', real: 'RoboMaster TT' } as const
@@ -81,7 +82,7 @@ export function DroneStatus() {
                 cleanly out of the icon, as the status dot's does. */}
             {mode === 'sim' && (
               <span
-                className="absolute -right-1 -bottom-px rounded-[4px] bg-muted-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background ring-2 ring-background transition-shadow duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid"
+                className="absolute -right-1 -bottom-px rounded-xs bg-muted-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background ring-2 ring-background transition-shadow duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid"
                 aria-hidden
               >
                 SIM
@@ -113,7 +114,10 @@ export function DroneStatus() {
               setOpen(false)
               openSettings('drone')
             }}
-            className="-mx-4 mt-4 -mb-4 flex h-11 w-[calc(100%+2rem)] items-center border-t-[0.5px] border-border px-4 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+            className={cn(
+              '-mx-4 mt-4 -mb-4 flex h-10 w-[calc(100%+2rem)] items-center border-t-[0.5px] border-border px-4 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
+              HOVER_TRANSITION,
+            )}
           >
             Manage drone
           </button>

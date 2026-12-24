@@ -40,7 +40,7 @@ export function StartNotice() {
   else if (!switched) {
     trouble = problem
       ? { text: problem, dot: 'bg-danger' }
-      : { text: real ? 'Connecting to the drone…' : 'Switching…', dot: 'bg-neutral-500' }
+      : { text: real ? 'Connecting to the drone…' : 'Switching…', dot: 'bg-muted-foreground' }
   } else if (real && linkDown) trouble = { text: NOT_CONNECTED, dot: 'bg-danger' }
   else if (tone === 'warn' && safety === 'normal') trouble = { text: label, dot: 'bg-warn' }
 

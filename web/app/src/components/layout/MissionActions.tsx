@@ -48,10 +48,7 @@ export function MissionMenuContent({
         Rename
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem
-        onSelect={() => choose(onDelete)}
-        className="text-danger focus:text-danger [&_svg]:text-danger"
-      >
+      <DropdownMenuItem variant="destructive" onSelect={() => choose(onDelete)}>
         <Trash2 aria-hidden />
         Delete
       </DropdownMenuItem>
@@ -64,8 +61,7 @@ export function MissionMenuContent({
  * outline. No border or fill of its own, so the letters stay exactly where they were; the
  * outline is a ring, which takes no space.
  */
-export const RENAME_FIELD =
-  'h-9 rounded-row border-0 bg-transparent ring-1 ring-foreground/30 focus-visible:ring-1 focus-visible:ring-foreground/30'
+export const RENAME_FIELD = 'ring-1 ring-foreground/30 focus-visible:ring-1 focus-visible:ring-foreground/30'
 
 /** The name, editable in place. Enter or leaving the field saves; Esc cancels (and is not a Hold). */
 export function RenameField({
@@ -112,12 +108,7 @@ export function RenameField({
     }
   }
 
-  // The caller sets the height and corners: 28 px with 6 px corners 4 px inside a sidebar row,
-  // 36 px with the 10 px row radius on its own.
-  const look = cn(
-    'min-w-0 border-[0.5px] border-border-strong bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
-    className,
-  )
+  const look = cn('h-9 min-w-0 rounded-row bg-transparent text-sm outline-none', className)
   const input = (
     <input
       ref={field}

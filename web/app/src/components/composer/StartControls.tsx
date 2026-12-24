@@ -2,7 +2,9 @@ import { ChevronDown } from 'lucide-react'
 import type { ThinkingEffort } from '@/events/types'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { MODELS } from '@/lib/models'
+import { cn } from '@/lib/utils'
 import { usePhone } from '@/lib/viewport'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { useLayoutStore } from '@/store/layout'
 import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
@@ -79,10 +81,17 @@ export function ModelPicker() {
       <DropdownMenuTrigger
         aria-label={`Model: ${name}`}
         title={name}
-        className="group flex h-8 items-center gap-1 rounded-full pr-2 pl-3 whitespace-nowrap text-text-secondary transition-colors duration-[120ms] ease-out outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground"
+        className={cn(
+          'group flex h-8 items-center gap-1 rounded-full pr-2 pl-3 text-xs whitespace-nowrap text-text-secondary hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
+          HOVER_TRANSITION,
+          FOCUS_RING,
+        )}
       >
         {current?.short ?? model}
-        <ChevronDown className="size-3.5 transition-transform duration-200 ease-soft group-data-[state=open]:rotate-180" aria-hidden />
+        <ChevronDown
+          className="size-3.5 transition-transform duration-200 ease-soft motion-reduce:transition-none group-data-[state=open]:rotate-180"
+          aria-hidden
+        />
       </DropdownMenuTrigger>
       {/* 16 px: the button sits 8 px inside the message box, and menus clear the box by 8 px. */}
       <DropdownMenuContent align="end" sideOffset={16} collisionPadding={8} className="w-auto min-w-52" onEscapeKeyDown={holdOnEscape}>

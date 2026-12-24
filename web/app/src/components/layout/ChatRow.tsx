@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
 import type { ChatSummary } from '@/sources/chats'
 import { useRenameMission } from '@/store/chats'
 import { DeleteMissionDialog, MissionMenuContent, RenameField } from './MissionActions'
 
-const ROW =
-  'group/row relative flex h-9 w-full items-center rounded-row transition-colors duration-[120ms] ease-out hover:bg-accent focus-within:bg-accent'
+const ROW = cn(
+  'group/row relative flex h-9 w-full items-center rounded-row hover:bg-accent focus-within:bg-accent',
+  HOVER_TRANSITION,
+)
 
 /**
  * One saved mission in the sidebar. Clicking it opens it; double-clicking it (or F2) renames it in
@@ -72,7 +75,7 @@ export function ChatRow({
             onDone={(title) => void saveName(title)}
             onCancel={() => setEditing(false)}
             // The row's own box and padding (12 px, like the name below), so the text stays put.
-            className="h-9 w-full flex-1 rounded-row border-0 bg-transparent px-3 focus-visible:ring-0"
+            className="w-full flex-1 px-3"
           />
         ) : (
           <button
@@ -87,7 +90,7 @@ export function ChatRow({
             onDoubleClick={() => setEditing(true)}
             onKeyDown={onRowKeyDown}
             title={chat.title}
-            className="flex h-full min-w-0 flex-1 items-center rounded-row pr-9 pl-3 text-left select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className={cn('flex h-full min-w-0 flex-1 items-center rounded-row pr-9 pl-3 text-left select-none', FOCUS_RING)}
           >
             <span className="truncate">{chat.title}</span>
           </button>
@@ -101,7 +104,8 @@ export function ChatRow({
                 className={cn(
                   // A lighter square of its own only while hovered or while its menu is open. It sits 4 px
                   // inside the 10 px row, so its corners are 6 px.
-                  'absolute right-1 grid size-7 place-items-center rounded-inset text-foreground transition-[opacity,background-color] duration-[120ms] ease-out hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:bg-foreground/10',
+                  'absolute right-1 grid size-7 place-items-center rounded-inset text-foreground transition-[opacity,background-color] duration-[120ms] ease-out hover:bg-foreground/10 data-[state=open]:bg-foreground/10',
+                  FOCUS_RING,
                   // Always reachable by keyboard and touch; on a mouse it shows on hover.
                   current || menuOpen
                     ? 'opacity-100'

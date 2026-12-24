@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { ChevronRight, Plus, Search, Settings } from 'lucide-react'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { useRail } from '@/hooks/useRail'
@@ -11,8 +12,7 @@ import { ChatRow } from './ChatRow'
 import { IconButton } from './IconButton'
 
 /** Every row in the rail is 36 px high with the same inset, so text lines up with the thread gutter. */
-const row =
-  'flex h-9 w-full items-center gap-3 rounded-row px-3 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+const row = cn('flex h-9 w-full items-center gap-3 rounded-row px-3 text-left hover:bg-accent', HOVER_TRANSITION, FOCUS_RING)
 
 /**
  * The left rail: "New mission", recent missions, and settings. It is 280 px wide and, when toggled
@@ -91,11 +91,15 @@ export function LeftRail() {
             aria-expanded={recentOpen}
             aria-controls={listId}
             onClick={() => setRecentOpen((open) => !open)}
-            className="group mb-1 flex h-7 items-center gap-1 rounded-row px-3 text-xs text-muted-foreground transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className={cn(
+              'group mb-1 flex h-7 items-center gap-1 rounded-row px-3 text-xs text-muted-foreground hover:text-foreground',
+              HOVER_TRANSITION,
+              FOCUS_RING,
+            )}
           >
             Recent
             <ChevronRight
-              className={cn('size-3.5 transition-transform duration-200 ease-soft', recentOpen && 'rotate-90')}
+              className={cn('size-3.5 transition-transform duration-200 ease-soft motion-reduce:transition-none', recentOpen && 'rotate-90')}
               aria-hidden
             />
           </button>
