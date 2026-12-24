@@ -149,3 +149,8 @@ add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 - [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
 - [web/app/README.md](web/app/README.md): UI code structure
 - [docs/proposal.md](docs/proposal.md): what the project is trying to prove
+
+## License
+
+[MIT](LICENSE). Some files belong to other people and keep their own terms: see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

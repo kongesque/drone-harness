@@ -22,7 +22,7 @@ Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloa
 
 ## 2. What the project can verify
 
-The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf); a [local SDK guide](references/robomaster-tt-toolkit/docs/user-guide.pdf) is included in the repository.
+The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf).
 
 The following are engineering conclusions from those interfaces, not manufacturer accuracy guarantees:
 
@@ -136,7 +136,7 @@ December 21, 2026: a grounded, read-only check, with the motors off and nothing 
 |---|---|---|
 | `command` | `ok` | SDK mode entered. The aircraft is activated; an unactivated one replies `unactive`. |
 | `sdk?` | `30` | SDK 3.0 (RoboMaster TT firmware). |
-| `sn?` | `0TQZHAGCNT07AP` | RoboMaster TT serial number. |
+| `sn?` | a serial number (not written here) | RoboMaster TT serial number. |
 | `battery?`, `wifi?` | `93`, `90` | Battery and Wi-Fi signal-to-noise at the time. |
 | `EXT version?` | `unknown command: EXT` | No expansion controller answering. The SSID is `TELLO-…`, not `RMTT-…`, so the TT runs without the expansion module (no LED matrix or ToF range sensor). Its access point is on 2.4 GHz channel 7. |
 | `mon`, `mdirection 0` | `ok`, `ok` | Mission-pad detection is supported and was enabled with the downward camera; `moff` turned it off again afterwards. |

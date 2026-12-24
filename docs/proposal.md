@@ -1,6 +1,6 @@
 # A Natural Language UAV Control System Combining Large Language Models and Automatic Feedback
 
-> Source: [Group 8 Project Proposal (Word document)](https://tku365-my.sharepoint.com/:w:/g/personal/411500324_o365_tku_edu_tw/IQCZT762tuofRoaQ4B3mikx2AThyHNa9d1NA2UGxdt7ymVY?e=033mDu)  
+> Source: Group 8 Project Proposal (Word document)  
 > Snapshot date: 2026-11-10
 
 ## A. Project Summary

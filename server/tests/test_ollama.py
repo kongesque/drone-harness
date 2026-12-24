@@ -1,9 +1,14 @@
 """Local models: Ollama's API behind the calls the planner makes. No Ollama needed: a stub server answers."""
 
+import time
+
 import pytest
 
 from drone_harness.flight import Envelope
+from drone_harness.mission import FlightSession
 from drone_harness.planner import LLMError, OllamaClient, OllamaError, Planner, create_planner, is_local
+
+GEMMA = "ollama/gemma4:e4b-it-qat"
 
 
 def test_a_local_model_plans_with_every_setting_sent(ollama):
@@ -46,7 +51,37 @@ def test_the_model_name_chooses_the_server(monkeypatch):
     assert not isinstance(create_planner().client, OllamaClient)
 
 
-def test_an_ordinary_mission_cannot_switch_to_a_local_model():
+def test_a_mission_can_switch_to_gemma_and_back(ollama, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    deepseek = Planner(object(), model="deepseek-flash", thinking=False)
+    gemma = deepseek.with_model(GEMMA)
+    ollama.replies = ["tk(1);ld;"]
+    draft = gemma.plan("hop", {}, [])
+    assert draft.text == "tk(1);ld;" and draft.call.model == GEMMA
+    assert ollama.requests[0][1]["model"] == "gemma4:e4b-it-qat"
+    assert not isinstance(deepseek.client, OllamaClient)  # the server's own planner is as it was
+    assert not isinstance(gemma.with_model("deepseek-flash").client, OllamaClient)
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    with pytest.raises(ValueError, match="DEEPSEEK_API_KEY"):
+        gemma.with_model("deepseek-flash")
+
+
+def test_a_mission_says_how_to_start_ollama(sim_drone, monkeypatch):
+    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", "http://127.0.0.1:9")
+    session = FlightSession(sim_drone, planner=Planner(object(), model="deepseek-flash", thinking=False))
+    try:
+        session.submit("hop", model=GEMMA)
+        deadline = time.monotonic() + 30
+        while session.busy and time.monotonic() < deadline:
+            time.sleep(0.02)
+        finished = [e for e in session.events.after(0) if e["type"] == "run.finished"][-1]
+        assert "start it with `ollama serve`" in finished["summary"]
+        assert not sim_drone.flying
+    finally:
+        session.close()
+
+
+def test_a_mission_cannot_switch_to_any_other_local_model():
     with pytest.raises(ValueError, match="not available"):
         Planner(None, model="deepseek-flash").with_model("ollama/tiny:1b")
 

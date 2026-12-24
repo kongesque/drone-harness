@@ -32,7 +32,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `task.started` | A task began, with the **expectation** the verifier derived in code (target, tolerance, baseline), or null if unverifiable |
 | Run | `safety.verdict` | The safety layer allowed or rejected the command, with the rule. It rejects and never silently clamps |
 | Run | `command.sent`, `command.result` | The raw drone command and its outcome |
-| Run | `fault.injected` | A fault was injected on purpose. The UI must label it |
+| Run | `fault.injected` | A fault was injected on purpose: `faultId` is `simulated` (the simulator's) or `short_turns` (the server was started with `--test-short-turns`, also on the real drone; `run.started` then carries `fault`). The UI must label it |
 | Run | `telemetry.sample` | What the agent sees: altitude, yaw, battery, flight state, and optionally the estimated position from takeoff (forward, right) and roll and pitch. While mission pads are on, `missionPad` is the number of the pad in view, or null when none is; it is left out without a reading (pads off, old telemetry, or a real drone on the ground that sees none: it is too close to its pad) |
 | Run | `truth.sample` | Simulator ground truth: altitude and relative yaw; optionally `xCm`, `yCm`, `headingDeg`, `flying`, `pitchDeg`, and `rollDeg` for the 3D view. Never sent in REAL mode |
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual |
@@ -56,7 +56,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash` or `deepseek-v4-pro`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash`, `deepseek-v4-pro` or `ollama/gemma4:e4b-it-qat`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
 | `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
 | `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |

@@ -25,6 +25,7 @@ from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import MOVES, doubt, strays
 from drone_harness.planner.llm import LLMError
+from drone_harness.planner.ollama import OllamaUnreachable
 from drone_harness.flight.limits import check_limits
 
 PRESETS = {
@@ -43,7 +44,10 @@ SAME_HEADING_DEG = 20    # places seen blocked on headings this close are parts 
 # llm_replan gets (one by the rules, then the LLM's), so comparing them compares the methods. Everywhere
 # else, the real drone included, the rules fix a step once.
 SIM_RULE_FIXES = 1 + MAX_RECOVERIES
+# A drone in the air whose model has not answered for this long says so, once: the operator decides.
+SLOW_LLM_S = 10
 NOTHING_FLOWN = "Nothing was flown."
+LANDED_MEANWHILE = "the drone landed while the run waited, so the new plan was not flown"
 LOST = "The drone does not know where it is, so it must not fly sideways: hover, or land with ld"
 # Raw state packet fields written to state.csv during a TT flight, in the SDK's units: `h` and `tof` in
 # cm, `baro` in m, velocities in dm/s, angles in degrees, temperatures in °C, `time` in s of flight. Then the
@@ -63,6 +67,14 @@ class _Cancelled(Exception):
     """The operator stopped the run while a model call was still waiting for its reply."""
 
 
+def _llm_trouble(exc: Exception) -> str:
+    """Why a model call failed, in words the operator can act on. The OpenAI client's own are short."""
+    if isinstance(exc, OllamaUnreachable):
+        return "the local LLM could not be reached; start it with `ollama serve`"
+    return {"APIConnectionError": "the LLM could not be reached; check the internet connection",
+            "APITimeoutError": "the LLM did not answer in time"}.get(type(exc).__name__, str(exc))
+
+
 @dataclass
 class Run:
     id: int
@@ -77,11 +89,24 @@ class Run:
     model: str = ""                   # the model that plans it; empty when none does
     effort: str = "instant"           # how long the model thinks before it answers
     started: float = field(default_factory=time.time)
+    first_event: int = 1              # the seq of its run.started
+    # For the saved record only. Nothing here goes to the planner, which must not hear of a test fault.
+    drone: str = "sim"                # "sim" or "tt", the real one
+    strategy: str = ""
+    finished: float | None = None
+    battery_start: int | None = None  # percent
+    battery_end: int | None = None
+    llm_calls: list[dict] = field(default_factory=list)  # each with its time, and how it ended
+    test_fault: dict | None = None    # turns cut short on purpose: what is on, and each command it changed
 
     def to_dict(self) -> dict:
         return {"id": self.id, "text": self.text, "source": self.source, "phase": self.phase,
                 "summary": self.summary, "plan": self.plan, "steps": self.steps, "result": self.result,
-                "recoveries": self.recoveries, "model": self.model, "effort": self.effort, "started": self.started}
+                "recoveries": self.recoveries, "model": self.model, "effort": self.effort, "started": self.started,
+                "finished": self.finished, "drone": self.drone, "strategy": self.strategy,
+                "battery_start": self.battery_start, "battery_end": self.battery_end,
+                "llm_ms": sum(call["latency_ms"] for call in self.llm_calls), "llm_calls": self.llm_calls,
+                "test_fault": self.test_fault}
 
 
 class EventLog:
@@ -138,6 +163,7 @@ class FlightSession:
             raise ValueError("Open loop is for the simulator only: the real drone always checks its steps.")
         self.strategy = strategy
         self.drone = drone
+        drone.on_short_turn = self._turn_cut_short
         self.planner = planner
         self.envelope = envelope or Envelope()
         self._limit_drone()
@@ -432,13 +458,25 @@ class FlightSession:
             finally:
                 with self._lock:
                     self.prompt = None
-                    halting, self._halting = self._halting, None
-                if halting is not None:
-                    halting.join(timeout=5)  # its `stop` goes before the `land` below, not into it
-                if self._land_requested or job[0] == "land":
-                    self._land_requested = False
-                    self._land()
-                self._busy = False
+                self._end_job(job[0] == "land")
+
+    def _end_job(self, land: bool):
+        """Land if the job was a landing (`land`) or one was asked for meanwhile; then the session is idle.
+        Whether a landing is asked for and that the session is idle are settled in one step, under the lock
+        land() takes: one that comes as a job ends is either seen here or finds the session idle and queues
+        itself. Between the two it would be forgotten, with the drone left hovering."""
+        while True:
+            with self._lock:
+                halting, self._halting = self._halting, None
+                land, self._land_requested = land or self._land_requested, False
+                if halting is None and not land:
+                    self._busy = False
+                    return
+            if halting is not None:
+                halting.join(timeout=5)  # its `stop` goes before the `land` below, not into it
+            if land:
+                land = False
+                self._land()
 
     def _land(self):
         if not self.drone.flying:
@@ -502,12 +540,26 @@ class FlightSession:
         return answer
 
     def _finish(self, run: Run, result: str, summary: str):
-        self._update(run, phase="finished", result=result, summary=summary)
-        self.events.emit("run.finished", runId=run.id, outcome=result, summary=summary)
-        if self.folder:
-            record = {**run.to_dict(), "history": self.history[-20:]}
-            (self.folder / f"run_{run.id:03d}.json").write_text(json.dumps(record, indent=2, default=str),
-                                                                encoding="utf-8")
+        self._update(run, phase="finished", result=result, summary=summary, finished=time.time(),
+                     battery_end=self.drone.battery())
+        path = self.folder / f"run_{run.id:03d}.json" if self.folder else None
+        self.events.emit("run.finished", runId=run.id, outcome=result, summary=summary,
+                         record=str(path) if path else None)
+        if path:
+            # `events` is all that happened from the request on, in order: each plan, also the ones sent
+            # back, the model calls, the steps, the recoveries, and Hold, Land and automatic landings.
+            events = self.events.after(run.first_event - 1)
+            record = {**run.to_dict(), "history": self.history[-20:], "events": events}
+            path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+
+    def _turn_cut_short(self, asked: str, sent: str):
+        """The driver cut a turn short on purpose (faults.ShortTurns): for the log, the terminal and the page."""
+        run = self.run
+        if run is None or run.test_fault is None:
+            return
+        run.test_fault["changed"].append({"asked": asked, "sent": sent})
+        self.events.emit("fault.injected", runId=run.id, asked=asked, sent=sent,
+                         summary=f"Test fault: `{asked}` was sent to the drone as `{sent}`")
 
     def _llm_started(self, run: Run, purpose: str) -> int:
         call_id = next(self._call_ids)
@@ -515,23 +567,29 @@ class FlightSession:
                          summary=f"{purpose.capitalize()} request sent")
         return call_id
 
-    def _llm_failed(self, run: Run, call_id: int, purpose: str, exc: Exception):
+    def _llm_failed(self, run: Run, call_id: int, purpose: str, exc: Exception, waited_ms: int):
+        run.llm_calls.append({"purpose": purpose, "latency_ms": waited_ms,
+                              "outcome": "stopped" if isinstance(exc, _Cancelled) else "error", "error": str(exc)})
         self.events.emit("llm.call_finished", runId=run.id, callId=call_id, purpose=purpose, outcome="error",
                          error="empty" if isinstance(exc, LLMError) else "request",
                          summary=f"{purpose.capitalize()} request failed: {exc}")
 
     def _llm_event(self, run: Run, call, call_id: int | None = None):
         if call:
+            run.llm_calls.append({"purpose": call.purpose, "model": call.model, "latency_ms": call.latency_ms,
+                                  "outcome": "ok", "prompt_tokens": call.prompt_tokens,
+                                  "completion_tokens": call.completion_tokens})
             self.events.emit("llm.call_finished", runId=run.id, callId=call_id, outcome="ok",
                              purpose=call.purpose, model=call.model,
                              latency_ms=call.latency_ms, prompt_tokens=call.prompt_tokens,
                              completion_tokens=call.completion_tokens,
                              summary=f"{call.purpose.capitalize()} answered in {call.latency_ms / 1000:.1f} s")
 
-    def _await(self, call):
+    def _await(self, run: Run, call):
         """Run a model call, but stop waiting as soon as the operator cancels, so that Land and Hold
         never wait for a model that is still thinking. The abandoned request finishes on its own
-        thread and its answer is thrown away."""
+        thread and its answer is thrown away. A drone in the air hovers meanwhile (the driver's keepalive),
+        and a slow model is reported once (SLOW_LLM_S)."""
         done: queue.Queue = queue.Queue(maxsize=1)
 
         def work():
@@ -541,11 +599,17 @@ class FlightSession:
                 done.put((None, exc))
 
         threading.Thread(target=work, name="model-call", daemon=True).start()
+        slow_at = time.monotonic() + SLOW_LLM_S if self.drone.kind == "tt" and self.drone.flying else math.inf
         with self.drone.real_time():
             while not self._cancel.is_set():
                 try:
                     value, error = done.get(timeout=0.05)
                 except queue.Empty:
+                    if time.monotonic() >= slow_at:
+                        slow_at = math.inf
+                        text = (f"The LLM has not answered for {SLOW_LLM_S:g} s. The drone hovers. "
+                                "You can wait, or type /land.")
+                        self.events.emit("message.agent", runId=run.id, text=text, summary=text)
                     continue
                 if error is not None:
                     raise error
@@ -554,11 +618,11 @@ class FlightSession:
 
     def _ask_model(self, run: Run, purpose: str, call):
         """One model call with its events. Raises what the call raised, or _Cancelled."""
-        call_id = self._llm_started(run, purpose)
+        call_id, asked_at = self._llm_started(run, purpose), time.monotonic()
         try:
-            answer = self._await(call)
+            answer = self._await(run, call)
         except Exception as exc:
-            self._llm_failed(run, call_id, purpose, exc)
+            self._llm_failed(run, call_id, purpose, exc, int((time.monotonic() - asked_at) * 1000))
             raise
         self._llm_event(run, answer.call, call_id)
         return answer
@@ -578,7 +642,7 @@ class FlightSession:
             except _Cancelled:
                 return None
             except Exception as exc:
-                self._finish(run, "failed", f"Planner request failed: {exc}")
+                self._finish(run, "failed", f"Planner request failed: {_llm_trouble(exc)}")
                 return None
             if draft.kind == "plan":
                 try:
@@ -699,6 +763,7 @@ class FlightSession:
         Raises _Cancelled."""
         planner = self.planner.with_model(run.model or self.planner.model).with_effort(run.effort)
         feedback = doubted = None
+        flying = self.drone.flying
         for left in reversed(range(self.plan_attempts)):
             self._update(run, phase="planning", summary="A step failed. Replanning…")
             state, history = self._state_for_planner(), list(self.history)
@@ -708,7 +773,9 @@ class FlightSession:
             except _Cancelled:
                 raise
             except Exception as exc:
-                return None, f"the recovery request failed ({exc})"
+                return None, f"the recovery request failed ({_llm_trouble(exc)})"
+            if flying and not self.drone.flying:  # nobody asked for another takeoff (see _may_recover)
+                return None, LANDED_MEANWHILE
             if draft.kind == "question":
                 return None, f"the planner asked instead: {draft.text}"
             try:
@@ -773,11 +840,15 @@ class FlightSession:
                          by="rule" if by_rule else "llm",
                          reason=failed.reason, summary=f"Recovery plan: {dsl}")
         if ask:
+            flying = self.drone.flying
             answer = self._ask(run, "approval", "A step failed. The drone hovers until you approve this new plan.",
                                plan=dsl)
+            if flying and not self.drone.flying and not self._cancel.is_set():
+                return None, LANDED_MEANWHILE
             if not answer or not answer.get("approve"):
                 return None, "" if self._cancel.is_set() else "the recovery plan was not approved"
-        self.events.emit("plan.approved", runId=run.id, by="operator" if ask else "auto", recovery=attempt,
+        entry["approved_by"] = "operator" if ask else "auto"
+        self.events.emit("plan.approved", runId=run.id, by=entry["approved_by"], recovery=attempt,
                          summary="Recovery plan approved" if ask else "Recovery plan approved automatically")
         return steps, ""
 
@@ -794,14 +865,20 @@ class FlightSession:
 
     def _mission(self, text: str, source: str, dsl: str | None, effort: str | None = None,
                  model: str | None = None):
-        run = Run(next(self._run_ids), text, source)
+        run = Run(next(self._run_ids), text, source, drone=self.drone.kind, strategy=self.strategy,
+                  battery_start=self.drone.battery())
         if source == "operator":
             run.model = model or self.planner.model
             run.effort = effort or self.planner.effort
+        cut = self.drone.short_turns
+        if cut is not None:
+            run.test_fault = {"what": str(cut), "cut_to": cut.fault.amount, "turns_per_flight": cut.fault.times,
+                              "changed": []}
         with self._lock:
             self.run = run
-        self.events.emit("run.started", runId=run.id, instruction=text, source=source,
-                         model=run.model, effort=run.effort, summary=f"New request: {text}")
+        run.first_event = self.events.emit(
+            "run.started", runId=run.id, instruction=text, source=source, model=run.model, effort=run.effort,
+            test_fault=str(cut) if cut is not None else None, summary=f"New request: {text}")["seq"]
         known = len(self.history)
         done = self._carry_out(run, text, source, dsl)
         # The request is in the history from its first question or its plan on, so how it ended has to be
@@ -880,7 +957,11 @@ class FlightSession:
                         elif kind in ("verify.result", "task.cancelled"):
                             run.steps[index].update(status=data.get("status", "cancelled"),
                                                     reason=data.get("reason", ""),
-                                                    corrected=data.get("corrected", False))
+                                                    corrected=data.get("corrected", False),
+                                                    corrections=data.get("corrections", 0),
+                                                    resends=data.get("resends", 0),
+                                                    expected=data.get("expected", {}),
+                                                    observed=data.get("observed", {}))
             self.events.emit(kind, runId=run.id, **data)
 
         return execute(self.drone, steps, cancel=self._cancel, emit=on_event, check=self.strategy != "open_loop",

@@ -15,7 +15,7 @@ from drone_harness.planner.situation import situation
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-MODELS = (DEFAULT_MODEL, "deepseek-v4-pro")  # what a request may ask for
+MODELS = (DEFAULT_MODEL, "deepseek-v4-pro", "ollama/gemma4:e4b-it-qat")  # what a request may ask for
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
 # "instant" turns reasoning off; the others are DeepSeek's reasoning_effort levels.
 EFFORTS = ("instant", "low", "high", "max")
@@ -210,13 +210,16 @@ class Planner:
         self.plain = False
 
     def with_model(self, model: str) -> Planner:
-        """This planner on another model, sharing its client. For one run."""
+        """This planner on another model, for one run. It shares the client, unless one of the two models is
+        local and the other is not. Raises ValueError for DeepSeek without an API key."""
         if model == self.model:
             return self
         if model not in MODELS:
             raise ValueError(f"Model {model!r} is not available.")
         planner = copy.copy(self)
         planner.model = model
+        if is_local(model) != is_local(self.model):
+            planner.client = OllamaClient() if is_local(model) else create_client()
         return planner
 
     def with_envelope(self, envelope: Envelope) -> Planner:
