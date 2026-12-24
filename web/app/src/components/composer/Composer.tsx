@@ -100,7 +100,7 @@ export function Composer({
   })
 
   // When a run finishes the next thing you do is write the next instruction, so the cursor is there.
-  // It is left alone if you are using another control (scrubbing the replay, say).
+  // It is left alone if you are using another control.
   useEffect(() => {
     if (focusWhen && document.activeElement === document.body) field.current?.focus()
   }, [focusWhen])
@@ -201,7 +201,7 @@ export function Composer({
       aria-label="Drone commands"
       title="Drone commands"
       className={cn(
-        'grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary hover:bg-accent hover:text-foreground',
+        'grid size-8 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-accent hover:text-foreground',
         HOVER_TRANSITION,
         FOCUS_RING,
         stacked ? 'col-start-1 row-start-2' : 'col-start-1 row-start-1',
@@ -259,7 +259,7 @@ export function Composer({
         HOVER_TRANSITION,
         FOCUS_RING,
         stacked ? 'col-start-4 row-start-2' : 'col-start-4 row-start-1',
-        canSend ? 'bg-primary text-primary-foreground hover:bg-primary/85' : 'bg-muted text-muted-foreground',
+        canSend ? 'bg-primary text-primary-foreground hover:bg-primary/85' : 'text-muted-foreground',
       )}
     >
       <ArrowUp className="size-4" aria-hidden />

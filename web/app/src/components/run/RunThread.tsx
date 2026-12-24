@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown } from 'lucide-react'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useRun } from '@/store/hooks'
 import { useVisibleRunIds } from '@/store/live'
@@ -13,7 +14,7 @@ function UserMessage({ runId }: { runId: string }) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200')
   if (!instruction) return null
   return (
-    <div className={cn('ml-auto max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6', entrance)}>
+    <div className={cn('ml-auto max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6 wrap-anywhere', entrance)}>
       {instruction}
     </div>
   )
@@ -37,8 +38,8 @@ export function RunThread() {
     <EntranceProvider value={settled}>
       <div className="relative min-h-0 w-full flex-1">
         {/* The scrollbar gutter is reserved on both sides, so the column sits at the same place, centered
-              under the replay bar and over the message box, whether or not the thread is tall enough to scroll. */}
-        <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+              over the message box, whether or not the thread is tall enough to scroll. */}
+        <div ref={scrollRef} className="scrollbar-quiet h-full overflow-y-auto min-[1100px]:[scrollbar-gutter:stable_both-edges]">
           <div ref={contentRef} className={cn('@container mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-4 pb-8 sm:px-6', runIds.length === 0 && 'h-full')}>
             {runIds.length === 0 ? (
               <ChatLoading />
@@ -60,7 +61,11 @@ export function RunThread() {
             onClick={scrollToBottom}
             aria-label="Jump to latest"
             title="Jump to latest"
-            className="absolute bottom-4 left-1/2 grid size-10 -translate-x-1/2 place-items-center rounded-full border-[0.5px] border-border-strong bg-background text-foreground shadow-lg transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-safe:animate-in motion-safe:fade-in"
+            className={cn(
+              'absolute bottom-4 left-1/2 grid size-10 -translate-x-1/2 place-items-center rounded-full border-[0.5px] border-border-strong bg-background text-foreground shadow-lg hover:bg-accent motion-safe:animate-in motion-safe:fade-in',
+              HOVER_TRANSITION,
+              FOCUS_RING,
+            )}
           >
             <ArrowDown className="size-5" aria-hidden />
           </button>

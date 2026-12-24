@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { sendCommand } from '@/commands/channel'
-import { loopStep, type LoopStep, type TaskState } from '@/events'
+import { loopStep, taskProgress, type LoopStep, type TaskState } from '@/events'
 import { formatElapsed, formatValue } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 import { Button } from '@/components/ui/button'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { TaskDetails } from './TaskDetails'
 
 const STEPS: { key: LoopStep; label: string; hint: string }[] = [
@@ -22,8 +23,15 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums">{formatElapsed(now - since)}</span>
 }
 
-/** Four dots that rise in turn, the size of a step's icon so the line lines up with the list above. */
-function ActivityDots() {
+/** Four dots that rise in turn while working, or one still dot while waiting on the operator. */
+function ActivityDots({ waiting = false }: { waiting?: boolean }) {
+  if (waiting) {
+    return (
+      <span className="grid size-[18px] shrink-0 place-items-center" aria-hidden>
+        <span className="size-1.5 rounded-full bg-muted-foreground" />
+      </span>
+    )
+  }
   return (
     <span className="grid size-[18px] shrink-0 grid-cols-2 place-content-center gap-1 text-muted-foreground" aria-hidden>
       {[0, 150, 450, 300].map((delay) => (
@@ -33,7 +41,7 @@ function ActivityDots() {
   )
 }
 
-export function LoopStrip({ runId }: { runId: string }) {
+function LoopStrip({ runId }: { runId: string }) {
   const phase = useRun(runId, (run) => run.phase)
   const active = phase ? loopStep(phase) : null
   return (
@@ -73,16 +81,18 @@ function ApprovePlan({ runId }: { runId: string }) {
     setReason(result && !result.accepted ? (result.reason ?? 'The request was not sent.') : null)
   }
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
       {reason && (
-        <span role="status" className="text-xs text-text-secondary">
+        <span role="status" className="text-xs text-text-secondary max-sm:w-full">
           {reason}
         </span>
       )}
-      <Button variant="secondary" aria-label="Cancel plan" onClick={() => void answer('plan.reject')}>
+      <Button variant="ghost" aria-label="Cancel plan" className="h-9 px-4 max-sm:flex-1" onClick={() => void answer('plan.reject')}>
         Cancel
       </Button>
-      <Button onClick={() => void answer('plan.approve')}>Approve plan</Button>
+      <Button className="h-9 px-4 max-sm:flex-1" onClick={() => void answer('plan.approve')}>
+        Approve plan
+      </Button>
     </div>
   )
 }
@@ -98,12 +108,18 @@ function LogRow({ task }: { task: TaskState }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-10 w-full items-center gap-2 px-4 text-left text-text-secondary transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className={cn(
+          'flex min-h-9 w-full items-center gap-2 rounded-row px-3 text-left text-text-secondary hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
+          HOVER_TRANSITION,
+        )}
       >
-        <span className="truncate">{task.label}</span>
+        <span className="min-w-0 flex-1 truncate">{task.label}</span>
         {reading && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{reading}</span>}
         <ChevronRight
-          className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft', open && 'rotate-90')}
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none',
+            open && 'rotate-90',
+          )}
           aria-hidden
         />
       </button>
@@ -120,11 +136,11 @@ function ActivityLog({ runId }: { runId: string }) {
     .map((id) => tasks?.[id])
     .filter((task): task is TaskState => !!task && task.finishedAt !== undefined && task.status !== 'replaced')
   return (
-    <ul className="mt-2 ml-[30px] divide-y-[0.5px] divide-border overflow-hidden rounded-dialog border-[0.5px] border-border motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+    <ul className="-mx-3 pl-[30px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
       {finished.map((task) => (
         <LogRow key={task.id} task={task} />
       ))}
-      <li className="flex min-h-10 items-center px-4">
+      <li className="flex min-h-9 items-center px-3">
         <LoopStrip runId={runId} />
       </li>
     </ul>
@@ -132,23 +148,30 @@ function ActivityLog({ runId }: { runId: string }) {
 }
 
 /**
- * The line under the list: what the agent is doing right now, how long it has been at it, and a
- * chevron that opens the log of everything done so far. It is the one place that says "Planning",
- * "Replanning" or the step in motion. A plan that needs approval gets its two buttons on this line.
+ * The line under the plan's steps, or on its own before there is a plan: what the agent is
+ * doing right now, how long it has been at it, and a chevron that opens the log of everything done
+ * so far. It is the one place that says "Planning", "Replanning" or the step in motion. A plan that
+ * needs approval gets its two buttons here, right under it.
  */
 export function RunStatus({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false)
   const phase = useRun(runId, (run) => run.phase)
   const thinking = useRun(runId, (run) => run.thinking)
   const current = useRun(runId, (run) => (run.currentTaskId ? run.tasks[run.currentTaskId] : undefined))
+  const position = useRun(runId, (run) => {
+    const at = taskProgress(run)
+    return at && `${at.index} of ${at.total}`
+  })
   const startedAt = useRun(runId, (run) => run.startedAt)
   const asked = useRun(runId, (run) => run.questions.at(-1)?.askedAt)
   const holding = useRun(runId, (run) => run.telemetry.at(-1)?.flightState === 'hovering')
   const hasPlan = useRun(runId, (run) => run.taskOrder.length > 0) ?? false
   const hasLog = useRun(runId, (run) => run.taskOrder.some((id) => run.tasks[id]?.finishedAt !== undefined)) ?? false
   if (!phase || phase === 'finished') return null
+  const approving = phase === 'awaiting_approval' && !thinking
 
-  const label = current?.label
+  // The step's name is already in the list, turning; here it is how far along the plan is.
+  const step = position ? `step ${position}` : undefined
   let text: string
   let since: number | undefined
   if (thinking) {
@@ -163,7 +186,7 @@ export function RunStatus({ runId }: { runId: string }) {
   } else if (phase === 'awaiting_approval') {
     text = 'Waiting for your approval'
   } else if (phase === 'verifying') {
-    text = label ? `Checking ${label}` : 'Checking'
+    text = step ? `Checking ${step}` : 'Checking'
     since = current?.startedAt
   } else if (phase === 'diagnosing') {
     text = 'Working out what went wrong'
@@ -172,23 +195,35 @@ export function RunStatus({ runId }: { runId: string }) {
     text = 'Choosing a correction'
     since = current?.finishedAt ?? current?.startedAt
   } else {
-    text = label ?? 'Working'
+    text = position ? `Step ${position}` : 'Working'
     since = current?.startedAt ?? startedAt
   }
 
   return (
-    // Under the list it lines up with the step icons; before there is a list it sits at the left edge.
-    <div className={cn('transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'mt-3 px-4' : 'px-0')}>
+    // Its dots line up with the step icons above it.
+    <div className={cn(hasPlan && 'mt-2')}>
       {/* On a phone the approval buttons go under the words rather than cutting them short. */}
-      <div className={cn('flex items-center gap-x-3 gap-y-2', phase === 'awaiting_approval' && 'flex-wrap')}>
-        <ActivityDots />
+      <div
+        className={cn(
+          'flex items-center gap-x-3 gap-y-2',
+          hasPlan && 'min-h-9',
+          phase === 'awaiting_approval' && 'flex-wrap',
+        )}
+      >
+        <ActivityDots waiting={approving || (!thinking && phase === 'awaiting_reply')} />
         {/* Nothing to open until a step has finished, so there is no chevron to promise one. */}
         <button
           type="button"
           aria-expanded={hasLog ? open : undefined}
           disabled={!hasLog}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-w-0 items-center gap-2 text-left text-text-secondary transition-colors duration-[120ms] ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:text-foreground"
+          className={cn(
+            'flex min-w-0 items-center gap-2 rounded-row text-left enabled:hover:text-foreground',
+            // Waiting on you is the one status that asks for something, so it is the one in full strength.
+            approving ? 'text-foreground' : 'text-text-secondary',
+            HOVER_TRANSITION,
+            FOCUS_RING,
+          )}
         >
           <span role="status" className="truncate">
             {text}
@@ -200,7 +235,10 @@ export function RunStatus({ runId }: { runId: string }) {
           )}
           {hasLog && (
             <ChevronDown
-              className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft', open && 'rotate-180')}
+              className={cn(
+                'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none',
+                open && 'rotate-180',
+              )}
               aria-hidden
             />
           )}

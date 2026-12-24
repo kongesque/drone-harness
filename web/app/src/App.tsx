@@ -77,7 +77,7 @@ function App() {
   const missionOpen = hasMission || opening
 
   // Go live if a flight server answers; otherwise stay on New mission. Until the answer
-  // (a moment on localhost) the page stays empty rather than flashing a replay.
+  // (a moment on localhost) the page stays empty rather than flashing New mission.
   // Safe under StrictMode: both paths are idempotent.
   useEffect(() => {
     let cancelled = false

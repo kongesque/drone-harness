@@ -41,6 +41,30 @@ export function linePath(points: readonly Point[]): string {
   return points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${round(x)} ${round(y)}`).join(' ')
 }
 
+/**
+ * Splits readings of a heading (−180° to 180°) where it passes from one end to the other, so the
+ * line stops at the edge and starts again at the other one, instead of crossing the whole chart.
+ */
+export function splitAtWrap<T>(items: readonly T[], read: (item: T) => number): T[][] {
+  const pieces: T[][] = []
+  items.forEach((item, index) => {
+    if (index === 0 || Math.abs(read(item) - read(items[index - 1])) > 180) pieces.push([])
+    pieces[pieces.length - 1].push(item)
+  })
+  return pieces
+}
+
+/**
+ * A band of headings, `target ± tolerance`, as the parts that fall inside −180° to 180°: a target of
+ * 270° is drawn at −90°, and a band around 180° as one part at each end.
+ */
+export function headingBand(target: number, tolerance: number): [low: number, high: number][] {
+  const center = ((((target + 180) % 360) + 360) % 360) - 180
+  return [center - 360, center, center + 360]
+    .map((middle): [number, number] => [Math.max(-180, middle - tolerance), Math.min(180, middle + tolerance)])
+    .filter(([low, high]) => high > low)
+}
+
 /** At most `max` items, evenly spaced, always keeping the first and last. */
 export function decimate<T>(items: readonly T[], max: number): T[] {
   if (items.length <= max || max < 2) return items.slice()

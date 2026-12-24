@@ -50,8 +50,8 @@ motor-cut command. Use `/land` for a controlled landing.
 
 ## Simulator 3D view
 
-SIM uses actual world position and attitude when available; older recordings
-fall back to telemetry. The viewport contains only the 3D scene, with no visible
+The view uses the simulator's actual position and attitude when available; older
+saved missions fall back to telemetry. The viewport contains only the 3D scene, with no visible
 buttons, direction labels, or status text. The camera follows the drone in all
 three axes. Drag to orbit; double-click to reset or retry after a model/WebGL
 failure. Scrolling over the view still scrolls the panel.
@@ -62,8 +62,7 @@ See [simulation assumptions](../../docs/simulator.md) for speed and timing limit
 The view snaps on session changes, holds its last known pose while
 waiting for samples, and pauses drawing while hidden. A simple drone stays
 visible while the detailed model loads or fails. Status remains available to
-screen readers. These additions apply only in SIM; REAL flight controls are
-unchanged.
+screen readers. With the real drone the panel shows its camera instead (see above).
 
 ## Commands
 
@@ -101,8 +100,8 @@ src/
     mission/      the New mission page (instruction box, quick flights, the Drone | Simulator switch and
                   the connection test)
     run/          the Run view: thread, run card, task rows, callouts, status line, report
-    state/        live session panel: the drone in 3D (Three.js, loaded on demand, in every mode),
-                  metric tiles, flight recorder (SVG)
+    state/        live session panel: the simulated drone in 3D (Three.js, loaded on demand) or the real
+                  drone's camera, the readings, and the flight recorder charts (SVG)
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
     preflight/    the pre-flight checklist (switched off)
     search/       the search dialog for saved missions
@@ -126,8 +125,8 @@ Every event source writes to the same `EventSink`, so components cannot tell a s
 
 ## Conventions
 
-- Sizes are rem-based, so presentation mode only changes the root font size (`html[data-presentation="true"]`).
-- Color means state only: `ok`, `warn`, `danger`, `safety`. There is no brand accent (the `agent` token is neutral on purpose). Pair every state with an icon or dot and a word.
+- Sizes are rem-based, so browser zoom and a larger base font size scale the whole page.
+- Color means state only: `ok`, `warn`, `danger`, `safety`. There is no brand accent. Pair every state with an icon or dot and a word.
 - Use the `@/` alias for imports from `src/`.
 - Add shadcn components with `pnpm dlx shadcn@latest add <component>`.
 - Test viewports: 1440×900 (reference baseline) and 1280×720 (projector).

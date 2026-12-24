@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react'
-import { Drone, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { DIALOG_SURFACE, MENU_ITEM } from '@/components/ui/surface'
+import { DIALOG_SURFACE, HOVER_TRANSITION, MENU_ITEM } from '@/components/ui/surface'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { cn } from '@/lib/utils'
 import type { ChatSummary } from '@/sources/chats'
@@ -77,12 +77,9 @@ function Palette({ onClose }: { onClose: () => void }) {
               aria-selected={index === current}
               onMouseMove={() => setActive(index)}
               onClick={() => choose(mission.id)}
-              // 10 px rows 4 px inside the 14 px dialog; the icon and the search glass both start 16 px in.
-              className={cn(MENU_ITEM, 'min-h-14 cursor-pointer gap-3', index === current && 'bg-accent')}
+              // 10 px rows 4 px inside the 14 px dialog; text starts 16 px in, lined up with the search bar.
+              className={cn(MENU_ITEM, HOVER_TRANSITION, 'min-h-14 cursor-pointer', index === current && 'bg-accent')}
             >
-              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-text-secondary" aria-hidden>
-                <Drone className="size-4" />
-              </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{mission.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">{describe(mission)}</span>

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { isPreflightReady } from '@/events'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
@@ -20,11 +21,15 @@ function PassedSummary() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="mx-auto flex h-8 items-center gap-2 rounded-row px-3 text-sm text-text-secondary transition-colors duration-[120ms] ease-out hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className={cn(
+          'mx-auto flex h-8 items-center gap-2 rounded-row px-3 text-sm text-text-secondary hover:bg-accent hover:text-foreground',
+          HOVER_TRANSITION,
+          FOCUS_RING,
+        )}
       >
         <DoneTick className="size-4" />
         Pre-flight passed
-        <ChevronDown className={cn('size-4 transition-transform duration-200 ease-soft', open && 'rotate-180')} aria-hidden />
+        <ChevronDown className={cn('size-4 transition-transform duration-200 ease-soft motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
       </button>
       {open && <PreflightChecklist />}
     </div>
@@ -59,8 +64,10 @@ const QUICK_FLIGHTS = [
   },
 ] as const
 
-const ROW =
-  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left transition-colors duration-[120ms] ease-out hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none'
+const ROW = cn(
+  'group flex min-h-14 w-full items-center gap-4 rounded-dialog px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
+  HOVER_TRANSITION,
+)
 
 function Chevron() {
   return (
@@ -80,17 +87,17 @@ function QuickFlights() {
   const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
     <section aria-labelledby="quick-heading" className="space-y-2">
-      <h2 id="quick-heading" className="px-1 text-xs text-muted-foreground">
+      <h2 id="quick-heading" className="px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
-      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
+      <ul>
         {QUICK_FLIGHTS.map((flight) => (
           <li key={flight.id}>
             <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
               <span className="min-w-0 flex-1">
-                <span className="block font-medium">{flight.title}</span>
+                <span className="block">{flight.title}</span>
                 {/* The prompt itself, word for word: what the LLM will be asked. */}
-                <span className="block truncate text-xs text-muted-foreground">{flight.prompt}</span>
+                <span className="line-clamp-2 text-xs text-muted-foreground">{flight.prompt}</span>
               </span>
               <Chevron />
             </button>
@@ -98,7 +105,7 @@ function QuickFlights() {
         ))}
       </ul>
       {reason && (
-        <p role="status" className="px-1 text-xs text-text-secondary">
+        <p role="status" className="px-4 text-xs text-text-secondary">
           {reason}
         </p>
       )}
@@ -121,7 +128,10 @@ function Start() {
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
         <div className="flex min-h-7 items-center justify-center gap-1 text-center text-xs text-muted-foreground">
           {offline ? (
-            <p aria-live="polite">The flight server is not running. Start it, then reload this page.</p>
+            <p aria-live="polite" className="flex items-start gap-2 text-left text-text-secondary">
+              <span className="mt-[5px] size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+              The flight server is not running. Start it, then reload this page.
+            </p>
           ) : (
             <StartNotice />
           )}
@@ -129,7 +139,6 @@ function Start() {
       </div>
 
       {available && <QuickFlights />}
-
     </>
   )
 }
@@ -137,17 +146,16 @@ function Start() {
 /**
  * The page behind "New mission". First the pre-flight gate (nothing can start until every check
  * has passed, which the checklist itself says); once every check has passed, one
- * instruction box in the middle, with the flight server's quick flights under it when live.
- * Recorded runs are in the sidebar, not here. It sits in the conversation column, vertically
- * centered when there is room and scrolling when there is not. The live session panel opens by
- * itself when a run starts.
+ * instruction box in the middle, with the quick flights under it when live. It sits in the
+ * conversation column, vertically centered when there is room and scrolling when there is not. The
+ * live session panel opens by itself when a run starts.
  */
 export function NewMissionPage() {
   const ready = useMissionStore((state) => !PREFLIGHT_REQUIRED || isPreflightReady(state.mission))
 
   return (
-    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] sm:px-6">
-      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 pt-10 pb-24">
+    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto min-[1100px]:[scrollbar-gutter:stable_both-edges]">
+      <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 px-4 py-12 sm:px-6">
         {ready ? <Start /> : <PreflightChecklist />}
       </div>
     </div>

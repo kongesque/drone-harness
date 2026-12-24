@@ -5,21 +5,22 @@ import type {
   Metric,
   RunOutcome,
   SafetyRule,
-  Strategy,
   TaskStatus,
 } from '@/events'
 
+/** Display text for the event vocabulary. Kept in one place so wording stays consistent. */
+
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  pending: 'pending',
-  running: 'running',
-  verifying: 'verifying',
-  verified: 'verified',
-  unverified: 'not verified',
-  deviated: 'deviated',
-  blocked: 'blocked by safety',
-  replaced: 'replaced',
-  skipped: 'skipped',
-  stopped: 'stopped',
+  pending: 'Pending',
+  running: 'Running',
+  verifying: 'Verifying',
+  verified: 'Verified',
+  unverified: 'Not verified',
+  deviated: 'Deviated',
+  blocked: 'Blocked by safety',
+  replaced: 'Replaced',
+  skipped: 'Skipped',
+  stopped: 'Stopped',
 }
 
 /** Plain-language description of an action, for the task details. */
@@ -62,15 +63,6 @@ export function describeAction(action: ActionSpec): string {
     case 'abort':
       return 'Abort the mission'
   }
-}
-
-/** Display text for the event vocabulary. Kept in one place so wording stays consistent. */
-
-export const STRATEGY_LABEL: Record<Strategy, string> = {
-  open_loop: 'Open-loop',
-  verify_abort: 'Verify + abort',
-  rule_based: 'Rule-based',
-  llm_replan: 'LLM replan',
 }
 
 export const FAILURE_LABEL: Record<FailureType, string> = {
@@ -122,30 +114,32 @@ export const OUTCOME_LABEL: Record<RunOutcome, string> = {
 }
 
 /**
- * Every duration in the UI shares one compact style: "820 ms", "4.2s", "1m 5s", "2m". Minutes
- * and seconds drop a trailing "0s", and seconds are rounded before they are split, so 119.6s is
- * "2m", never "1m 60s".
+ * Every duration in the UI is written one way, with a space before the unit like the plan's own
+ * "Hover 5 s": "820 ms", "4.2 s", "1 min 5 s", "2 min". It is "min" because "m" is metres here.
+ * A trailing "0 s" is dropped, and seconds are rounded before they are split, so 119.6 s is
+ * "2 min", never "1 min 60 s".
  */
 export function formatMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`
   const seconds = ms / 1000
-  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  if (seconds < 60) return `${seconds.toFixed(1)} s`
   return formatElapsed(Math.round(seconds) * 1000)
 }
 
-/** A running clock, and the header's total: "54s", "1m 40s", "2m". Whole seconds, since it ticks. */
+/** A running clock, and the header's total: "54 s", "1 min 40 s", "2 min". Whole seconds, since it ticks. */
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
   const minutes = Math.floor(total / 60)
   const seconds = total % 60
-  if (minutes === 0) return `${seconds}s`
-  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`
+  if (minutes === 0) return `${seconds} s`
+  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`
 }
 
-/** "82 cm" or "58°". */
+/** "82 cm" or "58°", with a real minus sign. */
 export function formatValue(metric: Metric, value: number): string {
   const rounded = Math.round(value)
-  return metric === 'yaw_delta_deg' ? `${rounded}°` : `${rounded} cm`
+  const text = `${rounded < 0 ? '−' : ''}${Math.abs(rounded)}`
+  return metric === 'yaw_delta_deg' ? `${text}°` : `${text} cm`
 }
 
 /** Like formatValue but with an explicit sign, for residuals: "+32°". */

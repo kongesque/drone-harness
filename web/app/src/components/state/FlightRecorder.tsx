@@ -1,19 +1,22 @@
 import { useMemo } from 'react'
 import { currentLimits, type Marker, type TaskState, type TelemetryPoint, type TruthPoint } from '@/events'
-import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from '@/lib/chart'
+import { decimate, headingBand, linePath, niceTicks, paddedDomain, scaleLinear, splitAtWrap, timeTicks } from '@/lib/chart'
+import { taskNumber } from '@/lib/labels'
+import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 
 /**
- * Altitude and yaw against time, drawn as plain SVG. Each chart shows what the agent sees
+ * Altitude and heading against time, drawn as plain SVG. Each chart shows what the agent sees
  * (telemetry), the simulator's ground truth when there is one, the verifier's target band for
- * each task, and markers for commands, injected faults, and verification results. A stalled
- * line after a command, or a line that stops short of its band, is the failure made visible.
+ * each task, and marks for injected faults and failed checks. A line that stops short of its band
+ * is the failure made visible.
  */
 
-const W = 360
-const H = 108
-const MARGIN = { top: 10, right: 12, bottom: 24, left: 36 }
+/** Drawn at the panel's own width (320 px), so a 13 px label is 13 px on the screen. */
+const W = 320
+const H = 116
+const MARGIN = { top: 16, right: 8, bottom: 22, left: 36 }
 const MAX_POINTS = 400
 
 type Kind = 'altitude' | 'yaw'
@@ -35,6 +38,8 @@ interface Band {
   to: number
   target: number
   tolerance: number
+  /** The band's vertical extent: two parts when a heading's band crosses 180°. */
+  parts: [low: number, high: number][]
   deviated: boolean
 }
 
@@ -51,16 +56,19 @@ function bandsFor(kind: Kind, tasks: Record<string, TaskState>, order: readonly 
         to: task.finishedAt ?? lastT,
         target: expected.target,
         tolerance: expected.tolerance,
+        parts: [[expected.target - expected.tolerance, expected.target + expected.tolerance]],
         deviated: task.status === 'deviated',
       })
     }
     if (kind === 'yaw' && expected.metric === 'yaw_delta_deg') {
+      const target = (expected.baseline ?? 0) + expected.target
       bands.push({
         key: id,
         from: task.startedAt,
         to: task.finishedAt ?? lastT,
-        target: (expected.baseline ?? 0) + expected.target,
+        target,
         tolerance: expected.tolerance,
+        parts: headingBand(target, expected.tolerance),
         deviated: task.status === 'deviated',
       })
     }
@@ -84,15 +92,18 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
     const bands = bandsFor(kind, tasks, order, lastT)
 
     const values = [...telemetry.map(read), ...truth.map(read)]
-    const targets = bands.flatMap((b) => [b.target - b.tolerance, b.target + b.tolerance])
+    const targets = bands.flatMap((band) => band.parts.flat())
     const domain =
       kind === 'altitude'
         ? paddedDomain(values, { minSpan: 60, padding: 6, include: [0, limitCm ?? 0, ...targets], clampLow: 0 })
         : paddedDomain(values, { minSpan: 60, padding: 8, include: [0, ...targets] })
     const y = scaleLinear(domain, [H - MARGIN.bottom, MARGIN.top])
 
-    const toPath = (points: readonly (TelemetryPoint | TruthPoint)[]) =>
-      linePath(decimate(points, MAX_POINTS).map((p) => [x(p.t), y(read(p))] as const))
+    const toPath = (points: readonly (TelemetryPoint | TruthPoint)[]) => {
+      const drawn = decimate(points, MAX_POINTS)
+      const lines = kind === 'yaw' ? splitAtWrap(drawn, read) : [drawn]
+      return lines.map((line) => linePath(line.map((p) => [x(p.t), y(read(p))] as const))).join(' ')
+    }
 
     return {
       end,
@@ -104,19 +115,23 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
       telemetryPath: toPath(telemetry),
       truthPath: toPath(truth),
       xTicks: timeTicks(end - startedAt, 5),
-      yTicks: niceTicks(domain, 4, kind === 'yaw' ? [15, 30, 45, 90, 180] : undefined),
+      yTicks: kind === 'yaw' ? niceTicks(domain, 4, [15, 30, 45, 90, 180]) : niceTicks(domain, 4),
     }
   }, [kind, read, startedAt, telemetry, truth, tasks, order, limitCm])
 
   const { x, y, bands, lastT, telemetryPath, truthPath, xTicks, yTicks, end } = geometry
   const last = telemetry.at(-1)
   const unit = kind === 'altitude' ? ' cm' : '°'
-  const title = kind === 'altitude' ? 'Altitude' : 'Yaw'
+  const title = kind === 'altitude' ? 'Altitude' : 'Heading'
   const baseline = H - MARGIN.bottom
+  // The same 90 % as the altitude reading's warning (StatePanel).
+  const nearLimit = limitCm !== undefined && telemetry.some((point) => point.altitudeCm >= limitCm * 0.9)
 
   return (
     <div>
-      <p className="pb-1 text-xs text-muted-foreground">{title}</p>
+      <p className="pb-1 text-xs text-muted-foreground">
+        {title} ({unit.trim()})
+      </p>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full"
@@ -134,8 +149,8 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               className="stroke-border"
               strokeWidth={0.5}
             />
-            <text x={MARGIN.left - 6} y={y(tick) + 4} textAnchor="end" className="fill-muted-foreground text-xs">
-              {tick}
+            <text x={MARGIN.left - 6} y={y(tick) + 4} textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">
+              {`${tick}`.replace('-', '−')}
             </text>
           </g>
         ))}
@@ -144,46 +159,34 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
             key={tick}
             x={x(startedAt + tick)}
             y={H - 6}
-            textAnchor="middle"
-            className="fill-muted-foreground text-xs"
+            // The last label ends at the chart's edge rather than running past it.
+            textAnchor={x(startedAt + tick) > W - 20 ? 'end' : 'middle'}
+            dx={x(startedAt + tick) > W - 20 ? W - x(startedAt + tick) : 0}
+            className="fill-muted-foreground text-xs tabular-nums"
           >
-            {tick / 1000}s
+            {`${tick / 1000} s`}
           </text>
         ))}
 
         {/* verifier target bands */}
         {bands.map((band) => {
-          const top = y(band.target + band.tolerance)
-          const bottom = y(band.target - band.tolerance)
           const left = x(Math.max(band.from, startedAt))
           const right = x(Math.min(Math.max(band.to, band.from + 300), end))
-          return (
-            <g key={band.key}>
-              <rect
-                x={left}
-                y={top}
-                width={Math.max(2, right - left)}
-                height={Math.max(2, bottom - top)}
-                className={band.deviated ? 'fill-warn/15' : 'fill-foreground/10'}
-              >
-                <title>
-                  Task {band.key.replace(/^t/, '')}: target {Math.round(band.target)} ± {band.tolerance}
-                </title>
-              </rect>
-              <line
-                x1={left}
-                x2={Math.max(left + 2, right)}
-                y1={y(band.target)}
-                y2={y(band.target)}
-                className={band.deviated ? 'stroke-warn/60' : 'stroke-muted-foreground/60'}
-                strokeWidth={0.75}
-                strokeDasharray="3 3"
-              />
-            </g>
-          )
+          return band.parts.map(([low, high]) => (
+            <rect
+              key={`${band.key}-${low}`}
+              x={left}
+              y={y(high)}
+              width={Math.max(2, right - left)}
+              height={Math.max(2, y(low) - y(high))}
+              className={band.deviated ? 'fill-warn/20' : 'fill-foreground/10'}
+            >
+              <title>{`Step ${taskNumber(band.key)}: target ${Math.round(band.target)} ± ${band.tolerance}`}</title>
+            </rect>
+          ))
         })}
 
-        {/* altitude limit */}
+        {/* altitude limit: grey until the flight comes near it, like the reading above */}
         {kind === 'altitude' && limitCm !== undefined && (
           <g>
             <line
@@ -191,19 +194,19 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               x2={W - MARGIN.right}
               y1={y(limitCm)}
               y2={y(limitCm)}
-              className="stroke-danger/60"
+              className={nearLimit ? 'stroke-danger' : 'stroke-muted-foreground/60'}
               strokeWidth={0.75}
-              strokeDasharray="4 3"
+              strokeDasharray="2 4"
             />
-            <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className="fill-danger/80 text-xs">
-              limit
+            <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className={cn('text-xs', nearLimit ? 'fill-danger' : 'fill-muted-foreground')}>
+              Limit
             </text>
           </g>
         )}
 
-        {/* command and fault markers */}
+        {/* where a fault was injected */}
         {markers
-          .filter((m) => m.kind !== 'verify' && m.t >= startedAt)
+          .filter((m) => m.kind === 'fault' && m.t >= startedAt)
           .map((m, index) => (
             <line
               key={`${m.kind}-${m.t}-${index}`}
@@ -211,11 +214,10 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               x2={x(m.t)}
               y1={MARGIN.top}
               y2={baseline}
-              className={m.kind === 'fault' ? 'stroke-warn' : 'stroke-border-strong'}
-              strokeWidth={m.kind === 'fault' ? 1.25 : 0.75}
-              strokeDasharray={m.kind === 'fault' ? undefined : '2 3'}
+              className="stroke-warn/70"
+              strokeWidth={1.25}
             >
-              <title>{m.kind === 'fault' ? `Fault: ${m.label}` : `Command: ${m.label}`}</title>
+              <title>{`Fault: ${m.label}`}</title>
             </line>
           ))}
 
@@ -227,45 +229,48 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
           <path d={telemetryPath} fill="none" className="stroke-foreground" strokeWidth={1.5} strokeLinejoin="round" />
         )}
 
-        {/* verification results on the time axis */}
+        {/* checks that failed, on the time axis of the chart of what they checked; a pass needs no mark */}
         {markers
-          .filter((m) => m.kind === 'verify' && m.t >= startedAt && m.label !== 'unverified')
+          .filter((m) => m.kind === 'verify' && !m.ok && m.t >= startedAt && bands.some((band) => band.key === m.taskId))
           .map((m, index) => (
             <circle
               key={`v-${m.t}-${index}`}
               cx={x(m.t)}
               cy={baseline}
-              r={3}
-              className={m.ok ? 'fill-muted-foreground' : 'fill-warn'}
+              r={2.5}
+              className="fill-warn"
             >
-              <title>
-                Task {m.taskId.replace(/^t/, '')}: {m.label}
-              </title>
+              <title>{`Step ${taskNumber(m.taskId)}: ${m.label}`}</title>
             </circle>
           ))}
 
         {last && lastT >= startedAt && (
-          <circle cx={x(last.t)} cy={y(read(last))} r={3} className="fill-foreground stroke-background" strokeWidth={1.5} />
+          <circle cx={x(last.t)} cy={y(read(last))} r={2.5} className="fill-foreground stroke-background" strokeWidth={1.5} />
         )}
       </svg>
     </div>
   )
 }
 
-function Legend({ hasTruth }: { hasTruth: boolean }) {
+function Legend({ hasTruth, hasFault }: { hasTruth: boolean; hasFault: boolean }) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <li className="flex items-center gap-1.5">
-        <span className="h-0.5 w-4 rounded-full bg-foreground" aria-hidden /> Telemetry
+        <span className="h-0.5 w-3 rounded-full bg-foreground" aria-hidden /> Telemetry
       </li>
       {hasTruth && (
         <li className="flex items-center gap-1.5">
-          <span className="w-4 border-t border-dashed border-text-secondary" aria-hidden /> Ground truth
+          <span className="w-3 border-t border-dashed border-text-secondary" aria-hidden /> Ground truth
         </li>
       )}
       <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-xs bg-foreground/15" aria-hidden /> Target
+        <span className="h-2.5 w-3 rounded-[2px] bg-foreground/15" aria-hidden /> Target
       </li>
+      {hasFault && (
+        <li className="flex items-center gap-1.5">
+          <span className="h-3 w-0.5 rounded-full bg-warn/70" aria-hidden /> Fault
+        </li>
+      )}
     </ul>
   )
 }
@@ -283,15 +288,14 @@ export function FlightRecorder({ runId }: { runId: string }) {
 
   const shared = { startedAt, telemetry, truth, markers, tasks, order, limitCm }
   return (
-    <section aria-label="Flight recorder" className="space-y-3">
-      <h3 className="text-xs text-muted-foreground">Flight</h3>
+    <section aria-label="Flight recorder" className="space-y-4">
       {telemetry.length === 0 ? (
-        <p className="text-text-secondary">No telemetry yet</p>
+        <p className="text-xs text-muted-foreground">No telemetry yet</p>
       ) : (
         <>
           <Chart kind="altitude" {...shared} />
           <Chart kind="yaw" {...shared} />
-          <Legend hasTruth={truth.length > 0} />
+          <Legend hasTruth={truth.length > 0} hasFault={markers.some((m) => m.kind === 'fault' && m.t >= startedAt)} />
         </>
       )}
     </section>

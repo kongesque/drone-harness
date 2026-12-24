@@ -8,25 +8,20 @@ import { useMissionStore } from '@/store/mission'
 const SimulationView = lazy(() => import('./SimulationView'))
 
 /** The quiet surface the box shows when there is nothing to draw: a disc and one line of status. */
-function Placeholder({ text, quiet = false, still = false }: { text: string; quiet?: boolean; still?: boolean }) {
+export function Placeholder({ text, quiet = false }: { text: string; quiet?: boolean }) {
   return (
     <div className="grid size-full place-items-center">
-      <div className="flex flex-col items-center gap-3">
+      <div className="flex flex-col items-center gap-3 px-4 text-center">
         <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
           <Drone className="size-6" />
         </span>
-        <p role="status" className={quiet ? 'sr-only' : still ? 'text-sm text-muted-foreground' : 'text-sm text-shimmer'}>
+        <p role="status" className={quiet ? 'sr-only' : 'text-sm text-muted-foreground'}>
           {text}
         </p>
       </div>
     </div>
   )
 }
-
-const CAPTION = {
-  sim: 'Simulated TT',
-  real: 'RoboMaster TT',
-} as const
 
 /**
  * A real flight shown without the drone (an earlier mission): there is no picture, and a simulated
@@ -36,9 +31,9 @@ function RecordedFlight() {
   return (
     <section aria-label="Drone camera">
       <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
-        <Placeholder text="Disconnected" still />
+        <Placeholder text="Disconnected" />
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">Drone Camera</p>
+      <p className="mt-2 text-xs text-muted-foreground">Drone camera</p>
     </section>
   )
 }
@@ -56,7 +51,6 @@ export function DroneCamera() {
 
 /** The 3D view follows a simulated flight. */
 function SimulationCamera() {
-  const mode = useMissionStore((state) => state.mission.session?.mode)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
   // Start the large model download now, alongside the 3D view's code, not after it. Errors are
@@ -69,18 +63,17 @@ function SimulationCamera() {
     <section aria-label="Drone in 3D">
       <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
         {webglFailed ? (
-          <div className="size-full" onDoubleClick={mode === 'sim' ? () => setWebglFailed(false) : undefined}>
-            <Placeholder text={mode === 'sim' ? '3D view unavailable in this browser. Double-click to retry.' : '3D view unavailable in this browser'} quiet={mode === 'sim'} />
+          <div className="size-full" onDoubleClick={() => setWebglFailed(false)}>
+            <Placeholder text="3D view unavailable in this browser. Double-click to retry." quiet />
           </div>
         ) : (
           // While the code and model load the box is just its quiet surface; the scene fades in
           // with the drone in it (SimulationView), so nothing stands in for a moment and swaps.
           <Suspense fallback={<p role="status" className="sr-only">Loading the 3D view…</p>}>
-            <SimulationView key={mode} onUnavailable={onUnavailable} simulator={mode === 'sim'} />
+            <SimulationView onUnavailable={onUnavailable} />
           </Suspense>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">{mode ? CAPTION[mode] : 'No drone'}</p>
     </section>
   )
 }

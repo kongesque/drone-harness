@@ -27,16 +27,16 @@ function scrollToRun(runId: string) {
 }
 
 /** How wide the name may get, in the bar and while it is being edited. */
-const NAME_LIMIT = 'max-w-[9rem] sm:max-w-[18rem]'
+const NAME_LIMIT = 'max-w-[18rem]'
 /**
  * The name: a 36 px box with 10 px of side padding. It is the same box whether it is plain text,
  * a button, or the field you rename it in, so the letters never move between those.
  */
-const NAME = cn('h-9 truncate rounded-row px-2.5 leading-9 font-medium', NAME_LIMIT)
+const NAME = cn('h-9 min-w-0 truncate rounded-row px-2.5 leading-9 font-medium', NAME_LIMIT)
 
-/** A 36 px square like the icon buttons beside it (drone status, the sidebar toggle). */
+/** As high as the name it belongs to, and narrow, so the two read as one. */
 const CHEVRON_BOX = cn(
-  'grid size-9 shrink-0 place-items-center rounded-row text-text-secondary',
+  'grid h-9 w-7 shrink-0 place-items-center rounded-row text-text-secondary',
   HOVER_TRANSITION,
 )
 const CHEVRON_BUTTON = cn(
@@ -45,14 +45,14 @@ const CHEVRON_BUTTON = cn(
   FOCUS_RING,
 )
 /** For a mission that cannot be renamed, the name and the chevron are one trigger. */
-const TRIGGER = cn('group flex min-w-0 items-center gap-1 rounded-row text-left', FOCUS_RING)
+const TRIGGER = cn('group flex min-w-0 items-center rounded-row text-left', FOCUS_RING)
 
 /**
  * The mission's name in the top bar, always with a chevron beside it. A saved mission's name is
  * renamed in place: click it (it shows a text cursor) and it becomes a field in the same spot that
  * grows with the text, with the chevron and drone status hidden until you finish. Its chevron
- * opens the same options as its ⋯ in the sidebar: Rename and Delete. Any other mission (a
- * recording, or one the server has not saved) lists its runs, to scroll to one.
+ * opens the same options as its ⋯ in the sidebar: Rename and Delete. A mission the server has not
+ * saved lists its runs, to scroll to one.
  */
 export function MissionTitle() {
   const runIds = useVisibleRunIds()
@@ -86,11 +86,11 @@ export function MissionTitle() {
   }, [editing])
 
   // While a mission loads its name is already known from the list; nothing else is yet. It keeps
-  // the exact shape it will have (the name and the chevron's square), just inert, so nothing in
+  // the exact shape it will have (the name and the chevron's box), just inert, so nothing in
   // the bar moves when the mission arrives. TopNav keeps it hidden until the name is known.
   if (opening) {
     return (
-      <div className="flex min-w-0 items-center gap-1" aria-busy="true">
+      <div className="flex min-w-0 items-center" aria-busy="true">
         <span className={NAME}>{openingTitle ?? ''}</span>
         <span aria-hidden className={CHEVRON_BOX}>
           <ChevronDown className="size-4" />
@@ -113,7 +113,7 @@ export function MissionTitle() {
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center">
       {chat ? (
         <>
           <button
@@ -173,7 +173,7 @@ export function MissionTitle() {
                   <DropdownMenuItem key={runId} onSelect={() => scrollToRun(runId)} className="justify-between gap-3">
                     <span>Run {index + 1}</span>
                     <span className="text-xs text-muted-foreground">
-                      {run.finished ? OUTCOME_LABEL[run.finished.outcome] : 'in progress'}
+                      {run.finished ? OUTCOME_LABEL[run.finished.outcome] : 'In progress'}
                     </span>
                   </DropdownMenuItem>
                 )

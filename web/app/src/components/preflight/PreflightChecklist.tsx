@@ -45,7 +45,7 @@ export function PreflightChecklist() {
 
   return (
     <section aria-labelledby="preflight-heading" className="space-y-2">
-      <div className="flex items-baseline justify-between px-1">
+      <div className="flex items-baseline justify-between px-4">
         <h2 id="preflight-heading" className="font-medium">
           Pre-flight checks
         </h2>
@@ -76,7 +76,7 @@ export function PreflightChecklist() {
       </ul>
 
       {declined && (
-        <p role="status" className="px-1 text-xs text-text-secondary">
+        <p role="status" className="px-4 text-xs text-text-secondary">
           {declined}
         </p>
       )}

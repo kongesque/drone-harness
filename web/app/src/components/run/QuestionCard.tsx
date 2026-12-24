@@ -89,13 +89,18 @@ export function QuestionCard({ runId }: { runId: string }) {
         'mb-2 p-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200',
       )}
     >
-      <h2 className="px-3 pt-3 pb-2 text-sm leading-6 font-normal">{question.text}</h2>
+      <h2 className="px-3 pt-3 pb-2 text-sm leading-6 font-medium">{question.text}</h2>
 
       {question.options.length > 0 && (
         <ul className="divide-y-[0.5px] divide-border">
           {question.options.map((option, index) => (
             <li key={option} className="py-px">
-              <button type="button" disabled={sending} onClick={() => answer(option)} className={cn(ROW, 'enabled:hover:bg-accent')}>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => answer(option)}
+                className={cn(ROW, 'enabled:hover:bg-accent disabled:opacity-50')}
+              >
                 <Key>{index + 1}</Key>
                 <span className="min-w-0 flex-1 text-sm">{option}</span>
               </button>
@@ -111,7 +116,7 @@ export function QuestionCard({ runId }: { runId: string }) {
         )}
       >
         {/* Your own answer, typed in place: Enter sends it. */}
-        <label className={cn(ROW, 'cursor-text hover:bg-accent focus-within:bg-accent')}>
+        <label className={cn(ROW, 'cursor-text hover:bg-accent focus-within:bg-accent focus-within:ring-2 focus-within:ring-ring')}>
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-text-secondary">
             <Pencil className="size-4" aria-hidden />
           </span>

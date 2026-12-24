@@ -86,10 +86,10 @@ function Readings({ runId }: { runId: string }) {
 }
 
 /**
- * The live session panel: what the drone is doing right now, and how far it is from its limits. No title or header (the top bar's
- * toggle and the drone status popover already say what it is and what the drone is doing), just
- * sections 24 px apart, each with a small muted label like the rail's "Recent". It follows the most recent run. The safety limit shows up where it
- * matters, as the red line on the altitude chart, not as a separate block.
+ * The live session panel: what the drone is doing right now, and how far it is from its limits. No
+ * title or header (the top bar's toggle and the drone status popover already say what it is), just
+ * the picture, the readings and the charts. It follows the most recent run. The altitude limit
+ * shows up where it matters, as the red line on the altitude chart, not as a separate block.
  *
  * `liveDrone`: the server flies the real drone, so its camera can be shown. With "Show live camera" off
  * nothing asks for it: every request keeps the drone's video running.
@@ -102,7 +102,7 @@ export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
   const live = useLiveStore((state) => state.active)
   const droneGone = useMissionStore((state) => live && state.mission.links.pi_drone?.state === 'down')
   return (
-    <div className="h-full space-y-6 overflow-y-auto px-4 pt-3 pb-6">
+    <div className="scrollbar-quiet h-full space-y-5 overflow-y-auto px-4 pt-3 pb-6">
       {liveDrone && showLiveCamera ? (
         <LiveDroneCamera unavailable={droneGone ? 'Disconnected' : undefined} />
       ) : (
@@ -114,7 +114,7 @@ export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
           <FlightRecorder runId={runId} />
         </>
       ) : (
-        <p className="py-10 text-center text-text-secondary">No telemetry</p>
+        <p className="py-10 text-center text-text-secondary">No telemetry yet</p>
       )}
     </div>
   )

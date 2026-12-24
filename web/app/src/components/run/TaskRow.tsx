@@ -37,17 +37,14 @@ function useLiveReading(runId: string, taskId: string, active: boolean) {
 }
 
 /**
- * What to show on the right of a row. A verified task shows just the reading; a task that needs
- * attention shows what was seen against what was wanted.
+ * What to show on the right of a row. A verified task shows just the reading; any other shows it
+ * against the target, as the running task does.
  */
-function evidenceFor(task: TaskState): { text: string; warn: boolean } | null {
+function evidenceFor(task: TaskState): string | null {
   const { expected, observed } = task
   if (!expected || observed === null) return null
-  if (task.status === 'verified') return { text: formatValue(expected.metric, observed), warn: false }
-  return {
-    text: `saw ${formatValue(expected.metric, observed)} · wanted ${formatValue(expected.metric, expected.target)}`,
-    warn: task.status === 'deviated',
-  }
+  const reading = formatValue(expected.metric, observed)
+  return task.status === 'verified' ? reading : `${reading} of ${formatValue(expected.metric, expected.target)}`
 }
 
 export function TaskRow({ runId, taskId }: TaskRowProps) {
@@ -57,10 +54,11 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200')
   if (!task) return null
 
-  const struck = task.status === 'replaced' || task.status === 'skipped'
-  // Done steps fade to grey; the step that needs a look is the one that is bolder.
+  // Crossed out only when a new plan took its place; a skipped step just did not run.
+  const struck = task.status === 'replaced'
+  // Done steps fade to grey; the step that needs a look keeps full strength, and its numbers the color.
   const done = task.status === 'verified' || task.status === 'unverified'
-  const emphasized = task.status === 'deviated' || task.status === 'blocked'
+  const missed = task.status === 'deviated'
   // The icon already says "done", "not verified", "waiting", "working" or "off target"; spell out
   // only what it cannot. "Not verified" repeated on every horizontal move was noise: the outlined
   // tick says it, its tooltip says why, and the report says it once.
@@ -70,10 +68,10 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
     task.status === 'pending' ||
     task.status === 'running' ||
     task.status === 'deviated'
-  const evidence = live ? { text: live.text, warn: false } : evidenceFor(task)
+  const evidence = live?.text ?? evidenceFor(task)
 
   return (
-    <li className={cn('space-y-1', entrance)}>
+    <li className={cn(missed && 'pb-2', entrance)}>
       <div
         className="relative flex min-h-7 items-center gap-3 py-0.5"
         title={task.status === 'unverified' ? 'Done, not verified: basic telemetry cannot confirm this move.' : undefined}
@@ -82,8 +80,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         <span
           className={cn(
             'min-w-0 flex-1 truncate',
-            emphasized && 'font-medium',
-            (done || struck || task.status === 'stopped') && 'text-muted-foreground',
+            (done || struck || task.status === 'skipped' || task.status === 'stopped') && 'text-muted-foreground',
             struck && 'line-through',
           )}
         >
@@ -91,21 +88,18 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         </span>
         {evidence && (
           <span
-            className={cn(
-              'hidden shrink-0 text-xs tabular-nums @xl:inline',
-              evidence.warn ? 'text-warn' : 'text-muted-foreground',
-            )}
+            className={cn('shrink-0 text-xs tabular-nums', missed ? 'text-warn' : 'hidden text-muted-foreground @xs:inline')}
           >
-            {evidence.text}
+            {evidence}
           </span>
         )}
         <span className={cn('shrink-0 text-xs text-muted-foreground', quietStatus && 'sr-only')}>
           {TASK_STATUS_LABEL[task.status]}
         </span>
         {live && live.progress !== null && (
-          <span className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+          <span className="absolute right-0 bottom-0 left-[30px] h-px overflow-hidden rounded-full" aria-hidden>
             <span
-              className="block h-full rounded-full bg-foreground/70 transition-[width] duration-200 ease-soft"
+              className="block h-full rounded-full bg-foreground/50 transition-[width] duration-200 ease-soft motion-reduce:transition-none"
               style={{ width: `${live.progress * 100}%` }}
             />
           </span>

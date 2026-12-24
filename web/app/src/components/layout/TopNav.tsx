@@ -1,4 +1,4 @@
-import { List } from 'lucide-react'
+import { PanelRight } from 'lucide-react'
 import { SafetyStatus } from '@/components/safety/SafetyStatus'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
@@ -26,14 +26,14 @@ export function TopNav() {
   const nameKnown = useChatsStore(
     (state) => state.opening === null || state.chats.some((chat) => chat.id === state.opening) || state.loaded,
   )
-  // The drone icon needs the mode too, or it shows a grey dot and no SIM tag, then changes a moment
+  // The drone status needs the mode too, or it shows a grey dot and no name, then changes a moment
   // later. With no flight server there is nothing to wait for.
   const hasSession = useMissionStore((state) => state.mission.session !== null)
   const noServer = useLiveStore((state) => state.available === false)
   const ready = nameKnown && (hasSession || noServer)
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
+    <header className="group/bar flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
       {/* With the sidebar shut the bar reaches the left edge, so it leaves room for the sidebar
           toggle, which the app shell keeps in that corner. */}
       <div
@@ -43,23 +43,26 @@ export function TopNav() {
           !ready && 'invisible',
         )}
       >
-        <MissionTitle />
+        {/* On a phone a long safety message needs the bar more than the name does, unless the name is
+            being edited. */}
+        <span className="contents max-sm:group-has-[[data-wide]]/bar:not-has-[[data-renaming]]:hidden">
+          <MissionTitle />
+        </span>
         {/* Out of the way while the name is being edited, so the field has the bar to itself. */}
         <span className="contents group-has-[[data-renaming]]/nav:hidden">
           <DroneStatus />
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex max-w-[70%] shrink-0 items-center gap-2">
         <SafetyStatus />
         <IconButton
           label={rightOpen ? 'Hide live session panel' : 'Show live session panel'}
           shortcut={shortcutLabel('B', { alt: true })}
           pressed={rightOpen}
           onClick={toggleRight}
-          className="ml-1"
         >
-          <List />
+          <PanelRight />
         </IconButton>
       </div>
     </header>

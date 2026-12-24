@@ -13,7 +13,8 @@ const PENDING_LABEL: Record<StopAction, string> = {
 /**
  * What the safety layer is doing, in the top bar. It is quiet in normal flight and speaks up only
  * when something has been asked of the drone: a request waiting for an answer, a hold, a landing,
- * emergency stop, or a request that timed out.
+ * emergency stop, or a request that timed out. A state is a tinted pill, so it is seen without being
+ * looked for; the emergency stop is solid red.
  * The controls themselves are slash commands in the message box and Esc.
  */
 export function SafetyStatus() {
@@ -23,13 +24,15 @@ export function SafetyStatus() {
   const noResponse = useSafetyStore((store) => store.noResponse)
   const error = useSafetyStore((store) => store.error)
   const failed = landingFailed(state, source)
+  // Too long to share a phone's top bar with the mission's name (TopNav hides the name).
+  const wide = Boolean(error) || noResponse || pending === 'kill' || state === 'killed'
 
   return (
-    <div className="flex items-center gap-4" role="group" aria-label="Safety status">
+    <div className="flex min-w-0 items-center gap-3 text-sm" role="group" aria-label="Safety status" data-wide={wide || undefined}>
       {error ? (
-        <span role="alert" className="text-warn">{error}</span>
+        <span role="alert" className="text-warn max-sm:text-xs">{error}</span>
       ) : noResponse ? (
-        <span role="alert" className="text-warn">
+        <span role="alert" className="text-warn max-sm:text-xs">
           No response from the flight server.
         </span>
       ) : (
@@ -42,10 +45,16 @@ export function SafetyStatus() {
       )}
 
       {state !== 'normal' && (
-        <span className="flex items-center gap-1.5" role="status">
-          <span className={cn('size-1.5 rounded-full', state === 'killed' ? 'bg-danger' : 'bg-warn')} aria-hidden />
+        <span
+          className={cn(
+            'flex h-8 items-center gap-2 rounded-full px-3 whitespace-nowrap',
+            state === 'killed' ? 'bg-danger-fill text-white' : 'bg-warn/15 text-foreground',
+          )}
+          role="status"
+        >
+          <span className={cn('size-2 shrink-0 rounded-full', state === 'killed' ? 'bg-white' : 'bg-warn')} aria-hidden />
           <span className="font-medium">{failed ? 'Landing failed' : SAFETY_STATE_LABEL[state]}</span>
-          {!failed && source && STOP_SOURCE_LABEL[source] && <span className="hidden text-muted-foreground min-[1400px]:inline">{STOP_SOURCE_LABEL[source]}</span>}
+          {!failed && source && STOP_SOURCE_LABEL[source] && <span className="hidden min-[1400px]:inline">by the {STOP_SOURCE_LABEL[source]}</span>}
         </span>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from './chart.ts'
+import { decimate, headingBand, linePath, niceTicks, paddedDomain, scaleLinear, splitAtWrap, timeTicks } from './chart.ts'
 
 describe('scaleLinear', () => {
   it('maps a domain onto a range, including inverted ranges', () => {
@@ -89,5 +89,22 @@ describe('niceTicks', () => {
 
   it('has one tick for an empty domain', () => {
     expect(niceTicks([5, 5], 4)).toEqual([5])
+  })
+})
+
+describe('a heading that passes 180°', () => {
+  const same = (value: number) => value
+
+  it('is drawn as separate lines, not one across the chart', () => {
+    expect(splitAtWrap([170, 179, -178, -90, 0], same)).toEqual([[170, 179], [-178, -90, 0]])
+    expect(splitAtWrap([0, 90, 170], same)).toEqual([[0, 90, 170]])
+    expect(splitAtWrap([], same)).toEqual([])
+  })
+
+  it('has its target band inside the chart, at both ends when it crosses', () => {
+    expect(headingBand(90, 8)).toEqual([[82, 98]])
+    expect(headingBand(270, 8)).toEqual([[-98, -82]])
+    expect(headingBand(180, 8)).toEqual([[-180, -172], [172, 180]])
+    expect(headingBand(176, 8)).toEqual([[-180, -176], [168, 180]])
   })
 })

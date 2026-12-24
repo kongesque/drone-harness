@@ -6,9 +6,10 @@ import { useEntrance } from './entrance'
 import { TASK_INDENT } from './taskIndent'
 
 /**
- * Notes under a task: the safety layer's verdict, the diagnosis, and the correction that
- * followed. They are plain text, indented under the step, with no rules, boxes, tints, or icons.
- * Together they are the visible Observe, Verify, Diagnose, Correct loop.
+ * What went wrong at a step and what was done about it, under that step: the safety layer's
+ * verdict, the diagnosis, and the correction that followed. Together they are the visible Observe,
+ * Verify, Diagnose, Correct loop. They are quiet, plain sentences: the numbers that matter are in
+ * the step's own row, in the one color on the page.
  */
 
 interface TaskProps {
@@ -16,18 +17,19 @@ interface TaskProps {
   taskId: string
 }
 
+const body = 'leading-6 text-text-secondary'
+
 function Callout({ title, children }: { title: ReactNode; children?: ReactNode }) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200')
   return (
-    <div className={cn(TASK_INDENT, 'space-y-0.5 py-1', entrance)}>
-      <p className="leading-6 font-medium">{title}</p>
+    <div className={cn(TASK_INDENT, entrance)}>
+      <p className={body}>{title}</p>
       {children}
     </div>
   )
 }
 
-const body = 'leading-6 text-text-secondary'
-const meta = 'font-body text-muted-foreground'
+const meta = 'text-muted-foreground'
 
 export function SafetyCallout({ runId, taskId }: TaskProps) {
   const safety = useRun(runId, (run) => run.tasks[taskId]?.safety)
@@ -36,7 +38,7 @@ export function SafetyCallout({ runId, taskId }: TaskProps) {
     <Callout
       title={
         <>
-          Blocked by safety
+          <span className="text-foreground">Blocked by safety</span>
           {safety.rule && <span className={meta}> · {SAFETY_RULE_LABEL[safety.rule]}</span>}
         </>
       }
@@ -49,30 +51,30 @@ export function SafetyCallout({ runId, taskId }: TaskProps) {
 
 export function DiagnosisCallout({ runId, taskId }: TaskProps) {
   const diagnosis = useRun(runId, (run) => run.tasks[taskId]?.diagnosis)
-  // A safety rejection already shows its own note. The numbers sit in the task row and its details.
+  // A safety rejection already shows its own note.
   if (!diagnosis || diagnosis.failure === 'rejected') return null
 
   return (
     <Callout
       title={
         <>
-          Diagnosis<span className={meta}> · {FAILURE_LABEL[diagnosis.failure]}</span>
+          <span className="text-foreground">{FAILURE_LABEL[diagnosis.failure]}.</span> {diagnosis.summary}
         </>
       }
-    >
-      <p className={body}>{diagnosis.summary}</p>
-    </Callout>
+    />
   )
 }
 
 export function CorrectionCallout({ runId, taskId }: TaskProps) {
   const correction = useRun(runId, (run) => run.tasks[taskId]?.correction)
   const retryCap = useRun(runId, (run) => run.retryCap)
-  // When the agent has already said it in its own words, repeating the reason is noise.
+  // When the agent has already said it in its own words, repeating the reason is noise. So is the new
+  // plan's DSL, which the server sends as the reason: the new steps are listed right below.
   const agentSaidIt = useRun(runId, (run) =>
     run.notes?.some((note) => note.afterTaskId === taskId && note.from === 'agent'),
   )
   if (!correction) return null
+  const reason = agentSaidIt || correction.rationale?.startsWith('New plan for the rest: ') ? undefined : correction.rationale
 
   return (
     <Callout
@@ -81,12 +83,12 @@ export function CorrectionCallout({ runId, taskId }: TaskProps) {
           {CORRECTION_LABEL[correction.kind]}
           <span className={meta}>
             {' '}
-            · {correction.source === 'llm' ? `LLM · ${correction.attempt}${retryCap ? ` of ${retryCap}` : ''}` : 'rule'}
+            · {correction.source === 'llm' ? `LLM · ${correction.attempt}${retryCap ? ` of ${retryCap}` : ''}` : 'Rule'}
           </span>
         </>
       }
     >
-      {correction.rationale && !agentSaidIt && <p className={body}>{correction.rationale}</p>}
+      {reason && <p className={body}>{reason}</p>}
     </Callout>
   )
 }

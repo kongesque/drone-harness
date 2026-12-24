@@ -75,7 +75,7 @@ export function TestDroneConnection() {
       </PopoverTrigger>
       <PopoverContent
         aria-label="Drone connection"
-        className="max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto"
+        className="scrollbar-quiet max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto"
       >
         <p role="status" className="flex items-start gap-2 text-sm leading-5 text-text-secondary">
           {result === null ? (
@@ -96,7 +96,7 @@ export function TestDroneConnection() {
               Test again
             </Button>
             {result.ok && (
-              <Button variant="secondary" className="text-xs disabled:opacity-50" disabled={stopping} onClick={togglePreview}>
+              <Button variant="secondary" className="text-xs" disabled={stopping} onClick={togglePreview}>
                 {stopping ? 'Stopping…' : preview ? 'Stop preview' : 'Preview camera'}
               </Button>
             )}

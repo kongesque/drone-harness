@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react'
 import type { CommandMatch, SlashCommand } from '@/lib/commands'
-import { FLOATING_SURFACE, MENU_ITEM } from '@/components/ui/surface'
+import { FLOATING_SURFACE, HOVER_TRANSITION, MENU_ITEM } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
 
 /** Handlers for the press-and-hold on a command that cannot be undone (see useHoldToConfirm). */
@@ -12,13 +12,15 @@ interface HoldBind {
 }
 
 /** The command name with the typed letters picked out: "/land" typed as "l" shows the "l" bright. */
-function Name({ match }: { match: CommandMatch }) {
+function Name({ match, danger }: { match: CommandMatch; danger: boolean }) {
   const { name } = match.command
+  // Nothing typed yet: the names are what you came to read.
+  if (match.end === match.start) return <span className={cn('font-medium', danger && 'text-danger')}>/{name}</span>
   return (
     <span className="font-medium">
-      <span className="text-muted-foreground">/{name.slice(0, match.start)}</span>
-      <span className="text-foreground">{name.slice(match.start, match.end)}</span>
-      <span className="text-muted-foreground">{name.slice(match.end)}</span>
+      <span className={danger ? 'text-danger/70' : 'text-muted-foreground'}>/{name.slice(0, match.start)}</span>
+      <span className={danger ? 'text-danger' : 'text-foreground'}>{name.slice(match.start, match.end)}</span>
+      <span className={danger ? 'text-danger/70' : 'text-muted-foreground'}>{name.slice(match.end)}</span>
     </span>
   )
 }
@@ -76,23 +78,24 @@ export function SlashMenu({
             {...(hold && match.available ? holdBind : {})}
             className={cn(
               MENU_ITEM,
+              HOVER_TRANSITION,
               'gap-3 overflow-hidden',
-              match.available ? 'cursor-pointer' : 'cursor-default opacity-45',
-              active && match.available && 'bg-accent',
+              match.available ? 'cursor-pointer' : 'cursor-default opacity-50',
+              active && match.available && (hold ? 'bg-danger/10 dark:bg-danger/15' : 'bg-accent'),
             )}
           >
             {hold && active && (
               <span aria-hidden className="absolute inset-y-0 left-0 bg-danger/25" style={{ width: `${holdProgress * 100}%` }} />
             )}
-            <span className="relative w-16 shrink-0">
-              <Name match={match} />
+            <span className="relative w-18 shrink-0">
+              <Name match={match} danger={hold && match.available} />
             </span>
             <span className="relative min-w-0 flex-1 truncate text-text-secondary">{match.command.description}</span>
-            <span className="relative shrink-0 text-xs text-muted-foreground">
+            <span className={cn('relative shrink-0 text-xs text-muted-foreground', !match.available && 'max-sm:hidden')}>
               {!match.available
-                ? 'not available now'
+                ? 'Not available'
                 : hold
-                  ? 'hold Enter, 1 s'
+                  ? 'Hold Enter, 1 s'
                   : escHovers && match.command.action === 'hold'
                     ? 'Esc'
                     : active
