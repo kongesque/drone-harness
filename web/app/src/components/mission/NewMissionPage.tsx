@@ -87,7 +87,7 @@ function QuickFlights() {
   const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
     <section aria-labelledby="quick-heading" className="space-y-2">
-      <h2 id="quick-heading" className="px-1 text-xs text-muted-foreground">
+      <h2 id="quick-heading" className="px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
       <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
@@ -97,7 +97,7 @@ function QuickFlights() {
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{flight.title}</span>
                 {/* The prompt itself, word for word: what the LLM will be asked. */}
-                <span className="block truncate text-xs text-muted-foreground">{flight.prompt}</span>
+                <span className="line-clamp-2 text-xs text-muted-foreground">{flight.prompt}</span>
               </span>
               <Chevron />
             </button>
@@ -105,7 +105,7 @@ function QuickFlights() {
         ))}
       </ul>
       {reason && (
-        <p role="status" className="px-1 text-xs text-text-secondary">
+        <p role="status" className="px-4 text-xs text-text-secondary">
           {reason}
         </p>
       )}
@@ -128,7 +128,10 @@ function Start() {
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
         <div className="flex min-h-7 items-center justify-center gap-1 text-center text-xs text-muted-foreground">
           {offline ? (
-            <p aria-live="polite">The flight server is not running. Start it, then reload this page.</p>
+            <p aria-live="polite" className="flex items-start gap-2 text-left text-text-secondary">
+              <span className="mt-[5px] size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+              The flight server is not running. Start it, then reload this page.
+            </p>
           ) : (
             <StartNotice />
           )}
@@ -136,7 +139,6 @@ function Start() {
       </div>
 
       {available && <QuickFlights />}
-
     </>
   )
 }
@@ -144,10 +146,9 @@ function Start() {
 /**
  * The page behind "New mission". First the pre-flight gate (nothing can start until every check
  * has passed, which the checklist itself says); once every check has passed, one
- * instruction box in the middle, with the flight server's quick flights under it when live.
- * Recorded runs are in the sidebar, not here. It sits in the conversation column, vertically
- * centered when there is room and scrolling when there is not. The live session panel opens by
- * itself when a run starts.
+ * instruction box in the middle, with the quick flights under it when live. It sits in the
+ * conversation column, vertically centered when there is room and scrolling when there is not. The
+ * live session panel opens by itself when a run starts.
  */
 export function NewMissionPage() {
   const ready = useMissionStore((state) => !PREFLIGHT_REQUIRED || isPreflightReady(state.mission))

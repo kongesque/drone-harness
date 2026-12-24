@@ -29,9 +29,9 @@ const PAGES: { id: SettingsPage; label: string; icon: LucideIcon }[] = [
 function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h3 className="px-1 text-xs text-muted-foreground">{label}</h3>
+      <h3 className="px-4 text-xs text-muted-foreground">{label}</h3>
       <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">{children}</div>
-      {note && <p className="px-1 text-xs text-muted-foreground">{note}</p>}
+      {note && <p className="px-4 text-xs text-muted-foreground">{note}</p>}
     </section>
   )
 }
@@ -289,7 +289,7 @@ function Safety() {
         ))}
       </Group>
       {problem && (
-        <p role="status" className="px-1 text-xs text-warn">
+        <p role="status" className="px-4 text-xs text-warn">
           {problem}
         </p>
       )}
@@ -323,7 +323,7 @@ export function SettingsDialog() {
         )}
       >
         {/* On wide screens its first item sits on the title's line. */}
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-r-[0.5px] sm:border-b-0 sm:pt-7">
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-r-[0.5px] sm:border-b-0 sm:pt-7 sm:pr-3">
           {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -351,24 +351,25 @@ export function SettingsDialog() {
         </nav>
 
         {/* The title and the close button stay put; only the page under them scrolls. The scrollbar's
-            room is kept on every page, and in the header, so nothing shifts when one needs it. */}
+            room is kept on every page, so nothing shifts when one needs it. On a phone the lit tab is
+            the title, and the close button ends the row of tabs. */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between px-5 pt-6 pr-[calc(1.25rem+10px)] pb-6 sm:px-8 sm:pt-8 sm:pr-[calc(2rem+10px)] sm:pb-8">
-            <DialogTitle className="text-lg font-medium">{PAGES.find((p) => p.id === page)?.label}</DialogTitle>
-            <DialogClose
-              aria-label="Close settings"
-              // A 36 px icon button like the rest, its glyph flush with the page's right edge.
-              className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), '-mr-2.5')}
-            >
-              <X aria-hidden />
-            </DialogClose>
-          </div>
-          <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto px-5 pb-6 [scrollbar-gutter:stable] sm:px-8 sm:pb-8">
+          <DialogTitle className="shrink-0 pt-6 text-lg font-medium max-sm:sr-only sm:px-8 sm:pt-8 sm:pb-6">
+            {PAGES.find((p) => p.id === page)?.label}
+          </DialogTitle>
+          <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto pt-5 pr-2.5 pb-6 pl-5 [scrollbar-gutter:stable] sm:pt-0 sm:pr-[calc(2rem-10px)] sm:pb-8 sm:pl-8">
             <div className="space-y-8">
               {page === 'general' ? <General /> : page === 'drone' ? <DronePage /> : <Safety />}
             </div>
           </div>
         </div>
+        {/* A 36 px icon button like the rest. On a wide screen its glyph is flush with the page's right edge. */}
+        <DialogClose
+          aria-label="Close settings"
+          className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'absolute top-3 right-3 sm:top-7 sm:right-[1.375rem]')}
+        >
+          <X aria-hidden />
+        </DialogClose>
       </DialogContent>
     </Dialog>
   )

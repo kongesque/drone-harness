@@ -47,8 +47,8 @@ export function StartNotice() {
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
       {trouble && (
-        <p role="status" className="flex items-center gap-1.5">
-          <span className={cn('size-1.5 shrink-0 rounded-full', trouble.dot)} aria-hidden />
+        <p role="status" className="flex items-center gap-2 text-text-secondary">
+          <span className={cn('size-2 shrink-0 rounded-full', trouble.dot)} aria-hidden />
           {trouble.text}
         </p>
       )}

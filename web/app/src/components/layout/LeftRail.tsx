@@ -33,7 +33,7 @@ export function LeftRail() {
   const shownChat = useShownChatId()
   const selectedChat = opening ?? shownChat
   const showChats = available === true && loaded && saving
-  // Until the server has answered, the list is skeleton rows, not the recorded runs it would swap out.
+  // Until the server has answered, the list is skeleton rows, not "No missions".
   const listPending = available === null || (available === true && !loaded)
   const openError = useChatsStore((state) => state.openError)
   const setRightOpen = useLayoutStore((state) => state.setRightOpen)
@@ -84,7 +84,8 @@ export function LeftRail() {
 
         <nav
           aria-label="Recent missions"
-          className="scrollbar-quiet mt-6 mb-2 min-h-0 flex-1 overflow-y-auto scroll-pb-6 pb-6 mask-b-from-[calc(100%-1.5rem)] mask-b-to-100% [scrollbar-gutter:stable] forced-colors:mask-none"
+          // The scrollbar's 10 px sit in the rail's padding, so these rows are as wide as the others.
+          className="scrollbar-quiet mt-6 -mr-2.5 mb-2 min-h-0 flex-1 overflow-y-auto scroll-pb-6 pb-6 mask-b-from-[calc(100%-1.5rem)] mask-b-to-100% [scrollbar-gutter:stable] forced-colors:mask-none"
         >
           <button
             type="button"

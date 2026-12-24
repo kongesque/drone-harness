@@ -14,6 +14,8 @@ interface HoldBind {
 /** The command name with the typed letters picked out: "/land" typed as "l" shows the "l" bright. */
 function Name({ match, danger }: { match: CommandMatch; danger: boolean }) {
   const { name } = match.command
+  // Nothing typed yet: the names are what you came to read.
+  if (match.end === match.start) return <span className={cn('font-medium', danger && 'text-danger')}>/{name}</span>
   return (
     <span className="font-medium">
       <span className={danger ? 'text-danger/70' : 'text-muted-foreground'}>/{name.slice(0, match.start)}</span>
@@ -89,7 +91,7 @@ export function SlashMenu({
               <Name match={match} danger={hold && match.available} />
             </span>
             <span className="relative min-w-0 flex-1 truncate text-text-secondary">{match.command.description}</span>
-            <span className="relative shrink-0 text-xs text-muted-foreground">
+            <span className={cn('relative shrink-0 text-xs text-muted-foreground', !match.available && 'max-sm:hidden')}>
               {!match.available
                 ? 'Not available'
                 : hold

@@ -17,12 +17,14 @@ const DOT: Record<DroneTone, string> = {
 }
 
 const NAME = { sim: 'Simulated TT', real: 'RoboMaster TT' } as const
+/** The word on the button, the same as on the Drone | Simulator switch. */
+const SHORT = { sim: 'Simulator', real: 'Drone' } as const
 
 /** How long the pointer may leave the icon for the card on its way to the card, before it closes. */
 const CLOSE_DELAY_MS = 120
 
 /**
- * The drone at a glance: an icon with a status dot. Hover it (or focus it, or tap it) for a small
+ * The drone at a glance: an icon with a status dot, and which one flies. Hover it (or focus it, or tap it) for a small
  * card: the drone's name, its status with the same dot, and one sentence on what that means. The
  * card stays open while the pointer is over the icon or the card.
  */
@@ -41,6 +43,7 @@ export function DroneStatus() {
   const openSettings = useLayoutStore((state) => state.openSettings)
   const mode = useMissionStore((state) => state.mission.session?.mode)
   const linkDown = useMissionStore((state) => state.mission.links.pi_drone?.state === 'down')
+  const stopped = useMissionStore((state) => state.mission.safety.state !== 'normal')
   const name = mode ? NAME[mode] : 'No drone'
   const detail = lost
     ? 'Stop requests cannot reach the drone until the flight server is back.'
@@ -60,9 +63,9 @@ export function DroneStatus() {
             onPointerEnter={(event) => event.pointerType === 'mouse' && show()}
             onPointerLeave={(event) => event.pointerType === 'mouse' && hide()}
             className={cn(
-              buttonVariants({ variant: 'ghost', size: 'icon' }),
+              buttonVariants({ variant: 'ghost' }),
               // While its card is open the card itself shows where focus is, so the outline would only add weight.
-              'group/status relative data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
+              'group/status h-9 gap-2 px-2.5 text-xs font-normal data-[state=open]:bg-accent data-[state=open]:text-foreground data-[state=open]:outline-none',
             )}
           >
             <span className="relative grid">
@@ -77,17 +80,9 @@ export function DroneStatus() {
                 aria-hidden
               />
             </span>
-            {/* A tag on the icon's corner, mid grey with the page's colour for letters: neutral, since flying the
-                simulator is normal, and the button keeps its size. Its ring in the page's colour cuts it
-                cleanly out of the icon, as the status dot's does. */}
-            {mode === 'sim' && (
-              <span
-                className="absolute -right-1 -bottom-px rounded-xs bg-muted-foreground px-[3px] text-[9px] leading-3 font-bold tracking-[0.04em] text-background ring-2 ring-background transition-shadow duration-[120ms] ease-out group-hover/status:ring-accent-solid group-data-[state=open]/status:ring-accent-solid"
-                aria-hidden
-              >
-                SIM
-              </span>
-            )}
+            {mode && <span className="max-sm:hidden">{SHORT[mode]}</span>}
+            {/* A phone has less room, and gives it to a lost link or a stop when there is one. */}
+            {mode && !linkDown && !stopped && <span className="sm:hidden">{mode === 'sim' ? 'Sim' : 'Drone'}</span>}
           </button>
         </PopoverTrigger>
 
@@ -124,7 +119,7 @@ export function DroneStatus() {
         </PopoverContent>
       </Popover>
       {/* The one state worth words: without the drone nothing flies. */}
-      {linkDown && <span className="text-xs whitespace-nowrap text-muted-foreground">Not connected</span>}
+      {linkDown && <span className="text-xs whitespace-nowrap text-danger">Not connected</span>}
     </>
   )
 }

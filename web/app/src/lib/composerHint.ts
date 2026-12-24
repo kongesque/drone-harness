@@ -12,9 +12,9 @@ export function composerPlaceholder(
   touch = false,
   failedLanding = false,
 ): string {
-  if (failedLanding) return 'Type /land to try again'
-  if (safety === 'killed') return 'Restart the flight server to fly again'
-  if (safety === 'holding') return 'Type /resume to fly again'
+  if (failedLanding) return touch ? 'Type /land' : 'Type /land to try again'
+  if (safety === 'killed') return touch ? 'Restart the server' : 'Restart the flight server to fly again'
+  if (safety === 'holding') return touch ? 'Type /resume' : 'Type /resume to fly again'
   if (phase === 'awaiting_reply') return 'Or reply directly…'
   if (phase === undefined || phase === 'finished') {
     return touch ? 'Give a follow-up' : 'Give a follow-up, or type / for drone commands'
