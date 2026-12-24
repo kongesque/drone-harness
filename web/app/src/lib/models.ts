@@ -11,4 +11,6 @@ export interface ModelOption {
 export const MODELS: readonly ModelOption[] = [
   { id: 'deepseek-flash', name: 'deepseek-v4.1-flash', short: 'Flash' },
   { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro', short: 'Pro' },
+  // Runs on the flight server's computer with Ollama: no internet and no API key.
+  { id: 'ollama/gemma4:e4b-it-qat', name: 'gemma4:e4b (local)', short: 'Gemma' },
 ]

@@ -24,6 +24,10 @@ class OllamaError(RuntimeError):
     """Ollama could not be reached or refused the request."""
 
 
+class OllamaUnreachable(OllamaError):
+    """Nothing answers where Ollama should be."""
+
+
 def is_local(model: str | None) -> bool:
     return bool(model) and model.startswith(PREFIX)
 
@@ -49,7 +53,8 @@ class OllamaClient:
                 detail = ""
             raise OllamaError(f"Ollama answered {exc.code}: {detail or exc.reason}") from exc
         except OSError as exc:  # URLError and timeouts included
-            raise OllamaError(f"No answer from Ollama at {self.url} ({getattr(exc, 'reason', None) or exc})") from exc
+            refused = isinstance(getattr(exc, "reason", None), ConnectionRefusedError)
+            raise (OllamaUnreachable if refused else OllamaError)(f"No answer from Ollama at {self.url} ({getattr(exc, 'reason', None) or exc})") from exc
 
     def json(self, path: str, body: dict | None = None, *, timeout: float | None = None) -> dict:
         with self.request(path, body, timeout=timeout) as response:

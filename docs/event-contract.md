@@ -56,7 +56,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash` or `deepseek-v4-pro`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash`, `deepseek-v4-pro` or `ollama/gemma4:e4b-it-qat`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
 | `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
 | `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |

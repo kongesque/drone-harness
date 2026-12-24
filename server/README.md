@@ -45,6 +45,18 @@ Planning uses DeepSeek's non-thinking mode by default (fast, one short answer).
 Set `DRONE_HARNESS_THINKING=1` in `.env` to let the model reason first; replies
 get a larger token budget but take several seconds longer.
 
+To plan without the internet, choose **gemma4:e4b (local)** in the message box's model menu. It is the one
+local model offered there, and it needs no API key of its own. It runs on this computer with
+[Ollama](https://ollama.com), which must be running:
+
+```bash
+ollama pull gemma4:e4b-it-qat   # once, 6 GB
+ollama serve                    # leave it open
+```
+
+The first answer takes longer, while the model loads. DeepSeek stays the default. To start the server on
+Gemma, set `DRONE_HARNESS_MODEL=ollama/gemma4:e4b-it-qat` in `.env`.
+
 ## Flying the real drone
 
 1. Power on the TT and join its Wi-Fi (`TELLO-xxxxxx` or `RMTT-xxxxxx`).

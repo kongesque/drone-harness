@@ -25,6 +25,7 @@ from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import MOVES, doubt, strays
 from drone_harness.planner.llm import LLMError
+from drone_harness.planner.ollama import OllamaUnreachable
 from drone_harness.flight.limits import check_limits
 
 PRESETS = {
@@ -68,6 +69,8 @@ class _Cancelled(Exception):
 
 def _llm_trouble(exc: Exception) -> str:
     """Why a model call failed, in words the operator can act on. The OpenAI client's own are short."""
+    if isinstance(exc, OllamaUnreachable):
+        return "the local LLM could not be reached; start it with `ollama serve`"
     return {"APIConnectionError": "the LLM could not be reached; check the internet connection",
             "APITimeoutError": "the LLM did not answer in time"}.get(type(exc).__name__, str(exc))
 
