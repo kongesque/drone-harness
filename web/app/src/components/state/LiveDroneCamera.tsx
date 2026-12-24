@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Drone } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Placeholder } from './DroneCamera'
 
 const CAMERA_PATH = '/api/ui/camera/frame'
 const FRAME_INTERVAL_MS = 125
@@ -150,14 +150,7 @@ export function LiveDroneCamera({
             )}
           </>
         ) : unavailable ? (
-          <div className="flex flex-col items-center gap-3 px-4 text-center">
-            <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
-              <Drone className="size-6" />
-            </span>
-            <p role="status" className="text-sm text-muted-foreground">
-              {unavailable}
-            </p>
-          </div>
+          <Placeholder text={unavailable} />
         ) : simulator ? (
           <p role="status" className="px-4 text-center text-sm text-muted-foreground">
             The flight server is flying the simulator, so there is no drone camera.
@@ -176,9 +169,7 @@ export function LiveDroneCamera({
         )}
       </div>
       {showCaption && (
-        <p className="mt-2 text-center text-xs text-muted-foreground">
-          Drone camera
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">Drone camera</p>
       )}
     </section>
   )
