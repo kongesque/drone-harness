@@ -8,14 +8,14 @@ import { useMissionStore } from '@/store/mission'
 const SimulationView = lazy(() => import('./SimulationView'))
 
 /** The quiet surface the box shows when there is nothing to draw: a disc and one line of status. */
-function Placeholder({ text, quiet = false, still = false }: { text: string; quiet?: boolean; still?: boolean }) {
+function Placeholder({ text, quiet = false }: { text: string; quiet?: boolean }) {
   return (
     <div className="grid size-full place-items-center">
-      <div className="flex flex-col items-center gap-3">
+      <div className="flex flex-col items-center gap-3 px-4 text-center">
         <span className="grid size-12 place-items-center rounded-full bg-muted-foreground text-card" aria-hidden>
           <Drone className="size-6" />
         </span>
-        <p role="status" className={quiet ? 'sr-only' : still ? 'text-sm text-muted-foreground' : 'text-sm text-shimmer'}>
+        <p role="status" className={quiet ? 'sr-only' : 'text-sm text-muted-foreground'}>
           {text}
         </p>
       </div>
@@ -36,9 +36,9 @@ function RecordedFlight() {
   return (
     <section aria-label="Drone camera">
       <div className="aspect-[4/3] overflow-hidden rounded-dialog bg-card">
-        <Placeholder text="Disconnected" still />
+        <Placeholder text="Disconnected" />
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">Drone Camera</p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">Drone camera</p>
     </section>
   )
 }

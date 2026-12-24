@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 import { Button } from '@/components/ui/button'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { TaskDetails } from './TaskDetails'
 
 const STEPS: { key: LoopStep; label: string; hint: string }[] = [
@@ -22,8 +23,15 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular-nums">{formatElapsed(now - since)}</span>
 }
 
-/** Four dots that rise in turn, the size of a step's icon so the line lines up with the list above. */
-function ActivityDots() {
+/** Four dots that rise in turn while working, or one still dot while waiting on the operator. */
+function ActivityDots({ waiting = false }: { waiting?: boolean }) {
+  if (waiting) {
+    return (
+      <span className="grid size-[18px] shrink-0 place-items-center" aria-hidden>
+        <span className="size-1.5 rounded-full bg-muted-foreground" />
+      </span>
+    )
+  }
   return (
     <span className="grid size-[18px] shrink-0 grid-cols-2 place-content-center gap-1 text-muted-foreground" aria-hidden>
       {[0, 150, 450, 300].map((delay) => (
@@ -98,12 +106,18 @@ function LogRow({ task }: { task: TaskState }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-10 w-full items-center gap-2 px-4 text-left text-text-secondary transition-colors duration-[120ms] ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className={cn(
+          'flex min-h-10 w-full items-center gap-2 px-4 text-left text-text-secondary hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
+          HOVER_TRANSITION,
+        )}
       >
-        <span className="truncate">{task.label}</span>
+        <span className="min-w-0 flex-1 truncate">{task.label}</span>
         {reading && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{reading}</span>}
         <ChevronRight
-          className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft', open && 'rotate-90')}
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none',
+            open && 'rotate-90',
+          )}
           aria-hidden
         />
       </button>
@@ -181,14 +195,18 @@ export function RunStatus({ runId }: { runId: string }) {
     <div className={cn('transition-[padding] duration-300 ease-soft motion-reduce:transition-none', hasPlan ? 'mt-3 px-4' : 'px-0')}>
       {/* On a phone the approval buttons go under the words rather than cutting them short. */}
       <div className={cn('flex items-center gap-x-3 gap-y-2', phase === 'awaiting_approval' && 'flex-wrap')}>
-        <ActivityDots />
+        <ActivityDots waiting={!thinking && (phase === 'awaiting_approval' || phase === 'awaiting_reply')} />
         {/* Nothing to open until a step has finished, so there is no chevron to promise one. */}
         <button
           type="button"
           aria-expanded={hasLog ? open : undefined}
           disabled={!hasLog}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-w-0 items-center gap-2 text-left text-text-secondary transition-colors duration-[120ms] ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:text-foreground"
+          className={cn(
+            'flex min-w-0 items-center gap-2 rounded-row text-left text-text-secondary enabled:hover:text-foreground',
+            HOVER_TRANSITION,
+            FOCUS_RING,
+          )}
         >
           <span role="status" className="truncate">
             {text}
@@ -200,7 +218,10 @@ export function RunStatus({ runId }: { runId: string }) {
           )}
           {hasLog && (
             <ChevronDown
-              className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft', open && 'rotate-180')}
+              className={cn(
+                'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none',
+                open && 'rotate-180',
+              )}
               aria-hidden
             />
           )}

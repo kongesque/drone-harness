@@ -92,7 +92,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         {evidence && (
           <span
             className={cn(
-              'hidden shrink-0 text-xs tabular-nums @xl:inline',
+              'hidden shrink-0 text-xs tabular-nums @xs:inline',
               evidence.warn ? 'text-warn' : 'text-muted-foreground',
             )}
           >
@@ -105,7 +105,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         {live && live.progress !== null && (
           <span className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted" aria-hidden>
             <span
-              className="block h-full rounded-full bg-foreground/70 transition-[width] duration-200 ease-soft"
+              className="block h-full rounded-full bg-foreground/70 transition-[width] duration-200 ease-soft motion-reduce:transition-none"
               style={{ width: `${live.progress * 100}%` }}
             />
           </span>

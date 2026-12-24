@@ -177,7 +177,7 @@ export function LiveDroneCamera({
       </div>
       {showCaption && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          Drone Camera
+          Drone camera
         </p>
       )}
     </section>

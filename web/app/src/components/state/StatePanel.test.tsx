@@ -33,7 +33,7 @@ describe('the live panel', () => {
     expect(limits).toBeDefined()
     for (const html of [panel('real'), panel('real', { liveDrone: false })]) {
       expect(html).not.toContain('<section aria-label="Live drone camera"')
-      expect(html).not.toContain('Drone Camera')
+      expect(html).not.toContain('Drone camera')
       expect(html).toMatch(/^<div [^>]*><dl>/)
     }
   })

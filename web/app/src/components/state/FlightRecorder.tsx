@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { currentLimits, type Marker, type TaskState, type TelemetryPoint, type TruthPoint } from '@/events'
 import { decimate, linePath, niceTicks, paddedDomain, scaleLinear, timeTicks } from '@/lib/chart'
+import { taskNumber } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 
@@ -12,8 +13,8 @@ import { useMissionStore } from '@/store/mission'
  */
 
 const W = 360
-const H = 108
-const MARGIN = { top: 10, right: 12, bottom: 24, left: 36 }
+const H = 112
+const MARGIN = { top: 14, right: 12, bottom: 24, left: 36 }
 const MAX_POINTS = 400
 
 type Kind = 'altitude' | 'yaw'
@@ -112,11 +113,12 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
   const last = telemetry.at(-1)
   const unit = kind === 'altitude' ? ' cm' : '°'
   const title = kind === 'altitude' ? 'Altitude' : 'Yaw'
+  const heading = kind === 'altitude' ? 'Altitude (cm)' : 'Yaw (°)'
   const baseline = H - MARGIN.bottom
 
   return (
     <div>
-      <p className="pb-1 text-xs text-muted-foreground">{title}</p>
+      <p className="pb-1 text-xs text-muted-foreground">{heading}</p>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full"
@@ -134,7 +136,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               className="stroke-border"
               strokeWidth={0.5}
             />
-            <text x={MARGIN.left - 6} y={y(tick) + 4} textAnchor="end" className="fill-muted-foreground text-xs">
+            <text x={MARGIN.left - 6} y={y(tick) + 4} textAnchor="end" className="fill-muted-foreground text-xs tabular-nums">
               {tick}
             </text>
           </g>
@@ -145,9 +147,9 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
             x={x(startedAt + tick)}
             y={H - 6}
             textAnchor="middle"
-            className="fill-muted-foreground text-xs"
+            className="fill-muted-foreground text-xs tabular-nums"
           >
-            {tick / 1000}s
+            {`${tick / 1000}s`}
           </text>
         ))}
 
@@ -166,9 +168,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
                 height={Math.max(2, bottom - top)}
                 className={band.deviated ? 'fill-warn/15' : 'fill-foreground/10'}
               >
-                <title>
-                  Task {band.key.replace(/^t/, '')}: target {Math.round(band.target)} ± {band.tolerance}
-                </title>
+                <title>{`Task ${taskNumber(band.key)}: target ${Math.round(band.target)} ± ${band.tolerance}`}</title>
               </rect>
               <line
                 x1={left}
@@ -238,9 +238,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               r={3}
               className={m.ok ? 'fill-muted-foreground' : 'fill-warn'}
             >
-              <title>
-                Task {m.taskId.replace(/^t/, '')}: {m.label}
-              </title>
+              <title>{`Task ${taskNumber(m.taskId)}: ${m.label}`}</title>
             </circle>
           ))}
 
@@ -264,7 +262,7 @@ function Legend({ hasTruth }: { hasTruth: boolean }) {
         </li>
       )}
       <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-xs bg-foreground/15" aria-hidden /> Target
+        <span className="h-2.5 w-4 rounded-[2px] bg-foreground/15" aria-hidden /> Target
       </li>
     </ul>
   )
@@ -283,10 +281,9 @@ export function FlightRecorder({ runId }: { runId: string }) {
 
   const shared = { startedAt, telemetry, truth, markers, tasks, order, limitCm }
   return (
-    <section aria-label="Flight recorder" className="space-y-3">
-      <h3 className="text-xs text-muted-foreground">Flight</h3>
+    <section aria-label="Flight recorder" className="space-y-4">
       {telemetry.length === 0 ? (
-        <p className="text-text-secondary">No telemetry yet</p>
+        <p className="text-xs text-muted-foreground">No flight telemetry yet</p>
       ) : (
         <>
           <Chart kind="altitude" {...shared} />

@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { FOCUS_RING } from '@/components/ui/surface'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { formatElapsed } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
@@ -24,27 +24,29 @@ function Reveal({ show, children }: { show: boolean; children: ReactNode }) {
 }
 
 /**
- * "Worked for 4m 29s", above the answer once the run ends: the toggle for the steps below it. It
- * reads as plain text until you point at it; then a chevron appears, right while folded and down
- * while open.
+ * "Worked for 4m 29s", above the answer once the run ends: the toggle for the steps below it.
+ * A quiet chevron turns down while open, matching the rail's collapsible lists.
  */
 function WorkedFor({ totalMs, open, toggle }: { totalMs: number; open: boolean; toggle: () => void }) {
-  const Chevron = open ? ChevronDown : ChevronRight
   return (
     <button
       type="button"
       aria-expanded={open}
       onClick={toggle}
       className={cn(
-        'group flex items-center gap-1.5 rounded-row text-left text-text-secondary transition-[color,margin] duration-[120ms] ease-out hover:text-foreground',
+        'group flex items-center gap-1 rounded-row text-left text-text-secondary transition-[color,margin] duration-[120ms] ease-out hover:text-foreground',
         // Open, the steps are 12 px below it; folded, the answer follows at the report's own gap.
         open && 'mb-3',
         FOCUS_RING,
       )}
     >
       Worked for {formatElapsed(totalMs)}
-      <Chevron
-        className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out group-hover:opacity-100 group-focus-visible:opacity-100"
+      <ChevronRight
+        className={cn(
+          'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none group-hover:text-foreground',
+          HOVER_TRANSITION,
+          open && 'rotate-90',
+        )}
         aria-hidden
       />
     </button>
