@@ -1,4 +1,4 @@
-import { Check, CircleCheck, Minus, ShieldAlert, TriangleAlert } from 'lucide-react'
+import { Check, CircleCheck, CircleDashed, Minus, ShieldAlert, TriangleAlert } from 'lucide-react'
 import type { TaskStatus } from '@/events'
 import { cn } from '@/lib/utils'
 
@@ -12,18 +12,18 @@ function Spinner({ className }: { className?: string }) {
   )
 }
 
-/** A thin grey tick: done, passed. Grey on purpose, since "fine" is the absence of colour here. */
+/** A filled grey tick: done, passed. Grey on purpose, since "fine" is the absence of colour here. */
 export function DoneTick({ className }: { className?: string }) {
   return (
-    <span className={cn('grid size-[18px] shrink-0 place-items-center text-muted-foreground', className)} aria-hidden>
-      <Check className="size-4" strokeWidth={1.75} />
+    <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full bg-muted-foreground text-background', className)} aria-hidden>
+      <Check className="size-[65%]" strokeWidth={3} />
     </span>
   )
 }
 
 /**
- * One icon per task status, all in the same 18 px box: a small dot for a step that has not started,
- * a turning ring for one under way, a tick when it is done and verified, a tick in a circle
+ * One icon per task status, all on the same 18 px circle: dashed for a step that has not started,
+ * a turning ring for one under way, a filled tick when it is done and verified, an outlined tick
  * when it is done but could not be verified. Each also has a label or a reading next to it
  * where it matters, so state is never carried by color alone.
  */
@@ -31,26 +31,22 @@ export function StatusIcon({ status, className }: { status: TaskStatus; classNam
   const base = cn('size-[18px] shrink-0', className)
   switch (status) {
     case 'pending':
-      return (
-        <span className={cn(base, 'grid place-items-center')} aria-hidden>
-          <span className="size-1.5 rounded-full border border-muted-foreground" />
-        </span>
-      )
+      return <CircleDashed className={cn(base, 'text-muted-foreground')} strokeWidth={1.5} aria-hidden />
     case 'running':
     case 'verifying':
       return <Spinner className={className} />
     case 'verified':
       return <DoneTick className={className} />
     case 'unverified':
-      // Done, but nothing could confirm it: the tick is held in a circle, not a plain pass.
+      // Done, but nothing could confirm it: the verified tick's circle, outlined instead of filled.
       return <CircleCheck className={cn(base, 'text-muted-foreground')} strokeWidth={1.5} aria-hidden />
     case 'deviated':
-      return <TriangleAlert className={cn(base, 'p-px text-warn')} strokeWidth={1.75} aria-hidden />
+      return <TriangleAlert className={cn(base, 'text-warn')} aria-hidden />
     case 'blocked':
-      return <ShieldAlert className={cn(base, 'p-px text-safety')} strokeWidth={1.75} aria-hidden />
+      return <ShieldAlert className={cn(base, 'text-safety')} aria-hidden />
     case 'replaced':
     case 'skipped':
     case 'stopped':
-      return <Minus className={cn(base, 'p-0.5 text-muted-foreground')} strokeWidth={1.75} aria-hidden />
+      return <Minus className={cn(base, 'text-muted-foreground')} aria-hidden />
   }
 }

@@ -51,6 +51,7 @@ export function DroneCamera() {
 
 /** The 3D view follows a simulated flight. */
 function SimulationCamera() {
+  const connected = useMissionStore((state) => state.mission.session !== null)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])
   // Start the large model download now, alongside the 3D view's code, not after it. Errors are
@@ -74,6 +75,7 @@ function SimulationCamera() {
           </Suspense>
         )}
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">{connected ? 'Simulated TT' : 'No drone'}</p>
     </section>
   )
 }

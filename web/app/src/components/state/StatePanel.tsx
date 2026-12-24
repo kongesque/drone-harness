@@ -102,7 +102,7 @@ export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
   const live = useLiveStore((state) => state.active)
   const droneGone = useMissionStore((state) => live && state.mission.links.pi_drone?.state === 'down')
   return (
-    <div className="scrollbar-quiet h-full space-y-5 overflow-y-auto px-4 pt-3 pb-6">
+    <div className="scrollbar-quiet h-full space-y-4 overflow-y-auto px-4 py-4">
       {liveDrone && showLiveCamera ? (
         <LiveDroneCamera unavailable={droneGone ? 'Disconnected' : undefined} />
       ) : (

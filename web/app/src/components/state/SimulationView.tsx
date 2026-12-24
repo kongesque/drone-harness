@@ -74,8 +74,8 @@ function readPalette(element: HTMLElement): Palette {
   const color = (css: string) => new THREE.Color(css)
   return {
     background: color(card),
-    // The box's own color: under the light that is enough for the black drone and its shadow to stand out.
-    ground: color(card),
+    // A step lighter than the box in dark, so the black drone and its shadow stand out from the floor.
+    ground: color(over('--accent', '#303030')),
     gridMajor: color(over('--border-strong', 'rgb(245 245 245 / 0.22)')),
     gridMinor: color(over('--border', 'rgb(245 245 245 / 0.06)')),
     pad: color(over('--muted', '#2a2a2a')),

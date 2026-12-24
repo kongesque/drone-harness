@@ -2,15 +2,14 @@ import { useMemo } from 'react'
 import { currentLimits, type Marker, type TaskState, type TelemetryPoint, type TruthPoint } from '@/events'
 import { decimate, headingBand, linePath, niceTicks, paddedDomain, scaleLinear, splitAtWrap, timeTicks } from '@/lib/chart'
 import { taskNumber } from '@/lib/labels'
-import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 
 /**
  * Altitude and heading against time, drawn as plain SVG. Each chart shows what the agent sees
  * (telemetry), the simulator's ground truth when there is one, the verifier's target band for
- * each task, and marks for injected faults and failed checks. A line that stops short of its band
- * is the failure made visible.
+ * each task, and markers for commands, injected faults, and verification results. A stalled
+ * line after a command, or a line that stops short of its band, is the failure made visible.
  */
 
 /** Drawn at the panel's own width (320 px), so a 13 px label is 13 px on the screen. */
@@ -115,7 +114,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
       telemetryPath: toPath(telemetry),
       truthPath: toPath(truth),
       xTicks: timeTicks(end - startedAt, 5),
-      yTicks: kind === 'yaw' ? niceTicks(domain, 4, [15, 30, 45, 90, 180]) : niceTicks(domain, 4),
+      yTicks: kind === 'yaw' ? niceTicks(domain, 5, [15, 30, 45, 90, 180]) : niceTicks(domain, 4),
     }
   }, [kind, read, startedAt, telemetry, truth, tasks, order, limitCm])
 
@@ -124,8 +123,6 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
   const unit = kind === 'altitude' ? ' cm' : '°'
   const title = kind === 'altitude' ? 'Altitude' : 'Heading'
   const baseline = H - MARGIN.bottom
-  // The same 90 % as the altitude reading's warning (StatePanel).
-  const nearLimit = limitCm !== undefined && telemetry.some((point) => point.altitudeCm >= limitCm * 0.9)
 
   return (
     <div>
@@ -179,14 +176,14 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               y={y(high)}
               width={Math.max(2, right - left)}
               height={Math.max(2, y(low) - y(high))}
-              className={band.deviated ? 'fill-warn/20' : 'fill-foreground/10'}
+              className={band.deviated ? 'fill-warn/25' : 'fill-foreground/15'}
             >
               <title>{`Step ${taskNumber(band.key)}: target ${Math.round(band.target)} ± ${band.tolerance}`}</title>
             </rect>
           ))
         })}
 
-        {/* altitude limit: grey until the flight comes near it, like the reading above */}
+        {/* altitude limit */}
         {kind === 'altitude' && limitCm !== undefined && (
           <g>
             <line
@@ -194,19 +191,19 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               x2={W - MARGIN.right}
               y1={y(limitCm)}
               y2={y(limitCm)}
-              className={nearLimit ? 'stroke-danger' : 'stroke-muted-foreground/60'}
-              strokeWidth={0.75}
-              strokeDasharray="2 4"
+              className="stroke-danger"
+              strokeWidth={1}
+              strokeDasharray="4 3"
             />
-            <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className={cn('text-xs', nearLimit ? 'fill-danger' : 'fill-muted-foreground')}>
+            <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className="fill-danger text-xs">
               Limit
             </text>
           </g>
         )}
 
-        {/* where a fault was injected */}
+        {/* command and fault markers */}
         {markers
-          .filter((m) => m.kind === 'fault' && m.t >= startedAt)
+          .filter((m) => m.kind !== 'verify' && m.t >= startedAt)
           .map((m, index) => (
             <line
               key={`${m.kind}-${m.t}-${index}`}
@@ -214,10 +211,11 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               x2={x(m.t)}
               y1={MARGIN.top}
               y2={baseline}
-              className="stroke-warn/70"
-              strokeWidth={1.25}
+              className={m.kind === 'fault' ? 'stroke-warn' : 'stroke-border-strong'}
+              strokeWidth={m.kind === 'fault' ? 1.5 : 0.75}
+              strokeDasharray={m.kind === 'fault' ? undefined : '2 3'}
             >
-              <title>{`Fault: ${m.label}`}</title>
+              <title>{m.kind === 'fault' ? `Fault: ${m.label}` : `Command: ${m.label}`}</title>
             </line>
           ))}
 
@@ -226,26 +224,26 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
           <path d={truthPath} fill="none" className="stroke-text-secondary" strokeWidth={1.25} strokeDasharray="3 3" />
         )}
         {telemetryPath && (
-          <path d={telemetryPath} fill="none" className="stroke-foreground" strokeWidth={1.5} strokeLinejoin="round" />
+          <path d={telemetryPath} fill="none" className="stroke-foreground" strokeWidth={2} strokeLinejoin="round" />
         )}
 
-        {/* checks that failed, on the time axis of the chart of what they checked; a pass needs no mark */}
+        {/* verification results on the time axis, each on the chart of what it checked */}
         {markers
-          .filter((m) => m.kind === 'verify' && !m.ok && m.t >= startedAt && bands.some((band) => band.key === m.taskId))
+          .filter((m) => m.kind === 'verify' && m.t >= startedAt && bands.some((band) => band.key === m.taskId))
           .map((m, index) => (
             <circle
               key={`v-${m.t}-${index}`}
               cx={x(m.t)}
               cy={baseline}
-              r={2.5}
-              className="fill-warn"
+              r={3}
+              className={m.ok ? 'fill-muted-foreground' : 'fill-warn'}
             >
               <title>{`Step ${taskNumber(m.taskId)}: ${m.label}`}</title>
             </circle>
           ))}
 
         {last && lastT >= startedAt && (
-          <circle cx={x(last.t)} cy={y(read(last))} r={2.5} className="fill-foreground stroke-background" strokeWidth={1.5} />
+          <circle cx={x(last.t)} cy={y(read(last))} r={3} className="fill-foreground stroke-background" strokeWidth={1.5} />
         )}
       </svg>
     </div>
@@ -264,11 +262,11 @@ function Legend({ hasTruth, hasFault }: { hasTruth: boolean; hasFault: boolean }
         </li>
       )}
       <li className="flex items-center gap-1.5">
-        <span className="h-2.5 w-3 rounded-[2px] bg-foreground/15" aria-hidden /> Target
+        <span className="h-2.5 w-3 rounded-[2px] bg-foreground/20" aria-hidden /> Target
       </li>
       {hasFault && (
         <li className="flex items-center gap-1.5">
-          <span className="h-3 w-0.5 rounded-full bg-warn/70" aria-hidden /> Fault
+          <span className="h-3 w-0.5 rounded-full bg-warn" aria-hidden /> Fault
         </li>
       )}
     </ul>

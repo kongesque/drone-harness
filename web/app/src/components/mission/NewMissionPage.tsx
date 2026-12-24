@@ -65,7 +65,7 @@ const QUICK_FLIGHTS = [
 ] as const
 
 const ROW = cn(
-  'group flex min-h-14 w-full items-center gap-4 rounded-dialog px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
+  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
   HOVER_TRANSITION,
 )
 
@@ -90,12 +90,12 @@ function QuickFlights() {
       <h2 id="quick-heading" className="px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
-      <ul>
+      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
         {QUICK_FLIGHTS.map((flight) => (
           <li key={flight.id}>
             <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
               <span className="min-w-0 flex-1">
-                <span className="block">{flight.title}</span>
+                <span className="block font-medium">{flight.title}</span>
                 {/* The prompt itself, word for word: what the LLM will be asked. */}
                 <span className="line-clamp-2 text-xs text-muted-foreground">{flight.prompt}</span>
               </span>
