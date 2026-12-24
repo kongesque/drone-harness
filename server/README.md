@@ -461,7 +461,7 @@ server/
     chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)
     api/server.py              Local HTTP API
     api/bridge.py              Event-contract bridge for the React UI
-    api/static/                Preserved third-party assets; model imported by the React UI
+    api/static/                The Tello 3D model, imported by the React UI
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)
     drone/motion.py            The simulator's speed and acceleration model
@@ -517,6 +517,5 @@ and need no drone.
 The flight DSL, planner design, and [paper](https://doi.org/10.1109/ICAC70325.2026.11712334) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
-(Apache 2.0, see `src/drone_harness/api/static/models/`). The preserved Three.js r187 reference files are MIT
-(`src/drone_harness/api/static/lib/`). These assets are not served or packaged by
-the flight server; the React build imports the Tello model from this checkout.
+(Apache 2.0, see `src/drone_harness/api/static/models/`). The flight server does not serve or
+package it; the React build imports it from this checkout.
