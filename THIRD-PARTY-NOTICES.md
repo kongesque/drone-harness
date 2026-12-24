@@ -8,7 +8,6 @@ below belong to other people and keep their own terms.
 | What | Where | License |
 |---|---|---|
 | [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly): the flight DSL, the planner design and the 75 evaluation scenarios are based on it | `server/src/drone_harness/flight/`, `planner/`, `eval/` | MIT, below |
-| [Three.js](https://threejs.org) r187 | `server/src/drone_harness/api/static/lib/` | MIT, see `LICENSE` there |
 | Tello 3D model from [tello-sim](https://github.com/RobotX-Workshops/tello-sim) | `server/src/drone_harness/api/static/models/` | Apache 2.0, see `LICENSE-tello-sim` there |
 
 ## Not included: you download these yourself
@@ -16,7 +15,8 @@ below belong to other people and keep their own terms.
 - Gemma 4 E4B by Google, the local model in the message box: Apache 2.0.
 - The Talk-to-Fly paper, © 2026 IEEE: read it at [IEEE Xplore](https://doi.org/10.1109/ICAC70325.2026.11712334).
 - The RoboMaster TT SDK 3.0 User Guide, © 2021 Ryze Tech: download it from [DJI](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf).
-- The Python and npm packages the project installs: each has its own license.
+- The Python and npm packages the project installs, such as [Three.js](https://threejs.org) (MIT):
+  each has its own license.
 
 ## Talk-to-Fly license
 
