@@ -11,7 +11,7 @@ function Switch({
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        "relative inline-flex shrink-0 items-center rounded-full p-0.5 after:absolute after:-inset-x-3 after:-inset-y-2 h-5 w-9 data-checked:bg-primary data-unchecked:bg-border-strong data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "relative flex shrink-0 items-center rounded-full p-0.5 after:absolute after:-inset-x-3 after:-inset-y-2 h-5 w-9 data-checked:bg-primary data-unchecked:bg-border-strong data-disabled:cursor-not-allowed data-disabled:opacity-50",
         HOVER_TRANSITION,
         FOCUS_OUTLINE,
         className

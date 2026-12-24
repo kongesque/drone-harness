@@ -29,14 +29,14 @@ function scrollToRun(runId: string) {
 /** How wide the name may get, in the bar and while it is being edited. */
 const NAME_LIMIT = 'max-w-[18rem]'
 /**
- * The name: a 36 px box with 10 px of side padding. It is the same box whether it is plain text,
+ * The name: a 36 px box with 10 px of padding before it and 6 px after, so its chevron stays close. It is the same box whether it is plain text,
  * a button, or the field you rename it in, so the letters never move between those.
  */
-const NAME = cn('h-9 min-w-0 truncate rounded-row px-2.5 leading-9 font-medium', NAME_LIMIT)
+const NAME = cn('h-9 min-w-0 truncate rounded-row pr-1.5 pl-2.5 leading-9 font-medium', NAME_LIMIT)
 
 /** As high as the name it belongs to, and narrow, so the two read as one. */
 const CHEVRON_BOX = cn(
-  'grid h-9 w-7 shrink-0 place-items-center rounded-row text-text-secondary',
+  'grid h-9 w-6 shrink-0 place-items-center rounded-row text-text-secondary',
   HOVER_TRANSITION,
 )
 const CHEVRON_BUTTON = cn(

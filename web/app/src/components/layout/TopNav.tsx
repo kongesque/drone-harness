@@ -33,7 +33,8 @@ export function TopNav() {
   const ready = nameKnown && (hasSession || noServer)
 
   return (
-    <header className="group/bar flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3">
+    // On a wide screen the panel's icon ends where the panel's content does, 16 px from the edge.
+    <header className="group/bar flex h-12 shrink-0 items-center justify-between gap-3 border-b-[0.5px] border-border px-3.5 sm:pr-1.5">
       {/* With the sidebar shut the bar reaches the left edge, so it leaves room for the sidebar
           toggle, which the app shell keeps in that corner. */}
       <div

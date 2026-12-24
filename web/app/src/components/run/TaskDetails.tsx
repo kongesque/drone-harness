@@ -15,7 +15,7 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 export function TaskDetails({ task }: { task: TaskState }) {
   const { expected } = task
   return (
-    <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 px-3 pt-1 pb-3 text-xs leading-5">
+    <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 px-4 pt-1 pb-3 text-xs leading-5">
       <DetailRow label="Action">{describeAction(task.action)}</DetailRow>
       {task.rationale && <DetailRow label="Why">{task.rationale}</DetailRow>}
       {task.safety && (

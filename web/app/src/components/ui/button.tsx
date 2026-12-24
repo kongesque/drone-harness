@@ -26,7 +26,8 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-8 px-3",
-        icon: "size-9 [&_svg:not([class*='size-'])]:size-5",
+        // A 20 px icon drawn with the same line as a 16 px one (1.33 px), so none looks bolder.
+        icon: "size-9 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {
