@@ -73,4 +73,4 @@ See the upstream repository for complete setup instructions and the original sam
 
 - [Reference](docs/reference.md): kit functions, code snippets, drone commands
 - [Drone specs](docs/drone-spec.md)
-- [SDK guide](docs/user-guide.pdf)
+- SDK 3.0 User Guide: download it from [DJI](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)

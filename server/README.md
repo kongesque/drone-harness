@@ -499,7 +499,7 @@ and need no drone.
 
 ## Credits
 
-The flight DSL, planner design, and paper ([docs/papers/talk-to-fly.pdf](../docs/papers/talk-to-fly.pdf)) come from
+The flight DSL, planner design, and [paper](https://doi.org/10.1109/ICAC70325.2026.11712334) come from
 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) (MIT). The Tello 3D model
 is from [RobotX-Workshops/tello-sim](https://github.com/RobotX-Workshops/tello-sim)
 (Apache 2.0, see `src/drone_harness/api/static/models/`). The preserved Three.js r187 reference files are MIT

@@ -22,7 +22,7 @@ Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloa
 
 ## 2. What the project can verify
 
-The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf); a [local SDK guide](references/robomaster-tt-toolkit/docs/user-guide.pdf) is included in the repository.
+The SDK state includes attitude, velocity, height, battery, temperature, barometer and downward ToF readings. Mission-pad coordinates are conditional on detection. Ordinary state packets do not contain an authoritative motor-armed flag. Source: [SDK 3.0 guide, printed pp. 8–9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf).
 
 The following are engineering conclusions from those interfaces, not manufacturer accuracy guarantees:
 
