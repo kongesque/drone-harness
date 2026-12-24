@@ -8,7 +8,7 @@ import { useRenameMission } from '@/store/chats'
 import { DeleteMissionDialog, MissionMenuContent, RenameField } from './MissionActions'
 
 const ROW = cn(
-  'group/row relative flex h-9 w-full items-center rounded-row hover:bg-accent focus-within:bg-accent',
+  'group/row relative flex h-9 w-full items-center rounded-row text-text-secondary hover:bg-accent hover:text-foreground focus-within:bg-accent focus-within:text-foreground',
   HOVER_TRANSITION,
 )
 
@@ -62,8 +62,8 @@ export function ChatRow({
       <div
         className={cn(
           ROW,
-          current && 'bg-accent font-medium',
-          menuOpen && 'bg-accent',
+          current && 'bg-accent text-foreground',
+          menuOpen && 'bg-accent text-foreground',
           // While renaming, the row is one step brighter than selected (8% → 14%): that alone says
           // "this one is being edited", with no outline or box drawn inside the list.
           editing && 'bg-foreground/14 hover:bg-foreground/14 focus-within:bg-foreground/14',

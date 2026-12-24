@@ -33,10 +33,11 @@ export function Picker({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="secondary"
+          variant="ghost"
           aria-label={`${label}: ${chosen}`}
           disabled={disabled}
-          className="max-w-full min-w-0 shrink pr-2.5 font-normal tabular-nums"
+          // Its arrow is flush with the switches in the rows around it; the fill shows on hover.
+          className="-mr-2.5 max-w-[calc(100%+0.625rem)] min-w-0 shrink pr-2.5 font-normal tabular-nums"
         >
           <span className="truncate">{chosen}</span>
           <ChevronDown className="text-muted-foreground" aria-hidden />

@@ -4,6 +4,7 @@ import { OUTCOME_LABEL, formatMs } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useEntrance } from './entrance'
+import { TASK_INDENT } from './taskIndent'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -25,8 +26,8 @@ const OUTCOME_ICON: Record<RunOutcome, { Icon: LucideIcon; color: string }> = {
 }
 
 /**
- * The end of a run: the outcome, the largest line in the thread, since it is what you look for
- * from across a room; the agent's own summary; what the simulator's ground truth says; and where
+ * The end of a run, lined up with the steps: the outcome with its icon, the one line in full
+ * strength; the agent's own summary; what the simulator's ground truth says; and where
  * the time went. When the run reported success and the ground truth disagrees, that is the
  * headline (a silent failure). Counts that are zero are left out.
  */
@@ -60,13 +61,17 @@ export function RunReport({ runId }: { runId: string }) {
 
   return (
     <div className={cn('mt-4 space-y-1', entrance)}>
-      <p className={cn('flex items-center gap-2 text-lg font-medium', silentFailure && 'text-danger')}>
-        <Icon className={cn('size-5 shrink-0', color)} aria-hidden />
+      <p className={cn('flex items-center gap-3 font-medium', silentFailure && 'text-danger')}>
+        <Icon className={cn('size-[18px] shrink-0 p-px', color)} strokeWidth={1.75} aria-hidden />
         {silentFailure ? 'Silent failure' : OUTCOME_LABEL[outcome]}
       </p>
-      {cleanReport(report) && <p className="leading-6">{cleanReport(report)}</p>}
-      {verdict && <p className="leading-6 text-text-secondary">{verdict}</p>}
-      {facts.length > 0 && <p className="pt-1 text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
+      <div className={TASK_INDENT}>
+        {cleanReport(report) && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
+        {verdict && (
+          <p className={cn('leading-6', silentFailure ? 'text-foreground' : 'text-text-secondary')}>{verdict}</p>
+        )}
+        {facts.length > 0 && <p className="pt-1 text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
+      </div>
     </div>
   )
 }

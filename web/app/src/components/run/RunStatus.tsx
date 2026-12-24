@@ -87,7 +87,7 @@ function ApprovePlan({ runId }: { runId: string }) {
           {reason}
         </span>
       )}
-      <Button variant="secondary" aria-label="Cancel plan" className="h-9 px-4 max-sm:flex-1" onClick={() => void answer('plan.reject')}>
+      <Button variant="ghost" aria-label="Cancel plan" className="h-9 px-4 max-sm:flex-1" onClick={() => void answer('plan.reject')}>
         Cancel
       </Button>
       <Button className="h-9 px-4 max-sm:flex-1" onClick={() => void answer('plan.approve')}>
@@ -109,7 +109,7 @@ function LogRow({ task }: { task: TaskState }) {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'flex min-h-10 w-full items-center gap-2 px-4 text-left text-text-secondary hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
+          'flex min-h-9 w-full items-center gap-2 rounded-row px-3 text-left text-text-secondary hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
           HOVER_TRANSITION,
         )}
       >
@@ -136,11 +136,11 @@ function ActivityLog({ runId }: { runId: string }) {
     .map((id) => tasks?.[id])
     .filter((task): task is TaskState => !!task && task.finishedAt !== undefined && task.status !== 'replaced')
   return (
-    <ul className="divide-y-[0.5px] divide-border border-t-[0.5px] border-border motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+    <ul className="-mx-3 pl-[30px] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
       {finished.map((task) => (
         <LogRow key={task.id} task={task} />
       ))}
-      <li className="flex min-h-10 items-center px-4">
+      <li className="flex min-h-9 items-center px-3">
         <LoopStrip runId={runId} />
       </li>
     </ul>
@@ -148,10 +148,10 @@ function ActivityLog({ runId }: { runId: string }) {
 }
 
 /**
- * The last row of the plan's card, or a line of its own before there is a plan: what the agent is
+ * The line under the plan's steps, or on its own before there is a plan: what the agent is
  * doing right now, how long it has been at it, and a chevron that opens the log of everything done
  * so far. It is the one place that says "Planning", "Replanning" or the step in motion. A plan that
- * needs approval gets its two buttons here, on the plan itself.
+ * needs approval gets its two buttons here, right under it.
  */
 export function RunStatus({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false)
@@ -200,14 +200,14 @@ export function RunStatus({ runId }: { runId: string }) {
   }
 
   return (
-    // In the card its dots line up with the step icons; before there is a plan it sits at the left edge.
-    <div className={cn(hasPlan && 'border-t-[0.5px] border-border')}>
+    // Its dots line up with the step icons above it.
+    <div className={cn(hasPlan && 'mt-2')}>
       {/* On a phone the approval buttons go under the words rather than cutting them short. */}
       <div
         className={cn(
           'flex items-center gap-x-3 gap-y-2',
-          hasPlan && 'min-h-12 px-4 py-1.5',
-          phase === 'awaiting_approval' && 'flex-wrap max-sm:pt-3 max-sm:pb-4',
+          hasPlan && 'min-h-9',
+          phase === 'awaiting_approval' && 'flex-wrap',
         )}
       >
         <ActivityDots waiting={approving || (!thinking && phase === 'awaiting_reply')} />
@@ -220,7 +220,7 @@ export function RunStatus({ runId }: { runId: string }) {
           className={cn(
             'flex min-w-0 items-center gap-2 rounded-row text-left enabled:hover:text-foreground',
             // Waiting on you is the one status that asks for something, so it is the one in full strength.
-            approving ? 'font-medium text-foreground' : 'text-text-secondary',
+            approving ? 'text-foreground' : 'text-text-secondary',
             HOVER_TRANSITION,
             FOCUS_RING,
           )}

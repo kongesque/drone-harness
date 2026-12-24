@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react'
-import type { TaskState } from '@/events'
 import { cn } from '@/lib/utils'
-import { CORRECTION_LABEL, FAILURE_LABEL, SAFETY_RULE_LABEL, formatValue } from '@/lib/labels'
+import { CORRECTION_LABEL, FAILURE_LABEL, SAFETY_RULE_LABEL } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
 import { useEntrance } from './entrance'
 import { TASK_INDENT } from './taskIndent'
 
 /**
- * What went wrong at a step and what was done about it, under that step: what was expected and
- * what was measured, the safety layer's verdict, the diagnosis, and the correction that followed.
- * Together they are the visible Observe, Verify, Diagnose, Correct loop, so the two numbers are the
- * largest thing in the list; the rest is plain text, with no rules, boxes, or icons.
+ * What went wrong at a step and what was done about it, under that step: the safety layer's
+ * verdict, the diagnosis, and the correction that followed. Together they are the visible Observe,
+ * Verify, Diagnose, Correct loop. They are quiet, plain sentences: the numbers that matter are in
+ * the step's own row, in the one color on the page.
  */
 
 interface TaskProps {
@@ -18,42 +17,19 @@ interface TaskProps {
   taskId: string
 }
 
+const body = 'leading-6 text-text-secondary'
+
 function Callout({ title, children }: { title: ReactNode; children?: ReactNode }) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200')
   return (
-    <div className={cn(TASK_INDENT, 'space-y-0.5 py-1', entrance)}>
-      <p className="leading-6 font-medium">{title}</p>
+    <div className={cn(TASK_INDENT, entrance)}>
+      <p className={body}>{title}</p>
       {children}
     </div>
   )
 }
 
-const body = 'leading-6 text-text-secondary'
-
-function Reading({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn('text-lg font-medium tabular-nums', warn && 'text-warn')}>{value}</dd>
-    </div>
-  )
-}
-
-/** The numbers a step failed on. Nothing when the step has no reading to compare. */
-export function MissedTarget({ task }: { task: TaskState }) {
-  const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200')
-  const { expected, observed, residual } = task
-  if (!expected || observed === null) return null
-  return (
-    <dl className={cn(TASK_INDENT, 'flex gap-8 pt-1 pb-1', entrance)}>
-      <Reading label="Expected" value={formatValue(expected.metric, expected.target)} />
-      <Reading label="Measured" value={formatValue(expected.metric, observed)} warn />
-      {residual !== null && <Reading label="Off by" value={formatValue(expected.metric, Math.abs(residual))} />}
-    </dl>
-  )
-}
-
-const meta = 'font-body text-muted-foreground'
+const meta = 'text-muted-foreground'
 
 export function SafetyCallout({ runId, taskId }: TaskProps) {
   const safety = useRun(runId, (run) => run.tasks[taskId]?.safety)
@@ -62,7 +38,7 @@ export function SafetyCallout({ runId, taskId }: TaskProps) {
     <Callout
       title={
         <>
-          Blocked by safety
+          <span className="text-foreground">Blocked by safety</span>
           {safety.rule && <span className={meta}> · {SAFETY_RULE_LABEL[safety.rule]}</span>}
         </>
       }
@@ -75,19 +51,17 @@ export function SafetyCallout({ runId, taskId }: TaskProps) {
 
 export function DiagnosisCallout({ runId, taskId }: TaskProps) {
   const diagnosis = useRun(runId, (run) => run.tasks[taskId]?.diagnosis)
-  // A safety rejection already shows its own note. The numbers are above, in MissedTarget.
+  // A safety rejection already shows its own note.
   if (!diagnosis || diagnosis.failure === 'rejected') return null
 
   return (
     <Callout
       title={
         <>
-          Diagnosis<span className={meta}> · {FAILURE_LABEL[diagnosis.failure]}</span>
+          <span className="text-foreground">{FAILURE_LABEL[diagnosis.failure]}.</span> {diagnosis.summary}
         </>
       }
-    >
-      <p className={body}>{diagnosis.summary}</p>
-    </Callout>
+    />
   )
 }
 

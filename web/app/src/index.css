@@ -92,7 +92,7 @@
   --accent-solid: #efefef;
   --text-secondary: #525252;
   --muted-foreground: #6b6b6b;
-  --border: rgb(23 23 23 / 0.12);
+  --border: rgb(23 23 23 / 0.09);
   --border-strong: rgb(23 23 23 / 0.2);
   --ring: rgb(23 23 23 / 0.35);
   --overlay: rgb(0 0 0 / 0.35);
@@ -100,7 +100,7 @@
   --scrollbar-hover: rgb(23 23 23 / 0.35);
   --composer-ring: rgb(23 23 23 / 0.04);
   --sidebar: #f7f7f7;
-  --sidebar-border: rgb(23 23 23 / 0.12);
+  --sidebar-border: rgb(23 23 23 / 0.09);
   --ok: oklch(0.55 0.15 150);
   --warn: oklch(0.52 0.13 65);
   --danger: oklch(0.55 0.2 25);
@@ -129,8 +129,8 @@
   --text-secondary: #a8a8a8;
   --muted-foreground: #8d8d8d;
 
-  /* Hairlines: 0.5px at 11% for rows and cards, so they still show on a projector; 22% for frames. */
-  --border: rgb(245 245 245 / 0.11);
+  /* Hairlines: 0.5px at 8% between areas and rows; 22% for frames. Space does the rest. */
+  --border: rgb(245 245 245 / 0.08);
   --border-strong: rgb(245 245 245 / 0.22);
   --ring: rgb(245 245 245 / 0.35);
   --overlay: rgb(0 0 0 / 0.7);
@@ -139,7 +139,7 @@
   --composer-ring: rgb(228 228 228 / 0.04);
 
   --sidebar: #0e0e0e;
-  --sidebar-border: rgb(245 245 245 / 0.11);
+  --sidebar-border: rgb(245 245 245 / 0.08);
 
   --ok: oklch(0.78 0.17 150);
   --warn: oklch(0.82 0.15 80);

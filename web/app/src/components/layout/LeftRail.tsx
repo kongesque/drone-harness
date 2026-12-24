@@ -77,7 +77,7 @@ export function LeftRail() {
             <Search />
           </IconButton>
         </div>
-        <button type="button" className={cn(row, 'font-medium')} onClick={newMission}>
+        <button type="button" className={row} onClick={newMission}>
           <Plus className="size-4 shrink-0" aria-hidden />
           New mission
         </button>
@@ -146,7 +146,7 @@ export function LeftRail() {
           </div>
         </nav>
 
-        <button type="button" className={row} onClick={() => {
+        <button type="button" className={cn(row, 'text-text-secondary hover:text-foreground')} onClick={() => {
             setSettingsOpen(true)
             dismiss()
           }}>
