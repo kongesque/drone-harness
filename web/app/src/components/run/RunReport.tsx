@@ -1,3 +1,5 @@
+import { CircleCheck, CircleMinus, CircleX, type LucideIcon } from 'lucide-react'
+import type { RunOutcome } from '@/events'
 import { OUTCOME_LABEL, formatMs } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
@@ -8,15 +10,25 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 /** Text from missions saved before the server stopped repeating what the verdict line says. */
 const cleanTruth = (detail: string) => detail.replace(/^Simulator ground truth:\s*/i, '')
 const cleanReport = (report: string) => report.replace(/^(Done|Stopped by the operator)\.\s*/, '')
-/** A sentence's first letter lowered, to follow a colon. */
-const afterColon = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+/** The detail as the end of a sentence, after what it is about: ": landed safely." or just ".". */
+const ending = (detail: string | undefined) => {
+  const text = detail && cleanTruth(detail).replace(/\.$/, '')
+  return text ? `: ${text.charAt(0).toLowerCase()}${text.slice(1)}.` : '.'
+}
+
+/** The outcome's icon, in its state color. The word beside it says the same. */
+const OUTCOME_ICON: Record<RunOutcome, { Icon: LucideIcon; color: string }> = {
+  success: { Icon: CircleCheck, color: 'text-ok' },
+  failed: { Icon: CircleX, color: 'text-danger' },
+  aborted: { Icon: CircleMinus, color: 'text-warn' },
+  stopped: { Icon: CircleMinus, color: 'text-warn' },
+}
 
 /**
- * The end of a run, in three lines: the outcome, with what the simulator's ground truth says
- * beside it; the agent's own summary; and where the time went. A good result is just the word; a
- * dot appears only when something is wrong, so colour keeps meaning "look here". When the
- * reported outcome and ground truth disagree, that is the headline (a silent failure). Counts
- * that are zero are left out.
+ * The end of a run: the outcome, the largest line in the thread, since it is what you look for
+ * from across a room; the agent's own summary; what the simulator's ground truth says; and where
+ * the time went. When the run reported success and the ground truth disagrees, that is the
+ * headline (a silent failure). Counts that are zero are left out.
  */
 export function RunReport({ runId }: { runId: string }) {
   const finished = useRun(runId, (run) => run.finished)
@@ -26,11 +38,17 @@ export function RunReport({ runId }: { runId: string }) {
   const { outcome, truthDetail, report, stats } = finished
   // A run you stopped is not judged against its plan: it was never meant to reach the end.
   const truth = outcome === 'stopped' ? null : finished.truth
-  const tone = outcome === 'success' ? 'ok' : outcome === 'failed' ? 'danger' : 'warn'
-  const detail = truthDetail ? afterColon(cleanTruth(truthDetail)) : null
   const goalMet = truth === 'success'
-  const agrees = truth !== null && goalMet === (outcome === 'success')
   const silentFailure = outcome === 'success' && truth === 'failed'
+  const { Icon, color } = OUTCOME_ICON[silentFailure ? 'failed' : outcome]
+  const verdict =
+    truth === null
+      ? null
+      : silentFailure
+        ? `Reported success, but the simulator shows the goal was not met${ending(truthDetail)}`
+        : goalMet && outcome === 'success'
+          ? `Confirmed by the simulator${ending(truthDetail)}`
+          : `The simulator shows the goal was ${goalMet ? '' : 'not '}met${ending(truthDetail)}`
   // Where the time went, in words: the model's thinking, then the flight. A part that did not
   // happen (an explicit /dsl plan needs no LLM; a refused plan never flies) is left out.
   const facts = [
@@ -41,35 +59,14 @@ export function RunReport({ runId }: { runId: string }) {
   ].filter(Boolean)
 
   return (
-    <div className={cn('mt-3 space-y-2', entrance)}>
-      {silentFailure ? (
-        <p className="leading-6">
-          <span className="font-medium text-danger">Silent failure.</span>{' '}
-          <span className="text-text-secondary">
-            Reported success, but the simulator shows the goal was not met{detail ? `: ${detail}` : '.'}
-          </span>
-        </p>
-      ) : (
-        <p className="leading-6">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            {tone !== 'ok' && (
-              <span className={cn('size-1.5 rounded-full', tone === 'danger' ? 'bg-danger' : 'bg-warn')} aria-hidden />
-            )}
-            {OUTCOME_LABEL[outcome]}
-          </span>
-          {truth !== null && (
-            <span className="text-text-secondary">
-              {' · '}
-              {agrees ? 'Confirmed by the simulator' : 'The simulator shows the goal was met'}
-              {detail ? `: ${detail}` : ''}
-            </span>
-          )}
-        </p>
-      )}
-
-      {cleanReport(report) && <p className="leading-6 text-text-secondary">{cleanReport(report)}</p>}
-
-      {facts.length > 0 && <p className="text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
+    <div className={cn('mt-4 space-y-1', entrance)}>
+      <p className={cn('flex items-center gap-2 text-lg font-medium', silentFailure && 'text-danger')}>
+        <Icon className={cn('size-5 shrink-0', color)} aria-hidden />
+        {silentFailure ? 'Silent failure' : OUTCOME_LABEL[outcome]}
+      </p>
+      {cleanReport(report) && <p className="leading-6">{cleanReport(report)}</p>}
+      {verdict && <p className="leading-6 text-text-secondary">{verdict}</p>}
+      {facts.length > 0 && <p className="pt-1 text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
     </div>
   )
 }

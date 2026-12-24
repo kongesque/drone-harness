@@ -13,11 +13,11 @@ describe('formatMs', () => {
   it.each([
     [0, '0 ms'],
     [820, '820 ms'],
-    [4200, '4.2s'],
-    [59_949, '59.9s'],
-    [65_000, '1m 5s'],
-    [60_000, '1m'],
-    [119_600, '2m'],
+    [4200, '4.2 s'],
+    [59_949, '59.9 s'],
+    [65_000, '1 min 5 s'],
+    [60_000, '1 min'],
+    [119_600, '2 min'],
   ])('formats %d ms as %s', (input, expected) => {
     expect(formatMs(input)).toBe(expected)
   })
@@ -34,6 +34,8 @@ describe('formatValue and formatSigned', () => {
   it('shows an explicit sign, with a real minus', () => {
     expect(formatSigned('yaw_delta_deg', 32)).toBe('+32°')
     expect(formatSigned('yaw_delta_deg', -4.2)).toBe('−4°')
+    expect(formatValue('yaw_delta_deg', -160)).toBe('−160°')
+    expect(formatValue('yaw_delta_deg', -0.2)).toBe('0°')
     expect(formatSigned('altitude_cm', 0)).toBe('0 cm')
   })
 })
@@ -65,10 +67,10 @@ describe('formatModel and taskNumber', () => {
 
 describe('formatElapsed', () => {
   it('counts whole seconds, then minutes', () => {
-    expect(formatElapsed(0)).toBe('0s')
-    expect(formatElapsed(54_900)).toBe('54s')
-    expect(formatElapsed(100_000)).toBe('1m 40s')
-    expect(formatElapsed(120_000)).toBe('2m')
-    expect(formatElapsed(-5)).toBe('0s')
+    expect(formatElapsed(0)).toBe('0 s')
+    expect(formatElapsed(54_900)).toBe('54 s')
+    expect(formatElapsed(100_000)).toBe('1 min 40 s')
+    expect(formatElapsed(120_000)).toBe('2 min')
+    expect(formatElapsed(-5)).toBe('0 s')
   })
 })

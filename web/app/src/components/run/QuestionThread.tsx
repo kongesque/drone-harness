@@ -20,7 +20,7 @@ export function QuestionThread({ runId }: { runId: string }) {
         <div key={question.id} className={cn('space-y-4', entrance)}>
           <p className="leading-6">{question.text}</p>
           {question.answer !== undefined && (
-            <div className="ml-auto w-fit max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6">{question.answer}</div>
+            <div className="ml-auto w-fit max-w-[85%] rounded-composer bg-card px-4 py-2.5 leading-6 wrap-anywhere">{question.answer}</div>
           )}
         </div>
       ))}

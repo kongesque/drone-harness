@@ -122,7 +122,7 @@
   --destructive: oklch(0.55 0.2 25);
   --text-secondary: #525252;
   --muted-foreground: #6b6b6b;
-  --border: rgb(23 23 23 / 0.08);
+  --border: rgb(23 23 23 / 0.12);
   --input: rgb(23 23 23 / 0.12);
   --border-strong: rgb(23 23 23 / 0.2);
   --ring: rgb(23 23 23 / 0.35);
@@ -142,7 +142,7 @@
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: rgb(23 23 23 / 0.07);
   --sidebar-accent-foreground: #171717;
-  --sidebar-border: rgb(23 23 23 / 0.08);
+  --sidebar-border: rgb(23 23 23 / 0.12);
   --sidebar-ring: rgb(23 23 23 / 0.35);
   --ok: oklch(0.55 0.15 150);
   --warn: oklch(0.52 0.13 65);
@@ -178,7 +178,7 @@
   --muted-foreground: #8d8d8d;
 
   /* Hairlines: 0.5px at 6% for pills and rows, 10% for dialogs, 22% for the composer. */
-  --border: rgb(245 245 245 / 0.06);
+  --border: rgb(245 245 245 / 0.11);
   --input: rgb(245 245 245 / 0.1);
   --border-strong: rgb(245 245 245 / 0.22);
   --ring: rgb(245 245 245 / 0.35);
@@ -199,7 +199,7 @@
   --sidebar-primary-foreground: #121212;
   --sidebar-accent: rgb(245 245 245 / 0.08);
   --sidebar-accent-foreground: #f5f5f5;
-  --sidebar-border: rgb(245 245 245 / 0.06);
+  --sidebar-border: rgb(245 245 245 / 0.11);
   --sidebar-ring: rgb(245 245 245 / 0.35);
 
   --ok: oklch(0.78 0.17 150);

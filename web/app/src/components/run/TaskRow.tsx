@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import { TASK_STATUS_LABEL, formatValue } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
-import { CorrectionCallout, DiagnosisCallout, RunNotes, SafetyCallout } from './Callouts'
+import { CorrectionCallout, DiagnosisCallout, MissedTarget, RunNotes, SafetyCallout } from './Callouts'
 import { useEntrance } from './entrance'
 import { StatusIcon } from './StatusIcon'
 
@@ -37,17 +37,15 @@ function useLiveReading(runId: string, taskId: string, active: boolean) {
 }
 
 /**
- * What to show on the right of a row. A verified task shows just the reading; a task that needs
- * attention shows what was seen against what was wanted.
+ * What to show on the right of a row. A verified task shows just the reading; any other shows it
+ * against the target, as the running task does. A task that missed its target has its numbers under
+ * it, larger (MissedTarget), so its row does not repeat them.
  */
-function evidenceFor(task: TaskState): { text: string; warn: boolean } | null {
+function evidenceFor(task: TaskState): string | null {
   const { expected, observed } = task
-  if (!expected || observed === null) return null
-  if (task.status === 'verified') return { text: formatValue(expected.metric, observed), warn: false }
-  return {
-    text: `saw ${formatValue(expected.metric, observed)} · wanted ${formatValue(expected.metric, expected.target)}`,
-    warn: task.status === 'deviated',
-  }
+  if (!expected || observed === null || task.status === 'deviated') return null
+  const reading = formatValue(expected.metric, observed)
+  return task.status === 'verified' ? reading : `${reading} of ${formatValue(expected.metric, expected.target)}`
 }
 
 export function TaskRow({ runId, taskId }: TaskRowProps) {
@@ -57,7 +55,8 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   const entrance = useEntrance('motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200')
   if (!task) return null
 
-  const struck = task.status === 'replaced' || task.status === 'skipped'
+  // Crossed out only when a new plan took its place; a skipped step just did not run.
+  const struck = task.status === 'replaced'
   // Done steps fade to grey; the step that needs a look is the one that is bolder.
   const done = task.status === 'verified' || task.status === 'unverified'
   const emphasized = task.status === 'deviated' || task.status === 'blocked'
@@ -70,10 +69,10 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
     task.status === 'pending' ||
     task.status === 'running' ||
     task.status === 'deviated'
-  const evidence = live ? { text: live.text, warn: false } : evidenceFor(task)
+  const evidence = live?.text ?? evidenceFor(task)
 
   return (
-    <li className={cn('space-y-1', entrance)}>
+    <li className={cn('space-y-1', task.status === 'deviated' && 'pb-2', entrance)}>
       <div
         className="relative flex min-h-7 items-center gap-3 py-0.5"
         title={task.status === 'unverified' ? 'Done, not verified: basic telemetry cannot confirm this move.' : undefined}
@@ -83,21 +82,14 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
           className={cn(
             'min-w-0 flex-1 truncate',
             emphasized && 'font-medium',
-            (done || struck || task.status === 'stopped') && 'text-muted-foreground',
+            (done || struck || task.status === 'skipped' || task.status === 'stopped') && 'text-muted-foreground',
             struck && 'line-through',
           )}
         >
           {task.label}
         </span>
         {evidence && (
-          <span
-            className={cn(
-              'hidden shrink-0 text-xs tabular-nums @xs:inline',
-              evidence.warn ? 'text-warn' : 'text-muted-foreground',
-            )}
-          >
-            {evidence.text}
-          </span>
+          <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground @xs:inline">{evidence}</span>
         )}
         <span className={cn('shrink-0 text-xs text-muted-foreground', quietStatus && 'sr-only')}>
           {TASK_STATUS_LABEL[task.status]}
@@ -112,6 +104,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         )}
       </div>
 
+      {task.status === 'deviated' && <MissedTarget task={task} />}
       <SafetyCallout runId={runId} taskId={taskId} />
       <DiagnosisCallout runId={runId} taskId={taskId} />
       <RunNotes runId={runId} taskId={taskId} />
