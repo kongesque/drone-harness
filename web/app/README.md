@@ -1,8 +1,8 @@
 # Drone Harness (web UI)
 
-The browser UI for the LLM-agent UAV control demo. It is a **view plus safety control**: it renders an event stream, sends the typed instruction, and carries the Hold / Land / Kill controls. It holds no mission state and no safety authority. Design decisions live in [`../docs/design-decisions.md`](../../docs/design-decisions.md).
+The browser UI for the LLM-agent UAV control demo. It is a **view plus safety control**: it renders an event stream, sends the typed instruction, and carries the Hold / Land / Kill controls. It holds no mission state and no safety authority.
 
-Status: **live with the flight server**. The UI includes mission threads, telemetry, pre-flight checks, settings, and safety controls. On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it stays on New mission, says the server is not running, and declines requests with that reason. Recorded runs (`../fixtures/`) are test data only and are not part of the app.
+Status: **live with the flight server**. The UI includes mission threads, telemetry, settings, and safety controls. A pre-flight checklist is built but switched off (`PREFLIGHT_REQUIRED` in `src/lib/preflight.ts`). On start it looks for the flight server (`../../server/`) through the Vite proxy. If one answers, it follows the server's event stream and sends requests there; otherwise it stays on New mission, says the server is not running, and declines requests with that reason. Recorded runs (`../fixtures/`) are test data only and are not part of the app.
 
 The address bar follows the open mission, like a chat app: `/` is New mission and `/c/<id>` is a saved mission (`src/lib/routes.ts`, `src/store/navigation.ts`, no router library). Choosing a mission or New mission changes the address, Back and Forward move between them, a new live mission takes its address once the server opens its chat, and loading `/c/<id>` opens that mission (an unknown id goes home and says so in the sidebar). While a mission loads, the chat area shows a centered loading circle.
 
@@ -59,7 +59,7 @@ failure. Scrolling over the view still scrolls the panel.
 Motion follows sample timestamps at 1× live time,
 with a small interpolation delay. Banking follows acceleration and braking.
 See [simulation assumptions](../../docs/simulator.md) for speed and timing limits.
-The view snaps on seeks and session changes, holds its last known pose while
+The view snaps on session changes, holds its last known pose while
 waiting for samples, and pauses drawing while hidden. A simple drone stays
 visible while the detailed model loads or fails. Status remains available to
 screen readers. These additions apply only in SIM; REAL flight controls are
@@ -96,19 +96,23 @@ src/
     ui/           shadcn components (generated; add with the CLI), segmented.tsx, the two-way switch,
                   and picker.tsx, a menu that shows the current choice
     layout/       top bar, left rail (New mission, recent missions, Settings), right panel shell
-    composer/     the message box: starts a run or follows one up, and the / drone commands menu
-    mission/      the New mission page (instruction box and scenarios)
+    composer/     the message box: starts a run or follows one up, the model menu, and the / drone
+                  commands menu
+    mission/      the New mission page (instruction box, quick flights, the Drone | Simulator switch and
+                  the connection test)
     run/          the Run view: thread, run card, task rows, callouts, status line, report
     state/        live session panel: the drone in 3D (Three.js, loaded on demand, in every mode),
                   metric tiles, flight recorder (SVG)
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
-    preflight/    the pre-flight checklist
-    compare/                                                      [planned]
-  lib/            small helpers (cn)
+    preflight/    the pre-flight checklist (switched off)
+    search/       the search dialog for saved missions
+    settings/     the settings dialog: General, Drone, Safety
+  hooks/          React hooks: Esc hold, connection, switch and layout behavior
+  lib/            shared helpers: labels, slash commands, models, routes, simulator motion
   index.css       design tokens and theme styles and Tailwind setup
 ```
 
-Fixtures (JSONL event logs, one recorded from the flight server's simulator) live in `../fixtures/`. The event contract is in [`../docs/event-contract.md`](../../docs/event-contract.md).
+Fixtures (JSONL event logs, two recorded from the flight server's simulator) live in `../fixtures/`. The event contract is in [`docs/event-contract.md`](../../docs/event-contract.md).
 
 ## Data flow
 

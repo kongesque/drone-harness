@@ -10,17 +10,12 @@ hardware test ends with the drone grounded.
 
 ## Starting point
 
-- The web UI on `127.0.0.1:5173` and simulator backend on `127.0.0.1:8766`
-  are running as user services. Keep them available while checking the
-  connection to the aircraft.
-- The Wi-Fi interface is `wlp8s0`. The route to `192.168.10.1` currently
-  goes through the regular Wi-Fi gateway. Ethernet currently has no carrier.
-- With the aircraft powered on, a fresh Wi-Fi scan saw `TELLO-616446`.
-  Association and hardware checks are deferred until a local-console session
-  or a separate internet uplink is available.
-- The existing [real-drone CLI](../server/README.md#flying-the-real-drone) and
-  [Tello driver](../server/src/drone_harness/drone/driver.py) already implement the
-  SDK connection. Test that path before changing the application.
+- The web UI on `127.0.0.1:5173` and the flight server on `127.0.0.1:8766`
+  are running. The server starts with the simulator.
+- The Wi-Fi interface is `wlp8s0` in the commands below. Until the computer joins
+  the aircraft's Wi-Fi, the route to `192.168.10.1` goes through the regular gateway.
+- The first real flights over this connection were on 2026-12-20. For flight
+  tests, go on with the [real-drone test guide](real-drone-tests.md).
 
 ## 1. Join the aircraft’s Wi-Fi
 
@@ -56,16 +51,18 @@ the same subnet, without a `via` gateway.
 
 ## 2. Verify the SDK link with the drone grounded
 
-With the simulator backend still running, open **New mission**, choose
-**Drone**, and click **Test connection** below the composer. It reports whether the aircraft
+Open **New mission** and choose **Drone**. The server switches from the simulator to
+the aircraft without a restart; the switch also moves by itself when the computer
+joins the aircraft's Wi-Fi. This only connects, and nothing flies. Click **Test
+connection** below the message box. It reports whether the aircraft
 replied and sent telemetry. After it passes, click **Preview camera** in
-the same panel to check the live feed while the aircraft is grounded. The
-preview uses the direct link while the flight backend stays in simulator
-mode. Close the panel or click **Stop preview** before switching backends.
+the same panel to check the live feed while the aircraft is grounded.
+Close the panel or click **Stop preview** when you are done.
 
 You can also run the
-[grounded SDK check](../server/scripts/check-drone.py) from the repository root.
-Both connection checks verify the route, then send `command` and `battery?` to
+[grounded SDK check](../server/scripts/check-drone.py) from the repository root. Choose
+**Simulator** first, so that the server is not using the same UDP ports.
+It verifies the route, then sends `command` and `battery?` to
 `192.168.10.1:8889/udp`. The probe waits for two valid state datagrams with `bat`,
 `h`, and `yaw` on local UDP port `8890`. The probe releases its sockets when
 it finishes. [Tello SDK 3.0 guide, pp. 2, 6, 9](https://dl.djicdn.com/downloads/RoboMaster%20TT/Tello_SDK_3.0_User_Guide_en.pdf)
@@ -82,11 +79,12 @@ server/.venv/bin/python server/scripts/check-drone.py wlp8s0
 | SDK returns `unactive` | Check aircraft activation using the manufacturer’s Tello app instructions. |
 | Commands reply but state is missing | Check port ownership with `ss -lunp 'sport = :8889 or sport = :8890'` and look for inbound UDP `8890` drops on the aircraft interface. |
 
-## 3. Verify the existing web UI against the real backend
+## 3. Start the server on the drone (optional)
 
-After the SDK check passes, stop the simulator backend to free port `8766`.
-Keep the web service running so its existing proxy can connect to the real
-backend. Start the real backend from the repository root with approval
+The switch in the web UI is enough to fly the aircraft. To start the server on the
+drone instead, for example to use the options for the real drone, first stop the
+running server to free port `8766`. Keep the web service running so its proxy can
+connect to the new server. Start the real backend from the repository root with approval
 required. The driver sets SDK speed and may set an expansion LED during startup.
 
 ```sh
@@ -99,10 +97,9 @@ cd server
   [the web UI](http://127.0.0.1:5173/) and check that
   [the proxied event API](http://127.0.0.1:5173/api/ui/events) shows
   `session.started` with `mode: "real"`, `requiresApproval: true`, and a
-  healthy `pi_drone` link. The UI’s run telemetry is emitted during a run,
-  so use the SDK state check to verify telemetry while idle. The composer’s
-  **Drone** selector chooses the target for the next request and defaults
-  to **Simulator** on a new page load.
+  healthy `pi_drone` link. While idle, **Settings, Drone** shows the
+  aircraft's latest telemetry. The **Drone | Simulator** switch shows what the
+  server is flying.
 - Run **Test connection** again while grounded. With the real backend active,
   it checks a battery reply and recent telemetry through the existing SDK session.
 - With the real backend running, **Preview camera** in **Test connection**
@@ -112,7 +109,7 @@ cd server
   `11111`.
 - Validate `/kill` with the simulator before using the real backend.
   Hold Enter for one second to send the motor-cut
-  command. Reopen the backend after an emergency stop before starting
+  command. Restart the server after an emergency stop before starting
   another mission.
 - Confirm the event stream reconnects after a clean backend restart using
   connection and status checks alone. Reload a tab that first opened while
@@ -124,7 +121,8 @@ cd server
 The connection is proven when the SDK replies, multiple state packets arrive,
 the backend starts in real mode, and the web UI receives its live session and
 camera frames.
-To return to simulation, stop the foreground backend with Ctrl+C. From the
+To return to simulation, choose **Simulator** in the web UI, or stop the foreground
+server with Ctrl+C. From the
 same `server/` directory, recreate the user service on port `8766`.
 
 ```sh

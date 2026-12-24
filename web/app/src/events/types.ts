@@ -1,5 +1,5 @@
 /**
- * Event contract between the backend (Raspberry Pi) and the UI.
+ * Event contract between the backend (the flight server) and the UI.
  *
  * The UI is a pure function of an ordered stream of these events. The backend owns all
  * mission state and all safety decisions; the UI only renders events and sends requests
@@ -21,7 +21,11 @@ export const SCHEMA_VERSION = 1
 
 export type Mode = 'sim' | 'real'
 
-/** The four conditions from docs/design-decisions.md (7.5). */
+/**
+ * What a run does when a step fails. The flight server uses `open_loop` (checks nothing, simulator
+ * only), `rule_based` (corrects by fixed rules, then stops) and `llm_replan` (the same, then asks the
+ * LLM for a recovery plan). It does not use `verify_abort` (checks, then stops at a failure).
+ */
 export type Strategy = 'open_loop' | 'verify_abort' | 'rule_based' | 'llm_replan'
 
 export type RunId = string

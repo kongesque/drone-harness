@@ -1,7 +1,8 @@
 # Running the final evaluation
 
 Everything here flies in the simulator. Both experiments show their progress, write results as
-they go, and continue where they stopped when the same command is run again.
+they go, and can continue after a stop: `models` when the same command is run again, `feedback`
+with `--out <its folder>`.
 
 ## Local models, on the Windows computer
 

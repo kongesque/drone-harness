@@ -17,7 +17,7 @@ step loop. A new operator request starts the next run.
 flowchart TD
     Request([Operator request]) -->|Natural language| Budget{Planning attempt remaining?}
     Request -->|Preset or direct DSL| Gate[Check final plan and apply approval policy]
-    Budget -->|Yes| Draft[Ask DeepSeek for a draft]
+    Budget -->|Yes| Draft[Ask the LLM for a draft]
     Budget -->|Exhausted| Stop([End run])
     Draft -->|DSL plan| Check{Compile and dry-run draft}
     Draft -->|Question| Reply[Resolve clarification]
@@ -30,9 +30,10 @@ flowchart TD
     Gate -->|Invalid or approval withheld| Stop
 ```
 
-On each attempt, the planner gets the allowed flight skills, a few solved examples, and
-the aircraft state and earlier commands, put into words by code. It writes the parts of
-the request first, then the plan. The compiler expands the DSL into steps. The
+The LLM is DeepSeek by default, or a local model through Ollama. On each attempt, the
+planner gets the allowed flight skills, a few solved examples, and the aircraft state and
+earlier commands, put into words by code. It writes the parts of the request first, then
+the plan. The compiler expands the DSL into steps. The
 envelope check dry-runs those steps from the current estimated pose. Code then compares
 the plan with the words of the request, and asks the planner to look again when, for
 example, a landing or a size is missing. Interactive
@@ -51,31 +52,34 @@ flowchart TD
     Ready -->|Clear| Step[Run next step through TelloDriver]
     Ready -->|Cancellation or low-battery landing| Report([Report run outcome])
     Step --> Check[Evaluate SDK response and applicable telemetry]
-    Check -->|Correctable height or heading error| Correct[Apply one correction and read telemetry again]
+    Check -->|Correctable height, heading or pad-measured error, or a lost command| Correct[Correct or resend it once and read telemetry again]
     Check -->|Correction unnecessary or unavailable| Result{Step result}
     Correct --> Result
     Result -->|Accepted and more steps remain| Ready
     Result -->|Last step finished or cancellation| Report
-    Result -->|Step failed| Replan{LLM replanning on and a try left}
+    Result -->|Step failed| Replan{LLM-planned run, LLM replanning on and a try left}
     Replan -->|Yes: expected and observed state go to the LLM| Recovery[Recovery plan: check, compare, approval]
     Replan -->|No| Report
     Recovery -->|Accepted| Ready
     Recovery -->|None| Report
 ```
 
-When a step fails, the drone hovers and the planner is told what was expected, what the
+The executor corrects a step once by itself, and sends a turn or climb that never arrived once
+more. With `--strategy rule_based` in the simulator it may do each up to three times.
+
+When a step still fails, the drone hovers and the planner is told what was expected, what the
 sensors observed, what is still to fly of the step, and which steps are left. Its recovery
 plan passes the same envelope check as any plan. Code also compares it on paper with the
 rest of the original plan, and sends it back once if it ends somewhere else. A run gets at
 most two recoveries, then stops and reports why. This is on by default in the simulator
 (`--strategy llm_replan`). On the real drone it must be asked for, and the operator
-approves every recovery plan.
+approves every recovery plan. Presets and direct DSL get no recovery.
 
 The same driver interface serves the simulator and the physical TT. For a
 horizontal move, the executor still verifies height using fresh telemetry. It marks
 horizontal distance as unverified and the driver estimates position from commanded
-motion. Hold, Land, and Emergency can interrupt execution or a wait for model or
-operator input. Hold blocks new runs until released. Land requests a landing,
+motion, unless mission pads are on and measure the move. Hold, Land, and Emergency can
+interrupt execution or a wait for model or operator input. Hold blocks new runs until released. Land requests a landing,
 and Emergency blocks new runs until restart. [Executor](server/src/drone_harness/flight/executor.py) ·
 [Tello driver](server/src/drone_harness/drone/driver.py)
 
@@ -89,7 +93,9 @@ replay and the conversation history for resuming a saved mission.
 [Event contract](docs/event-contract.md)
 
 **Status:** works in the simulator. First flown on a real TT on 2026-12-20: takeoff,
-hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans.
+hover, turns, climbs, forward and back moves, the Esc hold and natural-language plans. Sideways
+moves followed on 2026-12-21, and a square over four mission pads on 2026-12-22. Recovery plans
+from the LLM have flown only in the simulator so far.
 
 ## Run it
 
@@ -110,7 +116,8 @@ cd web/app && pnpm install && pnpm dev
 Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land).
 
 For plain-English commands, run `cp server/.env.example server/.env`, add your
-`DEEPSEEK_API_KEY` to it, and restart the server.
+`DEEPSEEK_API_KEY` to it, and restart the server. A local model needs no key: see
+[server/README.md](server/README.md#quick-start).
 
 ## Test
 
@@ -148,7 +155,9 @@ add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 
 - [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
 - [web/app/README.md](web/app/README.md): UI code structure
+- [docs/real-drone-tests.md](docs/real-drone-tests.md): test guide for the real drone
 - [docs/proposal.md](docs/proposal.md): what the project is trying to prove
+- [PROGRESS.md](PROGRESS.md): what is done and what is still open
 
 ## License
 

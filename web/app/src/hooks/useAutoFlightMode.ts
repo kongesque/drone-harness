@@ -16,7 +16,7 @@ const GONE_MS = 8000
  * airborne. A mission on screen is left alone, as in useKeepConnecting, since a switch would
  * take it away. Choosing Simulator by hand while the drone is there is respected: it moves to
  * Drone again only after the drone has gone away and come back. Moving to the drone only
- * connects: a plan still waits for Approve and fly.
+ * connects: a plan still waits for Approve plan.
  */
 export function useAutoFlightMode(): void {
   const flying = useMissionStore((state) => state.mission.session?.mode)

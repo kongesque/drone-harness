@@ -16,7 +16,7 @@ The React app in `../web/` drives the same server live through the [event contra
 
 ## Quick start
 
-Requirements: macOS or Linux, Python 3.10+, and [uv](https://docs.astral.sh/uv/).
+Requirements: macOS or Linux, Python 3.10+, [uv](https://docs.astral.sh/uv/), and zsh for the `.command` scripts.
 
 Double-click **scripts/start-sim.command** in Finder, or from this folder:
 
@@ -27,13 +27,13 @@ Double-click **scripts/start-sim.command** in Finder, or from this folder:
 The first run creates `.venv/` and installs the package. The HTTP API listens at
 **http://127.0.0.1:8766**; it does not serve a web page or open a browser.
 Start the [React UI](../README.md#start-the-web-ui) separately and open
-**http://127.0.0.1:5173**. Try a quick flight, or type a plan directly:
+**http://127.0.0.1:5173**. Type a plan directly, which needs no LLM:
 
 ```text
 /dsl tk(1);sq(1);ld;
 ```
 
-For natural-language commands, add a DeepSeek key:
+For natural-language commands and the quick flights on the New mission page, add a DeepSeek key:
 
 ```bash
 cp .env.example .env
@@ -73,9 +73,9 @@ drone by itself: it sits on Simulator with no drone, moves to Drone when the
 computer joins the drone's Wi-Fi (`GET /api/ui/drone/nearby`), and falls back to
 Simulator when the drone has been quiet for 8 s. It never does so while a mission
 is on screen, and choosing Simulator by hand holds until the drone has gone away
-and come back. A moved switch only connects: plans still wait for **Approve and fly**.
+and come back. A moved switch only connects: plans still wait for **Approve plan**.
 
-By default, a real-drone plan waits for **Approve and fly**. Type `/land` to
+By default, a real-drone plan waits for **Approve plan**. Type `/land` to
 interrupt the current move and land. Type `/kill` and hold Enter
 for one second to send the SDK motor-cut command. The aircraft falls if it is
 airborne. Restart the backend before starting another mission after an emergency
@@ -150,7 +150,7 @@ it is on the ground, and are kept in `runtime/limits.json`.
 | Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
 | Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
 | Land at battery | 10% | 10–50% | In flight: the drone lands instead of starting another step, or while hovering. Must stay below the takeoff minimum |
-| Approve each plan | on | on or off | On the drone: each plan waits for Approve and fly. Off, plans that pass the checks fly at once. The simulator never asks |
+| Approve each plan | on | on or off | On the drone: each plan waits for Approve plan. Off, plans that pass the checks fly at once, but a recovery plan still waits. The simulator never asks |
 
 A `--max-height`, `--max-radius` or `--speed` on the command line wins over the
 saved value, and so do `--approve` (always ask, simulator included) and
@@ -397,6 +397,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
+| `POST /api/ui/connection/camera/stop` | Ends that camera preview |
 | `GET /api/ui/limits` | The flight limits in force |
 | `GET /api/ui/chats` | Saved missions, newest first, and the one new runs go into |
 | `GET /api/ui/chats/<id>` | One saved mission with its events and planner history |
@@ -444,12 +445,16 @@ Record a simulator flight as a replay fixture for the UI with
 server/
   README.md
   pyproject.toml               Package, dependencies, `drone-harness` command
-  .env.example                 DeepSeek settings template (copy to .env)
+  .env.example                 LLM settings template (copy to .env)
   scripts/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone
     record_fixture.py          Record a simulator flight as a UI replay fixture
     tune-planning.py           Planning accuracy on the commands in tuning/
+    check-drone.py             Check the Wi-Fi link to a grounded drone (Linux)
+    check-pad.py               Check mission pads with a grounded drone
+    check-grading.py           Fly every reference plan through the grading
+    run-models.bat             Local-model evaluation on Windows
   src/drone_harness/
     cli.py                     Command line entry point
     mission.py                 Plan → check → approve → fly loop, events
@@ -459,15 +464,22 @@ server/
     api/static/                Preserved third-party assets; model imported by the React UI
     drone/driver.py            RoboMaster TT driver on djitellopy
     drone/simulator.py         In-process TT emulator (same SDK commands)
+    drone/motion.py            The simulator's speed and acceleration model
+    drone/faults.py            Repeatable faults: simulator tests, and short turns on the drone
+    drone/pads.py              Mission pads: position and heading from a printed pad
+    drone/camera.py            Decodes the drone's video for the UI
+    drone/connection.py        Connection check for a grounded drone
     flight/dsl.py              DSL parser, skills, flight-area check
+    flight/limits.py           Flight limits the web UI may change, and their ranges
     flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
     flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
     planner/llm.py             LLM planning and recovery
+    planner/ollama.py          Local models through Ollama
     planner/situation.py       State and earlier commands in words
     planner/doubts.py          Compares a plan with its request, and a recovery with the rest of the plan
     planner/prompts/           The prompts and the planner's solved examples
-    eval/                      Baseline runner, grading, and scenarios/
+    eval/                      The experiments (models, feedback), grading, and scenarios/
   tests/                       pytest suite (simulator and stub LLM, no network)
   runtime/                     Per-run JSON records and TT state logs (local, ignored)
 ```
@@ -486,16 +498,19 @@ and need no drone.
 
 - On a physical TT, takeoff, hover, landing, turns, climbs and descents, forward
   and back moves, the Esc hold and natural-language plans have flown (2026-12-20
-  and 21, height from the ToF sensor since the 21st). The table rule, sideways
-  moves, `go` and longer plans are verified in the simulator only.
+  and 21, height from the ToF sensor since the 21st), and so have sideways moves
+  (2026-12-21) and a square over four mission pads (2026-12-22). The table rule, `go`
+  plans, the turning square `sq` as a whole and the LLM's recovery have been verified
+  in the simulator only.
 - After a plan stops over a table, the ToF height there may be under the 0.3 m
   minimum, and plans that stay that low are refused: climb first (`mu`), or land.
 - The simulator uses speed- and acceleration-limited motion with estimated timing
   and banking; it is not calibrated to hardware. See [simulator assumptions](../docs/simulator.md).
   It does not model wind, obstacles, collisions, or full flight-controller dynamics.
-- Horizontal position is an estimate; mission pads and the front ToF sensor are
-  not used for navigation.
-- Video, gestures, and other toolkit vision features are not included.
+- Horizontal position is an estimate, except where a mission pad measures it. The front
+  ToF sensor is not used for navigation.
+- The drone's video is only shown in the UI; the planner does not see it. Gestures and the
+  toolkit's other vision features are not included.
 
 ## Credits
 
