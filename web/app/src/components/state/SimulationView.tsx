@@ -405,7 +405,8 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     let lastTime = performance.now()
     const shift = new THREE.Vector3()
     renderer.setAnimationLoop((time) => {
-      const dt = Math.max(0, Math.min((time - lastTime) / 1000, 0.1))
+      const elapsedMs = Math.max(0, time - lastTime)
+      const dt = Math.min(elapsedMs / 1000, 0.1) // capped, so easing stays smooth after a slow frame
       lastTime = time
       if (!visible || !intersecting || document.hidden || renderer.getContext().isContextLost()) {
         displayTime = undefined
@@ -415,8 +416,9 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       if (latest) {
         const live = useLiveStore.getState().active
         // Advance the display clock at 1x live time; a saved mission shows its last pose at once.
-        // Chasing each 5 Hz sample with easing instead creates visible speed bursts.
-        displayTime = live ? Math.min(latest.t, (displayTime ?? latest.t) + dt * 1000) : latest.t
+        // It uses the whole time since the last frame: a capped step would fall behind on a slow computer
+        // and never catch up. Chasing each 5 Hz sample with easing instead creates visible speed bursts.
+        displayTime = live ? Math.min(latest.t, (displayTime ?? latest.t) + elapsedMs) : latest.t
         const displayed = simulationAt(displaySamples, displayTime)!
         flying = displayed.flying
         targetPosition.set(displayed.pose.x, displayed.pose.y + BODY_LIFT_M, displayed.pose.z)
