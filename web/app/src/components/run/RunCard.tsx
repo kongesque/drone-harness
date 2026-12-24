@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
+import { FOCUS_RING } from '@/components/ui/surface'
 import { formatElapsed } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
@@ -43,8 +43,7 @@ function WorkedFor({ totalMs, open, toggle }: { totalMs: number; open: boolean; 
       Worked for {formatElapsed(totalMs)}
       <ChevronRight
         className={cn(
-          'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none group-hover:text-foreground',
-          HOVER_TRANSITION,
+          'size-3.5 shrink-0 text-muted-foreground transition-[rotate,color] duration-200 ease-soft motion-reduce:transition-none group-hover:text-foreground',
           open && 'rotate-90',
         )}
         aria-hidden
