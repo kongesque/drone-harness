@@ -54,7 +54,7 @@ export function SafetyStatus() {
         >
           <span className={cn('size-2 shrink-0 rounded-full', state === 'killed' ? 'bg-white' : 'bg-warn')} aria-hidden />
           <span className="font-medium">{failed ? 'Landing failed' : SAFETY_STATE_LABEL[state]}</span>
-          {!failed && source && STOP_SOURCE_LABEL[source] && <span className="hidden min-[1400px]:inline">by {STOP_SOURCE_LABEL[source]}</span>}
+          {!failed && source && STOP_SOURCE_LABEL[source] && <span className="hidden min-[1400px]:inline">by the {STOP_SOURCE_LABEL[source]}</span>}
         </span>
       )}
     </div>
