@@ -19,10 +19,10 @@ const buttonVariants = cva(
       variant: {
         primary:
           "bg-primary text-primary-foreground hover:bg-primary/85 disabled:bg-muted disabled:text-muted-foreground",
-        secondary: "bg-muted text-foreground hover:bg-accent aria-expanded:bg-accent",
-        danger: "bg-danger-fill text-white hover:bg-danger-fill/85",
+        secondary: "bg-muted text-foreground hover:bg-accent aria-expanded:bg-accent disabled:opacity-50",
+        danger: "bg-danger-fill text-white hover:bg-danger-fill/85 disabled:opacity-50",
         ghost:
-          "text-text-secondary hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+          "text-text-secondary hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground disabled:opacity-50",
       },
       size: {
         default: "h-8 px-3",
