@@ -13,7 +13,6 @@
 @theme inline {
   /* System fonts only: nothing is fetched at runtime, so the UI works offline. */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  --font-heading: var(--font-sans);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-weight-body: 420;
 
@@ -29,36 +28,20 @@
   --text-2xl: 1.75rem;
   --text-2xl--line-height: 2.25rem;
 
-  --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
-  --color-input: var(--input);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-text-secondary: var(--text-secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
@@ -70,22 +53,14 @@
   --color-warn: var(--warn);
   --color-danger: var(--danger);
   --color-danger-fill: var(--danger-fill);
-  --color-agent: var(--agent);
   --color-safety: var(--safety);
 
   /*
-   * Radii: one scale on the 4 px grid. Prefer the named roles (row, dialog, composer, inset);
-   * the t-shirt sizes are kept on the same values so shadcn defaults land on the scale too.
+   * Radii: one scale on the 4 px grid, named by role (inset, row, dialog, composer).
    * A shape nested close inside another follows inner = outer − padding, so the corners run
    * parallel: a 10 px row 4 px inside a 14 px menu, a 6 px control 4 px inside a 10 px row, a
    * 32 px round button 8 px inside the 24 px composer. Use rounded-full for pills and circles.
    */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
-  --radius-2xl: 24px;
   /* A small control set 4 px inside a row, a chip, a key hint 4 px inside a tooltip. */
   --radius-inset: 6px;
   /* Rows, buttons, icon buttons, inputs, tooltips (measured: list row 10 px). */
@@ -95,9 +70,8 @@
   /* The message box and the user's message: 32 px round controls + 8 px padding (a 48 px pill). */
   --radius-composer: 24px;
 
-  /* Motion: soft ease-out for layout (200 ms), standard for expand/collapse (300 ms), 120 ms hover. */
+  /* Motion: a soft ease-out for layout and expand/collapse (200 to 300 ms); hover is 120 ms. */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root {
@@ -107,49 +81,31 @@
   --background: #ffffff;
   --foreground: #171717;
   --card: #f4f4f4;
-  --card-foreground: #171717;
   --popover: #ffffff;
   --popover-foreground: #171717;
   --primary: #171717;
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f4;
-  --secondary-foreground: #171717;
   --muted: rgb(23 23 23 / 0.05);
   --accent: rgb(23 23 23 / 0.07);
   --accent-foreground: #171717;
   /* The accent fill as an opaque color, for a cut-out ring that sits on an accent background. */
   --accent-solid: #efefef;
-  --destructive: oklch(0.55 0.2 25);
   --text-secondary: #525252;
   --muted-foreground: #6b6b6b;
   --border: rgb(23 23 23 / 0.12);
-  --input: rgb(23 23 23 / 0.12);
   --border-strong: rgb(23 23 23 / 0.2);
   --ring: rgb(23 23 23 / 0.35);
   --overlay: rgb(0 0 0 / 0.35);
   --scrollbar: rgb(23 23 23 / 0.2);
   --scrollbar-hover: rgb(23 23 23 / 0.35);
   --composer-ring: rgb(23 23 23 / 0.04);
-  --chart-1: oklch(0.3 0 0);
-  --chart-2: oklch(0.55 0.15 150);
-  --chart-3: oklch(0.52 0.13 65);
-  --chart-4: oklch(0.5 0.13 240);
-  --chart-5: oklch(0.55 0.2 25);
-  --radius: 0.75rem;
   --sidebar: #f7f7f7;
-  --sidebar-foreground: #171717;
-  --sidebar-primary: oklch(0.3 0 0);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgb(23 23 23 / 0.07);
-  --sidebar-accent-foreground: #171717;
   --sidebar-border: rgb(23 23 23 / 0.12);
-  --sidebar-ring: rgb(23 23 23 / 0.35);
   --ok: oklch(0.55 0.15 150);
   --warn: oklch(0.52 0.13 65);
   --danger: oklch(0.55 0.2 25);
   /* A filled destructive button: deep enough for white text (4.5:1) in both themes. */
   --danger-fill: oklch(0.55 0.2 25);
-  --agent: oklch(0.3 0 0);
   --safety: oklch(0.5 0.13 240);
 }
 
@@ -158,18 +114,14 @@
   --background: #121212;
   --foreground: #f5f5f5;
   --card: #1f1f1f;
-  --card-foreground: #f5f5f5;
   --popover: #1f1f1f;
   --popover-foreground: #f5f5f5;
   --primary: #f5f5f5;
   --primary-foreground: #121212;
-  --secondary: #1f1f1f;
-  --secondary-foreground: #f5f5f5;
   --muted: rgb(245 245 245 / 0.04);
   --accent: rgb(245 245 245 / 0.08);
   --accent-foreground: #f5f5f5;
   --accent-solid: #242424;
-  --destructive: oklch(0.7 0.19 25);
 
   /* Text tiers: primary, secondary, muted. These match the reference's 0.66 and 0.54 alpha tiers
      over the canvas, but are SOLID colors on purpose: a translucent stroke gets brighter where an
@@ -177,9 +129,8 @@
   --text-secondary: #a8a8a8;
   --muted-foreground: #8d8d8d;
 
-  /* Hairlines: 0.5px at 6% for pills and rows, 10% for dialogs, 22% for the composer. */
+  /* Hairlines: 0.5px at 11% for rows and cards, so they still show on a projector; 22% for frames. */
   --border: rgb(245 245 245 / 0.11);
-  --input: rgb(245 245 245 / 0.1);
   --border-strong: rgb(245 245 245 / 0.22);
   --ring: rgb(245 245 245 / 0.35);
   --overlay: rgb(0 0 0 / 0.7);
@@ -187,27 +138,14 @@
   --scrollbar-hover: rgb(245 245 245 / 0.28);
   --composer-ring: rgb(228 228 228 / 0.04);
 
-  --chart-1: oklch(0.9 0 0);
-  --chart-2: oklch(0.78 0.17 150);
-  --chart-3: oklch(0.82 0.15 80);
-  --chart-4: oklch(0.75 0.12 235);
-  --chart-5: oklch(0.7 0.19 25);
-  --radius: 0.75rem;
   --sidebar: #0e0e0e;
-  --sidebar-foreground: #f5f5f5;
-  --sidebar-primary: oklch(0.9 0 0);
-  --sidebar-primary-foreground: #121212;
-  --sidebar-accent: rgb(245 245 245 / 0.08);
-  --sidebar-accent-foreground: #f5f5f5;
   --sidebar-border: rgb(245 245 245 / 0.11);
-  --sidebar-ring: rgb(245 245 245 / 0.35);
 
   --ok: oklch(0.78 0.17 150);
   --warn: oklch(0.82 0.15 80);
   --danger: oklch(0.7 0.19 25);
   /* The text red above is tuned to read on dark; a fill needs the deeper one, with white text. */
   --danger-fill: oklch(0.55 0.2 25);
-  --agent: oklch(0.9 0 0); /* neutral on purpose: no brand accent */
   --safety: oklch(0.75 0.12 235);
 }
 
@@ -245,11 +183,6 @@
     @apply bg-background text-foreground text-sm antialiased;
     /* The reference uses weight 420 for body text and 500 for emphasis. */
     font-weight: var(--font-weight-body);
-  }
-
-  /* Presentation mode: everything is rem-based, so one switch scales the whole UI. */
-  html[data-presentation="true"] {
-    font-size: 19px;
   }
 }
 

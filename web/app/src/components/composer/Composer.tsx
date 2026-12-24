@@ -100,7 +100,7 @@ export function Composer({
   })
 
   // When a run finishes the next thing you do is write the next instruction, so the cursor is there.
-  // It is left alone if you are using another control (scrubbing the replay, say).
+  // It is left alone if you are using another control.
   useEffect(() => {
     if (focusWhen && document.activeElement === document.body) field.current?.focus()
   }, [focusWhen])

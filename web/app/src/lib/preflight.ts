@@ -14,8 +14,8 @@ import { REQUIRED_PREFLIGHT_CHECKS, type CheckState, type MissionState, type Pre
 export const PREFLIGHT_REQUIRED = false
 
 export const PREFLIGHT_LABEL: Record<PreflightCheckId, string> = {
-  ui_pi_link: 'Mac to Pi link',
-  pi_drone_link: 'Pi to drone link',
+  ui_pi_link: 'Flight server link',
+  pi_drone_link: 'Drone link',
   llm_reachable: 'LLM reachable',
   telemetry_fresh: 'Telemetry fresh',
   battery: 'Battery',
