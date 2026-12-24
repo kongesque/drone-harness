@@ -7,9 +7,8 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Visual reference: the interactive Grok Bot preview (values measured 2026-11-11, also
- * recorded in docs/design-decisions.md 5.8). Our own system fonts replace its licensed
- * variable font; everything else (surfaces, alpha tiers, radii, easing) follows it.
+ * Visual reference: the interactive Grok Bot preview (values measured 2026-11-11). Our own
+ * system fonts replace its licensed variable font; everything else (surfaces, alpha tiers, radii, easing) follows it.
  */
 @theme inline {
   /* System fonts only: nothing is fetched at runtime, so the UI works offline. */
@@ -66,7 +65,7 @@
   --color-overlay: var(--overlay);
   --color-accent-solid: var(--accent-solid);
 
-  /* State colors. Color means state only (see docs/design-decisions.md 5.2). */
+  /* State colors. Color means state only. */
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);

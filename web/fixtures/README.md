@@ -1,6 +1,6 @@
 # Event fixtures
 
-JSONL event logs (one event per line) that follow [docs/event-contract.md](../../docs/event-contract.md). The UI replays them with no backend, and the future Python backend can reuse them as test data.
+JSONL event logs (one event per line) that follow [docs/event-contract.md](../../docs/event-contract.md). The UI's tests replay them with no backend.
 
 | File | What it shows |
 |---|---|
@@ -24,4 +24,4 @@ Recordings come from the flight server's simulator, so the UI's tests check what
 cd ../../server && .venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl
 ```
 
-The first argument is a preset (`hop`, `forward_back`, `square`) a `/dsl` plan, or `recovery`, which needs a model in `server/.env`.
+The first argument is a preset (`hop`, `forward_back`, `square`), a `/dsl` plan, or `recovery`, which needs a model in `server/.env`.

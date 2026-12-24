@@ -227,8 +227,9 @@ check cannot see them.
 flights at once, with the same server.
 
 - Write down **every** flight, also a failed one. Do not repeat a flight to get a better result.
-- You only fill in `date_time`, `run_file`, `tape_cm` (stage D), `passed` and `notes`. The terminal
-  prints the run file after each flight ("Saved in ..."). The other columns come from that file.
+- You only fill in `date_time`, `run_file`, `tape_cm` (stage D), `passed`, `as_expected` (stage F) and
+  `notes`. The terminal prints the run file after each flight ("Saved in ..."). The other columns come
+  from that file.
 - `passed` is the rule in the table. In stage F the answer should be **no**: the turn does not
   finish without the LLM. That is the result to compare with G. Write `yes` in
   `as_expected` if it stopped, hovered and landed on `/land`.

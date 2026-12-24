@@ -1,6 +1,6 @@
 /**
- * Shared class strings, so the same kind of thing looks the same everywhere. The values follow
- * docs/design-decisions.md 5.10: a 4 px grid, 36 px rows, 16 px content inset, and nested radii
+ * Shared class strings, so the same kind of thing looks the same everywhere. The values
+ * share one system: a 4 px grid, 36 px rows, 16 px content inset, and nested radii
  * where inner = outer − padding (see the radius tokens in index.css).
  */
 

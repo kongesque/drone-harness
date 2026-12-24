@@ -16,25 +16,24 @@
 flowchart TD
     Request(["操作者提出請求"]) -->|"自然語言"| Budget{"還有規劃次數？"}
     Request -->|"預設計畫或直接輸入 DSL"| Gate["檢查最終計畫並套用核准設定"]
-    Budget -->|"有"| Draft["請 DeepSeek 擬定草案"]
+    Budget -->|"有"| Draft["請 LLM 擬定草案"]
     Budget -->|"次數用完"| Stop(["結束請求"])
     Draft -->|"DSL 計畫"| Check{"編譯並推演草案"}
     Draft -->|"提出問題"| Reply["向操作者確認"]
     Draft -->|"模型呼叫失敗或請求取消"| Stop
-    Check -->|"未通過，保留原因"| Budget
-    Check -->|"通過"| Review["選用的審查與修訂檢查"]
-    Review -->|"提出問題"| Reply
+    Check -->|"未通過或與要求不符，保留原因"| Budget
     Reply -->|"收到回答，更新規劃資訊"| Budget
     Reply -->|"跳過、逾時或無法取得回答"| Stop
-    Review -->|"選定 DSL 計畫"| Gate
+    Check -->|"通過"| Gate
     Gate -->|"通過檢查，並在需要時獲得核准"| Execute(["進入執行迴圈"])
     Gate -->|"未通過檢查或未獲核准"| Stop
 ```
 
-每次擬定草案時，規劃器會收到目前的飛行狀態、可用的飛行技能和對話紀錄。
-編譯器將 DSL 展開成個別步驟，飛行限制檢查則從目前估計的位置和姿態推演各步驟。
+LLM 預設使用 DeepSeek，也可以透過 Ollama 使用本機模型。每次擬定草案時，規劃器會收到可用的
+飛行技能、幾個解題範例，以及由程式整理成文字的飛行狀態和先前指令。它會先列出要求中的各個部分，
+再寫出計畫。編譯器將 DSL 展開成個別步驟，飛行限制檢查則從目前估計的位置和姿態推演各步驟。
+接著，程式會比對計畫與要求的文字；若缺少降落或某個尺寸，就請規劃器再檢查一次。
 互動規劃最多呼叫規劃器四次，包含提出釐清問題的呼叫。操作者最多會收到兩個問題。
-審查失敗或修訂版未通過時，工作階段會保留原本有效的草案。
 預設計畫和手動輸入的 DSL 也適用最終檢查與核准設定。實體飛行預設須由操作者核准。
 [規劃與核准程式碼](server/src/drone_harness/mission.py) ·
 [DSL 編譯器與飛行限制](server/src/drone_harness/flight/dsl.py)
@@ -47,15 +46,31 @@ flowchart TD
     Ready -->|"通過"| Step["透過 TelloDriver 執行下一個步驟"]
     Ready -->|"取消或因低電量而降落"| Report(["回報執行結果"])
     Step --> Check["判讀 SDK 回應及適用的遙測資料"]
-    Check -->|"可修正的高度或航向偏差"| Correct["修正一次，再讀取遙測資料"]
+    Check -->|"可修正的高度、航向或挑戰卡測得的偏差，或指令遺失"| Correct["修正或重送一次，再讀取遙測資料"]
     Check -->|"無須修正或無法修正"| Result{"步驟結果"}
     Correct --> Result
     Result -->|"可繼續，且還有步驟"| Ready
-    Result -->|"完成最後一步、失敗或取消"| Report
+    Result -->|"完成最後一步或取消"| Report
+    Result -->|"步驟失敗"| Replan{"由 LLM 規劃、已開啟 LLM 重新規劃，且還有次數？"}
+    Replan -->|"是：將預期與實際狀態交給 LLM"| Recovery["復原計畫：檢查、比對、核准"]
+    Replan -->|"否"| Report
+    Recovery -->|"接受"| Ready
+    Recovery -->|"沒有可用的計畫"| Report
 ```
 
+執行器會自行修正每個步驟一次；若旋轉或升降指令沒有送達，也會重送一次。
+在模擬器中使用 `--strategy rule_based` 時，兩者各可做到三次。
+
+如果步驟仍然失敗，無人機會懸停，規劃器則會收到預期狀態、感測器觀測到的狀態、
+這個步驟還沒飛完的部分，以及剩下的步驟。復原計畫和一般計畫一樣要通過飛行限制檢查。
+程式也會推演這份計畫，並與原計畫剩下的部分比對；若終點不同，會退回一次。
+每次飛行最多復原兩次，之後就會停止並回報原因。模擬器預設開啟這項功能
+（`--strategy llm_replan`）。在實體無人機上必須自行指定，而且每個復原計畫都要由操作者核准。
+預設計畫和手動輸入的 DSL 不會進行復原。
+
 模擬器和實體 TT 使用相同的驅動程式介面。執行器會使用最新遙測資料檢查水平移動期間的高度，
-並將水平距離標記為未驗證，由驅動程式根據移動指令估計位置。
+並將水平距離標記為未驗證，由驅動程式根據移動指令估計位置；若已開啟挑戰卡（mission pad）
+且測得這次移動，則以測量結果為準。
 Hold、Land 和 Emergency 可中斷執行，或停止等待模型或操作者回覆。
 Hold 在解除前會阻擋新請求，Land 會要求降落，Emergency 則會阻擋新請求直到伺服器重新啟動。
 [執行器](server/src/drone_harness/flight/executor.py) ·
@@ -65,11 +80,12 @@ Hold 在解除前會阻擋新請求，Land 會要求降落，Emergency 則會阻
 
 事件轉接層將規劃狀態、步驟結果和遙測資料傳送給 React 網頁介面。執行結束後，
 工作階段把可接受的步驟和執行結果加入對話紀錄。操作者送出後續指令時，
-規劃器會收到最近 12 筆對話紀錄和目前的飛行狀態。SQLite 儲存事件紀錄供重播，
+規劃器會收到最近 12 筆指令和目前的飛行狀態。SQLite 儲存事件紀錄供重播，
 也保留對話紀錄以接續已儲存的任務。[事件規格](docs/event-contract.md)
 
 **目前狀態：** 在模擬器中可正常運作。2026-12-20 首次在實體 TT 上試飛：起飛、懸停、旋轉、
-升降、前後移動、Esc 暫停與自然語言計畫皆已試過。
+升降、前後移動、Esc 暫停與自然語言計畫皆已試過。2026-12-21 試飛左右移動，2026-12-22 在四張挑戰卡
+上方飛出正方形。LLM 的復原計畫目前只在模擬器中飛過。
 
 ## 執行
 
@@ -90,7 +106,8 @@ cd web/app && pnpm install && pnpm dev
 開啟 <http://localhost:5173>，輸入 `/dsl tk(1);sq(1);ld;`（起飛、飛正方形、降落）。
 
 要用自然語言下指令，請執行 `cp server/.env.example server/.env`，
-在檔案中填入 `DEEPSEEK_API_KEY`，然後重新啟動伺服器。
+在檔案中填入 `DEEPSEEK_API_KEY`，然後重新啟動伺服器。本機模型不需要金鑰：請見
+[server/README.md](server/README.md#quick-start)（英文）。
 
 ## 測試
 
@@ -128,7 +145,9 @@ cd server
 
 - [server/README.md](server/README.md)：飛行 DSL、安全限制、實體無人機、API
 - [web/app/README.md](web/app/README.md)：前端程式結構
+- [docs/real-drone-tests.md](docs/real-drone-tests.md)：實體無人機測試指南
 - [docs/proposal.md](docs/proposal.md)：專案要驗證的問題
+- [PROGRESS.md](PROGRESS.md)：已完成與尚待進行的工作
 
 ## 授權
 

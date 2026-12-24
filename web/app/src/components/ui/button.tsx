@@ -5,7 +5,7 @@ import { Slot } from "radix-ui"
 import { FOCUS_OUTLINE, HOVER_TRANSITION } from "./surface"
 
 /**
- * The one button. Sizes follow docs/design-decisions.md 5.10: 32 px text buttons and 36 px icon
+ * The one button. Two sizes: 32 px text buttons and 36 px icon
  * buttons, both with the 10 px row radius. Round controls inside the message box are its own.
  */
 const buttonVariants = cva(

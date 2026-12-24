@@ -9,7 +9,7 @@ React web UI. Read [README.md](README.md) first.
 |---|---|---|
 | `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API for the React UI | [server/README.md](server/README.md) |
 | `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
-| `docs/` | Proposal, design decisions, event contract, hardware context, UI reference notes, TT toolkit reference | |
+| `docs/` | Proposal, evaluation, event contract, hardware context, simulator, real-drone test guide, TT toolkit reference | |
 | `docs/references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
 
 The React app drives the server live through `server/src/drone_harness/api/bridge.py`,
@@ -22,7 +22,8 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 - Standard src layout: code in `src/drone_harness/`, tests in `tests/`, launchers in `scripts/`.
 - Packages: `drone/` (TT driver, simulator), `flight/` (DSL, flight-area check,
   executor), `planner/` (LLM planning, prompts), `mission.py` (plan →
-  check → approve → fly loop and events), `api/` (HTTP server and React event bridge),
+  check → approve → fly → recover loop and events), `chats.py` (saved missions),
+  `api/` (HTTP server and React event bridge),
   `cli.py` (entry point), `eval/` (the evaluation, run from the terminal:
   `python -m drone_harness.eval models|feedback|regrade`; results in `server/runtime/`,
   tables in `summary.md`; see [docs/evaluation.md](docs/evaluation.md)).
@@ -45,18 +46,6 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 ## Web (`web/`)
 
 See [web/AGENTS.md](web/AGENTS.md). Use Node 24 and pnpm 10.28.2 from `web/app/`.
-
-## UI reference notes (`docs/ui-reference/`)
-
-These notes describe an original Grok Bot web UI screenshot pack (36 states at
-1440 × 900). The JPEGs and gallery are not in this checkout.
-
-1. Start with `docs/ui-reference/README.md`, then `STATE-MAP.md` to choose a screen group.
-2. `DESIGN-NOTES.md` has layout and component guidance; `manifest.json` has state IDs,
-   image paths, dimensions, entry actions, and offline limitations.
-3. Compare visuals at a 1440 × 900 viewport.
-4. The pack uses dummy data. Loading indicators and unavailable-setting messages are not
-   evidence of intended behavior; do not infer backend behavior or unseen screens from them.
 
 ## Conventions
 

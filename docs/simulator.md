@@ -1,7 +1,7 @@
 # Simulator motion
 
 The simulator runs at **1× wall time** during normal development. Evaluation runs
-explicitly accelerate simulation time; recordings follow the replay speed control.
+explicitly accelerate simulation time. A saved mission opens finished and is not played back.
 Real-time pacing alone does not imply hardware accuracy.
 
 ## Documented limits
@@ -41,7 +41,7 @@ seconds. A DSL takeoff to 1 m may add a climb after the SDK takeoff.
 Pitch and roll approximate the thrust direction needed for acceleration, braking,
 and drag compensation. Flips animate a full rotation but do not model their
 aerodynamics. The SIM view interpolates between timestamped samples at the live
-or replay clock rate, with roughly one sample of visual delay. It never predicts
+clock rate, with roughly one sample of visual delay. It never predicts
 motion beyond the received samples. The displayed model remains enlarged for
 visibility; the 1 m grid and flight coordinates retain their real units.
 

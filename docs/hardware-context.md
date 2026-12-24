@@ -1,8 +1,8 @@
 # RoboMaster TT hardware context and limitations
 
-Research date: November 16, 2026. Scope: the DJI/Ryze **RoboMaster TT (Tello Talent)** used by Drone Harness, including its expansion kit. This is a documentation and source-code review; no physical drone was connected or tested.
+Research date: November 16, 2026. Scope: the DJI/Ryze **RoboMaster TT (Tello Talent)** used by Drone Harness, including its expansion kit. This is a documentation and source-code review; no physical drone was connected or tested. Section 8 was added later, from tests with the project's TT in December 2026.
 
-The TT fits this project's short indoor experiments in rotation and vertical movement. Its main research limitation is **what can be observed**: onboard telemetry can support checks of relative yaw and height, but cannot independently establish accurate horizontal travel, absolute heading, or ground truth. The current ArduPilot simulator exposes capabilities the TT does not share.
+The TT fits this project's short indoor experiments in rotation and vertical movement. Its main research limitation is **what can be observed**: onboard telemetry can support checks of relative yaw and height, but cannot independently establish accurate horizontal travel, absolute heading, or ground truth. The ArduPilot simulator considered at that time exposes capabilities the TT does not share; the project now uses its own [TT simulator](simulator.md).
 
 ## 1. Hardware baseline
 
@@ -81,7 +81,7 @@ Payload is also restrictive: DJI quotes a theoretical approximately 20 g **exclu
 
 ## 5. Networking, autonomy and failsafes
 
-The existing [network design](design-decisions.md) says “The Tello only uses 2.4 GHz.” That describes the aircraft radio but needs qualification for a TT: the expansion controller supports **2.4 and 5.8 GHz**, direct and router modes. Select and measure the actual band/topology rather than assuming every TT connection is 2.4 GHz. Source: [manual, printed pp. 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf).
+An earlier network design said “The Tello only uses 2.4 GHz.” That describes the aircraft radio but needs qualification for a TT: the expansion controller supports **2.4 and 5.8 GHz**, direct and router modes. Select and measure the actual band/topology rather than assuming every TT connection is 2.4 GHz. Source: [manual, printed pp. 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf).
 
 For the proposed ground-station architecture, preserve an independent internet route for LLM calls and an unambiguous route to the drone subnet. Validate the Pi adapter's Linux driver, channel support and actual packet latency/loss on the deployed OS; none were tested in this review.
 
@@ -94,7 +94,7 @@ Engineering requirements for the backend:
 - A Pi stop button bypasses the model/browser but still depends on the Pi, radio and drone accepting its command. It is not a separate radio failsafe. Prefer one priority-aware command owner over competing processes sharing SDK replies.
 - Preserve separate UI actions for hold, controlled landing and motor cut.
 
-The ESP32 is an expansion controller, not an open replacement flight controller. SDK control is distinct from the ArduPilot/DroneKit interface used by the local simulator. Expose common high-level tasks through adapters with explicit capabilities; do not assume GPS navigation, an armed bit, identical failsafes, identical dynamics or arbitrary firmware changes transfer to TT.
+The ESP32 is an expansion controller, not an open replacement flight controller. SDK control is distinct from the ArduPilot/DroneKit interface used by the simulator of that time. Expose common high-level tasks through adapters with explicit capabilities; do not assume GPS navigation, an armed bit, identical failsafes, identical dynamics or arbitrary firmware changes transfer to TT.
 
 ## 6. Local toolkit findings
 
@@ -110,7 +110,7 @@ These observations are from the checked-in [kit.py](references/robomaster-tt-too
 | `land()` clears its software flying flag before acknowledgement and has only two attempts | Cleanup can fail while local state says landed. Track requested, acknowledged, observed and unknown states separately. |
 | Extension responses share the underlying response queue, which `_flush()` clears | Preserve a single command owner; do not let concurrent display, sensing and flight requests discard or misassociate replies. |
 
-The toolkit is useful reference/demo code. Its `FakeTello` is a stub, and the web app is a replay frontend. Neither establishes physical performance.
+The toolkit is useful reference/demo code. Its `FakeTello` is a stub, and at that time the web app only replayed recordings. Neither establishes physical performance.
 
 ## 7. Research scope and outstanding measurements
 
