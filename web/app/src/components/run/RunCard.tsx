@@ -34,7 +34,7 @@ function WorkedFor({ totalMs, open, toggle }: { totalMs: number; open: boolean; 
       aria-expanded={open}
       onClick={toggle}
       className={cn(
-        'group flex items-center gap-1 rounded-row text-left text-text-secondary transition-[color,margin] duration-[120ms] ease-out hover:text-foreground',
+        'group flex items-center gap-1.5 rounded-row text-left text-text-secondary transition-[color,margin] duration-[120ms] ease-out hover:text-foreground',
         // Open, the steps are 12 px below it; folded, the answer follows at the report's own gap.
         open && 'mb-3',
         FOCUS_RING,
@@ -43,7 +43,7 @@ function WorkedFor({ totalMs, open, toggle }: { totalMs: number; open: boolean; 
       Worked for {formatElapsed(totalMs)}
       <ChevronRight
         className={cn(
-          'size-3.5 shrink-0 text-muted-foreground transition-[rotate,color] duration-200 ease-soft motion-reduce:transition-none group-hover:text-foreground',
+          'size-4 shrink-0 text-muted-foreground transition-[rotate,color] duration-200 ease-soft motion-reduce:transition-none group-hover:text-foreground',
           open && 'rotate-90',
         )}
         aria-hidden

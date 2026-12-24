@@ -14,11 +14,18 @@ import { useMissionStore } from '@/store/mission'
 
 /** Drawn at the panel's own width (320 px), so a 13 px label is 13 px on the screen. */
 const W = 320
-const H = 116
-const MARGIN = { top: 16, right: 8, bottom: 22, left: 36 }
+const PLOT_H = 78
+/**
+ * Three-digit labels start at the panel's left edge, under the chart's name, and the lines run to
+ * its right edge, like the readings above. The data stops 4 px short, for the dot at its end.
+ */
+const MARGIN = { right: 4, bottom: 26, left: 29 }
 const MAX_POINTS = 400
 
 type Kind = 'altitude' | 'yaw'
+
+/** Room above the plot: the altitude chart's "Limit" label needs a line, the heading chart nothing. */
+const TOP: Record<Kind, number> = { altitude: 16, yaw: 6 }
 
 interface ChartProps {
   kind: Kind
@@ -83,6 +90,9 @@ const READ: Record<Kind, (sample: Sample) => number> = {
 
 function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limitCm }: ChartProps) {
   const read = READ[kind]
+  const top = TOP[kind]
+  const baseline = top + PLOT_H
+  const height = baseline + MARGIN.bottom
 
   const geometry = useMemo(() => {
     const lastT = telemetry.at(-1)?.t ?? startedAt
@@ -96,7 +106,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
       kind === 'altitude'
         ? paddedDomain(values, { minSpan: 60, padding: 6, include: [0, limitCm ?? 0, ...targets], clampLow: 0 })
         : paddedDomain(values, { minSpan: 60, padding: 8, include: [0, ...targets] })
-    const y = scaleLinear(domain, [H - MARGIN.bottom, MARGIN.top])
+    const y = scaleLinear(domain, [baseline, top])
 
     const toPath = (points: readonly (TelemetryPoint | TruthPoint)[]) => {
       const drawn = decimate(points, MAX_POINTS)
@@ -116,13 +126,12 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
       xTicks: timeTicks(end - startedAt, 5),
       yTicks: kind === 'yaw' ? niceTicks(domain, 5, [15, 30, 45, 90, 180]) : niceTicks(domain, 4),
     }
-  }, [kind, read, startedAt, telemetry, truth, tasks, order, limitCm])
+  }, [kind, read, startedAt, telemetry, truth, tasks, order, limitCm, top, baseline])
 
   const { x, y, bands, lastT, telemetryPath, truthPath, xTicks, yTicks, end } = geometry
   const last = telemetry.at(-1)
   const unit = kind === 'altitude' ? ' cm' : '°'
   const title = kind === 'altitude' ? 'Altitude' : 'Heading'
-  const baseline = H - MARGIN.bottom
 
   return (
     <div>
@@ -130,8 +139,9 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
         {title} ({unit.trim()})
       </p>
       <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="h-auto w-full"
+        viewBox={`0 0 ${W} ${height}`}
+        // A heading below zero (−180) is a sign wider than the margin; it may use the panel's padding.
+        className="h-auto w-full overflow-visible"
         role="img"
         aria-label={`${title} over time${last ? `, now ${Math.round(read(last))}${unit}` : ''}`}
       >
@@ -140,7 +150,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
           <g key={tick}>
             <line
               x1={MARGIN.left}
-              x2={W - MARGIN.right}
+              x2={W}
               y1={y(tick)}
               y2={y(tick)}
               className="stroke-border"
@@ -155,7 +165,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
           <text
             key={tick}
             x={x(startedAt + tick)}
-            y={H - 6}
+            y={height - 6}
             // The last label ends at the chart's edge rather than running past it.
             textAnchor={x(startedAt + tick) > W - 20 ? 'end' : 'middle'}
             dx={x(startedAt + tick) > W - 20 ? W - x(startedAt + tick) : 0}
@@ -188,14 +198,14 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
           <g>
             <line
               x1={MARGIN.left}
-              x2={W - MARGIN.right}
+              x2={W}
               y1={y(limitCm)}
               y2={y(limitCm)}
               className="stroke-danger"
               strokeWidth={1}
               strokeDasharray="4 3"
             />
-            <text x={W - MARGIN.right} y={y(limitCm) - 3} textAnchor="end" className="fill-danger text-xs">
+            <text x={W} y={y(limitCm) - 4} textAnchor="end" className="fill-danger text-xs">
               Limit
             </text>
           </g>
@@ -209,7 +219,7 @@ function Chart({ kind, startedAt, telemetry, truth, markers, tasks, order, limit
               key={`${m.kind}-${m.t}-${index}`}
               x1={x(m.t)}
               x2={x(m.t)}
-              y1={MARGIN.top}
+              y1={top}
               y2={baseline}
               className={m.kind === 'fault' ? 'stroke-warn' : 'stroke-border-strong'}
               strokeWidth={m.kind === 'fault' ? 1.5 : 0.75}

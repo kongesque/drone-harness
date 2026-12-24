@@ -207,7 +207,8 @@ export function RunStatus({ runId }: { runId: string }) {
         className={cn(
           'flex items-center gap-x-3 gap-y-2',
           hasPlan && 'min-h-12 px-4 py-1.5',
-          phase === 'awaiting_approval' && 'flex-wrap max-sm:pt-3 max-sm:pb-4',
+          // The buttons sit as far from the lines above and below as the steps do (12 px).
+          phase === 'awaiting_approval' && cn('flex-wrap', hasPlan && 'py-3'),
         )}
       >
         <ActivityDots waiting={approving || (!thinking && phase === 'awaiting_reply')} />
@@ -218,7 +219,7 @@ export function RunStatus({ runId }: { runId: string }) {
           disabled={!hasLog}
           onClick={() => setOpen((value) => !value)}
           className={cn(
-            'flex min-w-0 items-center gap-2 rounded-row text-left enabled:hover:text-foreground',
+            'flex min-w-0 items-center gap-1.5 rounded-row text-left enabled:hover:text-foreground',
             // Waiting on you is the one status that asks for something, so it is the one in full strength.
             approving ? 'font-medium text-foreground' : 'text-text-secondary',
             HOVER_TRANSITION,

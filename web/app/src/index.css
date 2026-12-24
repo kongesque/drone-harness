@@ -17,8 +17,8 @@
   --font-weight-body: 420;
 
   /* The type scale, in one place: 13 for labels and meta, 15 for text and titles, 20 for live
-     numbers, 28 for the one page headline. Sizes the Grok reference uses are a point smaller; this
-     is a screen to be read from across a room, so it runs a point larger. */
+     numbers, 28 for the one page headline (24 on a phone). Sizes the Grok reference uses are a
+     point smaller; this is a screen to be read from across a room, so it runs a point larger. */
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;
   --text-sm: 0.9375rem;

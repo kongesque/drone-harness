@@ -133,13 +133,14 @@ function App() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="relative flex h-full">
-        {/* The sidebar toggle never moves: not between pages, not when the sidebar closes. */}
+        {/* The sidebar toggle never moves: not between pages, not when the sidebar closes. Its icon is
+            centered on the column of icons below it (New mission, Settings). */}
         <IconButton
           label={rail.open ? 'Collapse sidebar' : 'Expand sidebar'}
           shortcut={shortcutLabel('B')}
           pressed={rail.open}
           onClick={rail.toggle}
-          className="absolute top-1.5 left-3 z-50"
+          className="absolute top-1.5 left-3.5 z-50"
         >
           <PanelLeft />
         </IconButton>

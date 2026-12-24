@@ -64,8 +64,9 @@ const QUICK_FLIGHTS = [
   },
 ] as const
 
+/** The clear hairline puts its text exactly under the message box's, which has a visible one. */
 const ROW = cn(
-  'group flex min-h-14 w-full items-center gap-4 px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
+  'group flex min-h-14 w-full items-center gap-4 border-[0.5px] border-transparent px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
   HOVER_TRANSITION,
 )
 
@@ -87,7 +88,7 @@ function QuickFlights() {
   const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
     <section aria-labelledby="quick-heading" className="space-y-2">
-      <h2 id="quick-heading" className="px-4 text-xs text-muted-foreground">
+      <h2 id="quick-heading" className="border-[0.5px] border-transparent px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
       <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
@@ -105,7 +106,7 @@ function QuickFlights() {
         ))}
       </ul>
       {reason && (
-        <p role="status" className="px-4 text-xs text-text-secondary">
+        <p role="status" className="border-[0.5px] border-transparent px-4 text-xs text-text-secondary">
           {reason}
         </p>
       )}
@@ -120,7 +121,7 @@ function Start() {
   return (
     <>
       {PREFLIGHT_REQUIRED && <PassedSummary />}
-      <h1 className="text-center text-2xl font-medium text-balance">What should the drone do?</h1>
+      <h1 className="text-center text-2xl font-medium text-balance max-sm:text-[1.5rem] max-sm:leading-8">What should the drone do?</h1>
 
       {/* The line under the box keeps its height when empty, so choosing Drone moves nothing;
           the negative margin takes that height back out of the gap below. */}

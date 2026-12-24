@@ -74,13 +74,14 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
   return (
     <li className={cn('space-y-1', task.status === 'deviated' && 'pb-2', entrance)}>
       <div
-        className="relative flex min-h-7 items-center gap-3 py-0.5"
+        // The name and its smaller reading share a baseline; the icon is centered on the line.
+        className="relative flex min-h-7 items-baseline gap-3 py-0.5"
         title={task.status === 'unverified' ? 'Done, not verified: basic telemetry cannot confirm this move.' : undefined}
       >
-        <StatusIcon status={task.status} />
+        <StatusIcon status={task.status} className="self-center" />
         <span
           className={cn(
-            'min-w-0 flex-1 truncate',
+            'min-w-0 flex-1 truncate leading-6',
             emphasized && 'font-medium',
             (done || struck || task.status === 'skipped' || task.status === 'stopped') && 'text-muted-foreground',
             struck && 'line-through',

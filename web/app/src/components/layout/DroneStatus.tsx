@@ -69,7 +69,7 @@ export function DroneStatus() {
             )}
           >
             <span className="relative grid">
-              <Drone className="size-5" aria-hidden />
+              <Drone className="size-5 stroke-[1.6]" aria-hidden />
               <span
                 className={cn(
                   // Solid fill plus a ring in the color behind it: the dot sits cleanly on the rotor, nothing
