@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { DoneTick } from '@/components/run/StatusIcon'
 import { Composer } from '@/components/composer/Composer'
 import { PreflightChecklist } from '@/components/preflight/PreflightChecklist'
-import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
+import { FOCUS_RING, HOVER_TRANSITION, ROWS } from '@/components/ui/surface'
 import { isPreflightReady } from '@/events'
 import { PREFLIGHT_REQUIRED } from '@/lib/preflight'
 import { cn } from '@/lib/utils'
@@ -70,6 +70,10 @@ const ROW = cn(
   HOVER_TRANSITION,
 )
 
+/** The lines above and below a highlighted row step aside, so they do not cut into its fill. */
+const NO_LINES_AT_FILL =
+  '[&>:has(:hover,:focus-visible)]:before:opacity-0 [&>:has(:hover,:focus-visible)+*]:before:opacity-0'
+
 function Chevron() {
   return (
     <ChevronRight
@@ -91,7 +95,7 @@ function QuickFlights() {
       <h2 id="quick-heading" className="border-[0.5px] border-transparent px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
-      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
+      <ul className={cn('overflow-hidden rounded-dialog bg-card', ROWS, NO_LINES_AT_FILL)}>
         {QUICK_FLIGHTS.map((flight) => (
           <li key={flight.id}>
             <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
