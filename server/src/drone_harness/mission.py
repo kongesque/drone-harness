@@ -7,6 +7,7 @@ translates its internal event log into the React UI's event contract in
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 import csv
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -72,6 +73,9 @@ def _llm_trouble(exc: Exception) -> str:
     if isinstance(exc, OllamaUnreachable):
         return "the local LLM could not be reached; start it with `ollama serve`"
     return {"APIConnectionError": "the LLM could not be reached; check the internet connection",
+            "AuthenticationError": "the provider refused the API key; check it in Settings, Models",
+            "NotFoundError": "the provider does not have this model any more; choose another one",
+            "RateLimitError": "the provider's limit is reached, or its credit is used up",
             "APITimeoutError": "the LLM did not answer in time"}.get(type(exc).__name__, str(exc))
 
 
@@ -246,10 +250,20 @@ class FlightSession:
         if text.startswith("/dsl "):
             return self._enqueue(text, "dsl", text[5:].strip())
         if self.planner is None:
-            raise Busy("Planning needs DEEPSEEK_API_KEY in server/.env. Without it, type a plan: /dsl tk(1);ld;")
+            raise Busy("Planning needs a model. Add one in Settings, Models, or type a plan: /dsl tk(1);ld;")
         if model is not None:
             self.planner.with_model(model)  # refuse an unknown one now, not once the run has started
-        return self._enqueue(text, "operator", None, effort, model)
+        with self._lock:  # and the models may not change between this and the start (change_planner)
+            if self.planner is None or model is not None and not self.planner.offers(model):
+                raise Busy("The models were just changed. Send the request again.")
+            return self._enqueue(text, "operator", None, effort, model)
+
+    def change_planner(self, make: Callable[[], object]):
+        """Plan later runs with what `make` returns. Never while something is running: a run keeps its model."""
+        with self._lock:
+            if self._busy:
+                raise Busy("Finish the mission before changing the models.")
+            self.planner = make()
 
     def submit_plan(self, text: str, dsl: str):
         """Fly `dsl` as the plan for the request `text`, as if the planner had drafted it: a failed
@@ -868,8 +882,9 @@ class FlightSession:
         run = Run(next(self._run_ids), text, source, drone=self.drone.kind, strategy=self.strategy,
                   battery_start=self.drone.battery())
         if source == "operator":
-            run.model = model or self.planner.model
-            run.effort = effort or self.planner.effort
+            planner = self.planner.with_model(model or self.planner.model)
+            planner = planner.with_effort(effort or planner.effort)
+            run.model, run.effort = planner.model, planner.effort  # the nearest level this model has
         cut = self.drone.short_turns
         if cut is not None:
             run.test_fault = {"what": str(cut), "cut_to": cut.fault.amount, "turns_per_flight": cut.fault.times,

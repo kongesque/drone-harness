@@ -192,7 +192,8 @@ interface Base {
 
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
-export type ThinkingEffort = 'instant' | 'low' | 'high' | 'max'
+/** `auto` leaves it to the model; `on` is for a model with no finer choice. A model has only some of these. */
+export type ThinkingEffort = 'instant' | 'auto' | 'low' | 'medium' | 'high' | 'on' | 'max'
 
 export interface SessionStartedEvent extends Base {
   type: 'session.started'
@@ -549,6 +550,19 @@ export type ClientMessage =
   | { type: 'drone.reset' }
   /** Change one or more flight limits. The backend holds them to its ranges. */
   | ({ type: 'limits.set' } & Partial<SafetyLimits>)
+  /**
+   * Set up a model provider: a new one by `preset` (`other` takes a name and an address of its own),
+   * or one there already by `id`. The backend asks it for its models first, and declines if it cannot.
+   * An empty address or key keeps what is there.
+   */
+  | { type: 'provider.connect'; id?: string; preset?: string; name?: string; url?: string; key?: string }
+  /** Ask a provider for its models again. */
+  | { type: 'provider.refresh'; id: string }
+  | { type: 'provider.remove'; id: string }
+  /** Offer a model for missions, or stop offering it. */
+  | { type: 'model.turn'; id: string; on: boolean }
+  /** The model a request gets when it names none. */
+  | { type: 'model.default'; id: string }
   | { type: 'preflight.confirm'; check: 'area_clear' }
   | { type: 'stream.resume'; afterSeq: number }
   /** Start a new mission: later runs go into a new saved chat, and the planner forgets the old one. */
@@ -576,4 +590,36 @@ export interface DroneReading {
   /** A packet arrived in the last 2 s. When false, `state` is empty. */
   fresh: boolean
   state: Partial<Record<DroneStateField, number>>
+}
+
+export interface ModelInfo {
+  /** The id requests and events use: the provider's id, a slash, and its own name for the model. */
+  id: string
+  name: string
+  /** The size of a local model, else empty. */
+  detail: string
+  /** The thinking levels it can be set to, the least first. One level is no choice. */
+  thinking: ThinkingEffort[]
+  /** The level it gets when a request names none. */
+  usual: ThinkingEffort
+  /** Offered for missions. */
+  on: boolean
+}
+
+export interface ProviderInfo {
+  id: string
+  name: string
+  url: string
+  /** Where its API key is: saved in the UI, set in the server's .env, or nowhere. The key itself never leaves the server. */
+  key: 'saved' | '.env' | null
+  /** Why it could not be reached the last time. */
+  problem: string | null
+  models: ModelInfo[]
+}
+
+/** `GET /api/ui/models`: the providers set up, and those that can be added by name. Asked for, not a logged event. */
+export interface ModelSetup {
+  default: string | null
+  providers: ProviderInfo[]
+  presets: { id: string; name: string; url: string; needsKey: boolean }[]
 }

@@ -3,6 +3,7 @@ import json
 import socket
 import threading
 import time
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -364,7 +365,7 @@ def test_unknown_and_invalid_requests_are_declined(bridge):
     assert bridge.handle({"type": "plan.approve", "runId": "r9", "planId": "p9"})[0] is False
     assert bridge.handle({"type": "safety.release"})[0] is False
     accepted, reason = bridge.handle({"type": "run.start", "instruction": "take off", "strategy": "llm_replan"})
-    assert not accepted and "DEEPSEEK_API_KEY" in reason
+    assert not accepted and "Settings, Models" in reason
 
 
 @pytest.mark.parametrize("dsl, kind, label", [
@@ -484,7 +485,9 @@ def test_a_request_can_set_the_thinking_level(sim_drone, kind):
 
 def test_a_request_can_choose_the_model(sim_drone):
     llm = FakeLLM("tk(1);ld;")
-    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False))
+    providers = SimpleNamespace(offered=lambda: ["deepseek-flash", "deepseek-v4-pro"], client=lambda model: llm,
+                                levels=lambda model: ["instant"])
+    session = FlightSession(sim_drone, planner=Planner(llm, model="deepseek-flash", thinking=False, providers=providers))
     bridge = ContractBridge(session)
     try:
         request = {"type": "run.start", "instruction": "hop"}

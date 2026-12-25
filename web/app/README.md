@@ -105,7 +105,7 @@ src/
     safety/       the quiet safety status in the top bar (the controls are slash commands and Esc)
     preflight/    the pre-flight checklist (switched off)
     search/       the search dialog for saved missions
-    settings/     the settings dialog: General, Drone, Safety
+    settings/     the settings dialog: General, Models, Drone, Safety
   hooks/          React hooks: Esc hold, connection, switch and layout behavior
   lib/            shared helpers: labels, slash commands, models, routes, simulator motion
   index.css       design tokens and theme styles and Tailwind setup

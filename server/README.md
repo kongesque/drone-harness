@@ -33,29 +33,35 @@ Start the [React UI](../README.md#start-the-web-ui) separately and open
 /dsl tk(1);sq(1);ld;
 ```
 
-For natural-language commands and the quick flights on the New mission page, add a DeepSeek key:
+Natural-language commands and the quick flights on the New mission page need a model. Add one in the web
+UI, in **Settings, Models**. No restart is needed.
 
-```bash
-cp .env.example .env
-```
+| Provider | What it needs |
+|---|---|
+| DeepSeek, OpenAI, Google Gemini, OpenRouter | An API key |
+| Ollama, LM Studio | The program running on this computer; no key |
+| Other | The address of any service with an OpenAI-compatible API, and its key if it has one |
 
-Then set `DEEPSEEK_API_KEY` in `.env` and restart.
+The server asks the provider for its models, and refuses a wrong key or address at once. Each model has a
+switch: only those turned on are in the message box's menu. A provider with more than 10 models starts
+with all of them off. **Thinking** in that menu shows only the levels the model has: DeepSeek has Instant,
+Low, High and Max, and Gemma has Off and On. The providers and keys are kept in `providers.json` in this
+folder, which git ignores and only its owner can read. No key is ever sent to the web UI.
 
-Planning uses DeepSeek's non-thinking mode by default (fast, one short answer).
-Set `DRONE_HARNESS_THINKING=1` in `.env` to let the model reason first; replies
-get a larger token budget but take several seconds longer.
+The settings in `.env` still work, and are used until something is saved in Settings: `DEEPSEEK_API_KEY`,
+`DRONE_HARNESS_MODEL` for the default model, and `DRONE_HARNESS_THINKING=1` to let models think first
+unless a request says otherwise. The evaluation reads only `.env`. See [.env.example](.env.example).
 
-To plan without the internet, choose **gemma4:e4b (local)** in the message box's model menu. It is the one
-local model offered there, and it needs no API key of its own. It runs on this computer with
-[Ollama](https://ollama.com), which must be running:
+To plan without the internet, use [Ollama](https://ollama.com). Gemma 4 E4B is on from the start:
 
 ```bash
 ollama pull gemma4:e4b-it-qat   # once, 6 GB
 ollama serve                    # leave it open
 ```
 
-The first answer takes longer, while the model loads. DeepSeek stays the default. To start the server on
-Gemma, set `DRONE_HARNESS_MODEL=ollama/gemma4:e4b-it-qat` in `.env`.
+The first answer takes longer, while the model loads. Other models installed in Ollama are in Settings,
+Models too, turned off. Add Ollama as itself, not under Other: only then does the server set the
+context size, and a prompt that does not fit is cut short without a word.
 
 ## Flying the real drone
 
@@ -427,7 +433,7 @@ events are renumbered from 1 and timed from the mission's start, so the UI can s
 saved mission from its log; the planner's conversation history is saved with
 it. A new mission is listed under its first request until the planner's LLM names it (2 to 5
 words, in the background); the server then sends `chat.titled`. A name the user chose is
-never overwritten, and with no API key the request stays the name.
+never overwritten, and with no model the request stays the name.
 `chat.new` also clears that history, so a new mission starts fresh. `chat.resume` makes a saved
 mission current again: its history comes back, its runs are re-sent on the live stream, and the
 next instruction continues it. Run ids only go up within a server session, and a resumed
@@ -446,6 +452,7 @@ server/
   README.md
   pyproject.toml               Package, dependencies, `drone-harness` command
   .env.example                 LLM settings template (copy to .env)
+  providers.json               Model providers and API keys from the web UI (never in git)
   scripts/
     start-sim.command          Start with the built-in simulator
     start-drone.command        Start with the real drone
@@ -475,6 +482,8 @@ server/
     flight/executor.py         Step execution and telemetry checks
     flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
     planner/llm.py             LLM planning and recovery
+    planner/providers.py       The model providers set up in the web UI, and the file that keeps them
+    planner/openai_api.py      Models of any OpenAI-compatible service
     planner/ollama.py          Local models through Ollama
     planner/situation.py       State and earlier commands in words
     planner/doubts.py          Compares a plan with its request, and a recovery with the rest of the plan

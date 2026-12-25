@@ -8,24 +8,28 @@ import json
 import os
 import re
 import time
+from typing import TYPE_CHECKING
 
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan, skills_for_prompt
 from drone_harness.planner.ollama import OllamaClient, is_local
 from drone_harness.planner.situation import situation
 
+if TYPE_CHECKING:
+    from drone_harness.planner.providers import Providers
+
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-MODELS = (DEFAULT_MODEL, "deepseek-v4-pro", "ollama/gemma4:e4b-it-qat")  # what a request may ask for
 PLACEHOLDER_KEY = "your_deepseek_api_key_here"
-# "instant" turns reasoning off; the others are DeepSeek's reasoning_effort levels.
-EFFORTS = ("instant", "low", "high", "max")
+# "instant" turns reasoning off, "auto" leaves it to the model, and "on" is for a model with no finer choice.
+# The others are the usual reasoning_effort levels. Which ones a model takes, its provider says (providers.py).
+EFFORTS = ("instant", "auto", "on", "low", "medium", "high", "max")
 # Reasoning tokens count against max_tokens, and their number swings widely: even "low" used
 # 1,800 to 8,500 on hard requests. A tight limit returns no answer at all, so this one only stops
 # a runaway (it is DeepSeek's own default for thinking). The time limit bounds the wait.
 THINKING_MAX_TOKENS = 65536
 # About twice the slowest reply measured on hard requests: low 30 s, high 63 s, max 110 s.
 # The client retries once, so a dead request can take twice this to fail. Land and Hold do not wait.
-THINKING_TIMEOUT_S = {"low": 60, "high": 120, "max": 180}
+THINKING_TIMEOUT_S = {"low": 60, "medium": 120, "high": 120, "on": 120, "auto": 120, "max": 180}
 
 
 def api_key() -> str | None:
@@ -33,19 +37,21 @@ def api_key() -> str | None:
     return key if key and key != PLACEHOLDER_KEY else None
 
 
-def create_client(*, timeout: float = 60.0):
+def create_client(*, timeout: float = 60.0, key: str | None = None, url: str | None = None):
+    """DeepSeek's client, for the key and address in .env unless others are given."""
     from openai import OpenAI
 
-    key = api_key()
+    key = key or api_key()
     if not key:
         raise ValueError("Set DEEPSEEK_API_KEY in server/.env to plan from natural language.")
-    return OpenAI(api_key=key, base_url=os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
+    return OpenAI(api_key=key, base_url=url or os.getenv("DEEPSEEK_BASE_URL") or DEFAULT_BASE_URL,
                   timeout=timeout, max_retries=1)
 
 
 def create_planner(envelope: Envelope | None = None, *, model: str | None = None) -> Planner | None:
-    """The planner for `model` (else DRONE_HARNESS_MODEL, else DeepSeek). `ollama/<name>` is a local
-    model and needs no API key; DeepSeek without a key gives None."""
+    """The planner for one `model` (else DRONE_HARNESS_MODEL, else DeepSeek), set up by .env alone: for the
+    evaluation and scripts. The flight server's comes from Settings (Providers.planner). `ollama/<name>` is
+    a local model and needs no API key; DeepSeek without a key gives None."""
     model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
     if is_local(model):
         return Planner(OllamaClient(), model=model, envelope=envelope)
@@ -199,28 +205,30 @@ def _env_flag(name: str) -> bool:
 
 class Planner:
     def __init__(self, client, *, model: str | None = None, envelope: Envelope | None = None,
-                 thinking: bool | None = None):
+                 thinking: bool | None = None, providers: Providers | None = None):
         self.client = client
+        self.providers = providers  # where its other models come from; None: it has only this one
         self.model = model or os.getenv("DRONE_HARNESS_MODEL") or DEFAULT_MODEL
         self.envelope = envelope or Envelope()
         # DeepSeek models think by default; reasoning tokens count against max_tokens and
         # can use the whole budget before any answer is written. Off unless asked for.
         thinking = _env_flag("DRONE_HARNESS_THINKING") if thinking is None else thinking
         self.effort = "high" if thinking else "instant"  # high is DeepSeek's own default
+        self.wanted = self.effort   # the level asked for; `effort` is the nearest one the model has
         self.plain = False
 
+    def offers(self, model: str) -> bool:
+        return model == self.model or self.providers is not None and model in self.providers.offered()
+
     def with_model(self, model: str) -> Planner:
-        """This planner on another model, for one run. It shares the client, unless one of the two models is
-        local and the other is not. Raises ValueError for DeepSeek without an API key."""
+        """This planner on another model, for one run. ValueError if that model is not offered."""
         if model == self.model:
             return self
-        if model not in MODELS:
+        if self.providers is None:
             raise ValueError(f"Model {model!r} is not available.")
         planner = copy.copy(self)
-        planner.model = model
-        if is_local(model) != is_local(self.model):
-            planner.client = OllamaClient() if is_local(model) else create_client()
-        return planner
+        planner.model, planner.client = model, self.providers.client(model)
+        return planner.with_effort(self.wanted)
 
     def with_envelope(self, envelope: Envelope) -> Planner:
         """This planner told of other flight limits, sharing its client."""
@@ -229,13 +237,19 @@ class Planner:
         return planner
 
     def with_effort(self, effort: str) -> Planner:
-        """This planner at another thinking level, sharing its client. For one run."""
+        """This planner at another thinking level, or the nearest one its model has, sharing its client.
+        For one run."""
         if effort not in EFFORTS:
             raise ValueError(f"Unknown thinking level {effort!r}.")
-        if effort == self.effort:
+        wanted = effort
+        if self.providers is not None:
+            from drone_harness.planner.providers import nearest_level
+
+            effort = nearest_level(effort, self.providers.levels(self.model))
+        if (effort, wanted) == (self.effort, self.wanted):
             return self
         planner = copy.copy(self)
-        planner.effort = effort
+        planner.effort, planner.wanted = effort, wanted
         return planner
 
     def as_plain(self) -> Planner:
@@ -249,7 +263,8 @@ class Planner:
         started = time.monotonic()
         if self.effort != "instant" and purpose != "title":  # a mission name needs no reasoning
             max_tokens = THINKING_MAX_TOKENS
-            extra.pop("stop", None)  # the reasoning may contain it
+            if self.effort != "auto":  # whose client looks for it in the answer alone
+                extra.pop("stop", None)  # the reasoning may contain it
             extra["reasoning_effort"] = self.effort
             extra["timeout"] = THINKING_TIMEOUT_S[self.effort]
         else:
@@ -265,7 +280,7 @@ class Planner:
         call.cut_off = reason == "length"
         if not content:
             raise LLMError(f"The {purpose} reply was empty" +
-                           (f" (cut off at {max_tokens} tokens)" if reason == "length" else f" (finish reason: {reason})"))
+                           (" (cut off at its length limit)" if reason == "length" else f" (finish reason: {reason})"))
         return content, call
 
     def plan(self, task: str, state: dict, history: list[dict], refused: tuple[str, str] | None = None,

@@ -4,11 +4,11 @@ import { fetchChat } from '@/sources/chats'
 import { fetchDroneReading } from '@/sources/drone'
 import { sendCommand } from '@/commands/channel'
 import { create } from 'zustand'
-import type { ThinkingEffort } from '@/events/types'
-import { LiveConnection, fetchLastSeq, fetchServerThinking, probeLiveServer, type LiveStatus } from '@/sources/live'
+import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
 import { modelChoice, panelOpensItself, useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
+import { useModelsStore } from './models'
 import { usePlayerStore } from './player'
 
 /**
@@ -24,8 +24,6 @@ import { usePlayerStore } from './player'
 export interface LiveStore {
   /** null while the first check is in flight. */
   available: boolean | null
-  /** The server's default thinking level, known once it has answered. */
-  serverThinking?: ThinkingEffort
   /** The UI follows the live stream (not a saved log). */
   active: boolean
   status: LiveStatus
@@ -57,7 +55,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
   detect: async () => {
     const available = await probeLiveServer()
     set({ available })
-    if (available) void fetchServerThinking().then((serverThinking) => set({ serverThinking }))
+    if (available) void useModelsStore.getState().load()
     return available
   },
   connect: (options) => {

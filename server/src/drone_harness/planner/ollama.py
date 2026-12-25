@@ -6,6 +6,7 @@ Every setting that changes an answer is therefore sent with each request (OPTION
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 import json
 import os
 from types import SimpleNamespace
@@ -35,7 +36,10 @@ def is_local(model: str | None) -> bool:
 class OllamaClient:
     """The part of the OpenAI client the planner uses: `chat.completions.create(...)`."""
 
-    def __init__(self, url: str | None = None, *, timeout: float = TIMEOUT_S):
+    def __init__(self, url: str | None = None, *, key: str | None = None, timeout: float = TIMEOUT_S,
+                 named_levels: Collection[str] = ()):
+        """`named_levels` are the models whose thinking is set by name ("low"), not just on or off."""
+        self.key, self.named_levels = key, named_levels
         self.url = (url or os.getenv("DRONE_HARNESS_OLLAMA_URL") or DEFAULT_URL).rstrip("/")
         self.timeout = timeout
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
@@ -43,7 +47,8 @@ class OllamaClient:
     def request(self, path: str, body: dict | None = None, *, timeout: float | None = None):
         """An open response; a body makes it a POST."""
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
+        request = urllib.request.Request(self.url + path, data=data, headers=headers)
         try:
             return urllib.request.urlopen(request, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as exc:
@@ -53,8 +58,9 @@ class OllamaClient:
                 detail = ""
             raise OllamaError(f"Ollama answered {exc.code}: {detail or exc.reason}") from exc
         except OSError as exc:  # URLError and timeouts included
-            refused = isinstance(getattr(exc, "reason", None), ConnectionRefusedError)
-            raise (OllamaUnreachable if refused else OllamaError)(f"No answer from Ollama at {self.url} ({getattr(exc, 'reason', None) or exc})") from exc
+            reason = getattr(exc, "reason", None) or exc
+            late = isinstance(reason, TimeoutError)  # it is there, only slow
+            raise (OllamaError if late else OllamaUnreachable)(f"No answer from Ollama at {self.url} ({reason})") from exc
 
     def json(self, path: str, body: dict | None = None, *, timeout: float | None = None) -> dict:
         with self.request(path, body, timeout=timeout) as response:
@@ -66,14 +72,16 @@ class OllamaClient:
     def _create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float = 0,
                 reasoning_effort: str | None = None, stop: list[str] | None = None, **ignored):
         # `response_format` is among the ignored: with it, some local models return nothing useful.
+        name = model.removeprefix(PREFIX)
+        think = reasoning_effort if name in self.named_levels and reasoning_effort != "on" else True
         reply = self.json("/api/chat", {
-            "model": model.removeprefix(PREFIX), "messages": messages, "stream": False,
-            "think": reasoning_effort is not None, "keep_alive": "30m",
+            "model": name, "messages": messages, "stream": False,
+            "think": think if reasoning_effort else False, "keep_alive": "30m",
             "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens,
                         **({"stop": stop} if stop else {})}})
         content = (reply.get("message") or {}).get("content") or ""
         return SimpleNamespace(
-            model=PREFIX + (reply.get("model") or model.removeprefix(PREFIX)),
+            model=PREFIX + (reply.get("model") or name),
             usage=SimpleNamespace(prompt_tokens=reply.get("prompt_eval_count"),
                                   completion_tokens=reply.get("eval_count")),
             choices=[SimpleNamespace(message=SimpleNamespace(content=content),

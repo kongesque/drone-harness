@@ -4,6 +4,8 @@ import { parseRoute } from '@/lib/routes'
 import { isCompact } from '@/lib/viewport'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
+import { keepOffered } from '@/lib/models'
+import { useModelsStore } from './models'
 
 /**
  * Which side panels are open, and the settings dialog. This is a per-viewer convenience, so only
@@ -43,7 +45,7 @@ function saveRemembered(change: Partial<Remembered>): void {
 }
 
 /** The pages of the settings dialog. */
-export type SettingsPage = 'general' | 'drone' | 'safety'
+export type SettingsPage = 'general' | 'models' | 'drone' | 'safety'
 
 export interface LayoutStore {
   /** Left rail: shown (true) or hidden completely (false). */
@@ -154,7 +156,9 @@ export function panelOpensItself(): boolean {
 
 /** What a request to the flight server says about its model: only what was chosen in the message box. */
 export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffort } {
-  const { model, thinking } = useLayoutStore.getState()
+  const layout = useLayoutStore.getState()
+  // A model turned off since, or a level the model does not have, is left out: the server's own then applies.
+  const { model, thinking } = keepOffered(useModelsStore.getState().setup, layout.model, layout.thinking)
   return { ...(model !== null && { model: { id: model } }), ...(thinking !== null && { thinking }) }
 }
 

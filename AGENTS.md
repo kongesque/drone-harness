@@ -39,7 +39,7 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
   `flight/dsl.py` (`Envelope`) and are enforced before flight; do not weaken them silently.
   Settings, Safety (mission pads: Settings, General) changes them within the ranges in `flight/limits.py`, saved in
   `server/runtime/limits.json`.
-- Secrets live in `server/.env` (ignored). Never print or commit the API key.
+- Secrets live in `server/.env` and `server/providers.json` (both ignored). Never print or commit an API key.
 - `server/src/drone_harness/api/static/models/` (the Tello 3D model, used by the React UI) is a
   vendored third-party file; keep it unchanged.
 

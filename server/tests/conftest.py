@@ -51,6 +51,7 @@ class StubOllama:
     def __init__(self):
         self.requests, self.replies, self.status = [], [], 200
         self.models = [{"name": "tiny:1b", "digest": "abc"}]
+        self.shown = {}             # what /api/show says of a model; the rest can only write
         self.load_error = None      # what loading a model answers instead of loading it
         stub = self
 
@@ -74,6 +75,8 @@ class StubOllama:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 stub.requests.append((self.path, body))
+                if self.path == "/api/show":
+                    return self._send(json.dumps(stub.shown.get(body["model"], {"capabilities": ["completion"]})).encode())
                 if self.path == "/api/pull":
                     lines = [{"status": "pulling"}, {"digest": "a", "total": 100, "completed": 50},
                              {"digest": "b", "total": 100}, {"digest": "a", "total": 100, "completed": 100}]
@@ -97,6 +100,65 @@ class StubOllama:
 def ollama(monkeypatch):
     stub = StubOllama()
     monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", stub.url)
+    yield stub
+    stub.server.shutdown()
+    stub.server.server_close()
+
+
+class StubProvider:
+    """A service with an OpenAI-compatible API, at `url` + /v1. It refuses the settings in `refuses`."""
+
+    def __init__(self):
+        self.requests, self.replies = [], []
+        self.models = [{"id": "small"}, {"id": "large", "name": "Large One"}, {"id": "text-embedding-1"}]
+        self.key, self.refuses = "sk-right", {}
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, body, status: int = 200):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _refused(self) -> bool:
+                if stub.key and self.headers.get("Authorization") != f"Bearer {stub.key}":
+                    self._send({"error": {"message": "wrong key"}}, 401)
+                    return True
+                return False
+
+            def do_GET(self):
+                if self.path != "/v1/models":
+                    return self._send({"error": "not here"}, 404)
+                self._refused() or self._send({"object": "list", "data": stub.models})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stub.requests.append(body)
+                if self._refused():
+                    return
+                for name, message in stub.refuses.items():
+                    if name in body:
+                        return self._send({"error": {"message": message}}, 400)
+                reply = stub.replies.pop(0) if stub.replies else "tk(1);ld;"
+                self._send({"id": "1", "object": "chat.completion", "created": 1, "model": body["model"],
+                            "choices": [{"index": 0, "finish_reason": "stop",
+                                         "message": {"role": "assistant", "content": reply}}],
+                            "usage": {"prompt_tokens": 9, "completion_tokens": 4, "total_tokens": 13}})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+
+@pytest.fixture
+def service():
+    stub = StubProvider()
     yield stub
     stub.server.shutdown()
     stub.server.server_close()

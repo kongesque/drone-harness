@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    from drone_harness.planner import create_planner
+    from drone_harness.planner.providers import Providers
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
@@ -151,9 +151,14 @@ def main(argv: list[str] | None = None) -> int:
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
     terminal = Terminal()
-    planner = create_planner(envelope)
-    if planner is None:
-        print("No DEEPSEEK_API_KEY in .env, nor a local model: presets and /dsl plans work; natural language is off.")
+    providers_file = ROOT / "providers.json"
+    try:
+        providers = Providers(providers_file)
+    except ValueError as exc:
+        print(f"{exc}. Fix it, or delete it to set the models up again.", file=sys.stderr)
+        return 1
+    if providers.default_model() is None:
+        print("No model is set up: presets and /dsl plans work; for plain language, add one in Settings, Models.")
 
     def open_drone(drone_kind: str) -> TelloDriver:
         # The envelope's speed, which Settings may have changed since the server started.
@@ -167,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def new_session(drone: TelloDriver) -> FlightSession:
         approve, strategy, drone.short_turns = _named_for(args, drone.kind)
-        session = FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
+        session = FlightSession(drone, planner=providers.planner(envelope), envelope=envelope, require_approval=approve,
                                 strategy=strategy, runtime_dir=ROOT / "runtime")
         terminal.follow(session)
         return session
@@ -203,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = ChatStore(ROOT / "runtime" / "chats.sqlite3")
         app = WebApp(session, port=args.port, store=store, name_missions=True, new_session=switch_to,
-                     nearby=drone_nearby, save_limits=lambda limits: save_limits(limits_file, limits))
+                     nearby=drone_nearby, save_limits=lambda limits: save_limits(limits_file, limits),
+                     providers=providers)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

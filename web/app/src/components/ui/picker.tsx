@@ -45,7 +45,7 @@ export function Picker({
       <DropdownMenuContent
         align="end"
         collisionPadding={8}
-        className="w-36"
+        className="scrollbar-quiet w-auto max-w-80 min-w-36"
         onEscapeKeyDown={(event) => {
           if (requestHoldIfPossible()) event.preventDefault()
         }}

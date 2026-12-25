@@ -227,11 +227,9 @@ class ContractBridge:
         with self._cond:
             return self._log[-1]["seq"] if self._log else 0
 
-    @property
-    def thinking(self) -> str | None:
-        """The thinking level a request gets when it names none. None without an LLM."""
-        planner = self.session.planner
-        return planner.effort if planner is not None else None
+    def planner_changed(self):
+        """The models were changed in Settings: there may be one now, or none any more."""
+        self._emit("link.status", link="pi_llm", state="ok" if self.session.planner else "down")
 
     def events_after(self, seq: int) -> list[dict]:
         with self._cond:
