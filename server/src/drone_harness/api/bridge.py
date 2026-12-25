@@ -12,7 +12,8 @@ React app can drive the simulator or the TT live.
 
 What the bridge adds on top of the session log:
 
-- `session.started`, `link.status`, and `preflight.check` when it is created;
+- `session.started`, `link.status`, and `preflight.check` when it is created, and
+  `drone.battery` then and whenever it changes, also between runs;
 - per-task ids, actions, and expectations (target, tolerance, baseline) derived from
   the compiled plan and the drone state at the moment each task starts;
 - `telemetry.sample` at 5 Hz while a run is active or the drone is flying, and
@@ -213,6 +214,7 @@ class ContractBridge:
         self._latest: _Run | None = None
         self._last_flight_state: str | None = None
         self._drone_checks: dict[str, tuple[str, str]] = {}
+        self._battery: int | None = None  # as last sent in `drone.battery`
         self._stop = threading.Event()
         self._start_session()
         if self.mode == "sim":
@@ -375,16 +377,24 @@ class ContractBridge:
             self._emit("preflight.check", check=check, state=state, detail=detail)
         self._emit("preflight.check", check="area_clear", state="pending", detail="Waiting for you")
 
+    def _battery_now(self, telemetry: dict) -> int | None:
+        """The battery in percent, or None without a recent state packet: the driver keeps the last
+        packet's number, which says nothing about the drone once packets stop."""
+        return telemetry.get("battery") if telemetry.get("fresh") or self.mode == "sim" else None
+
     def _update_drone_status(self, telemetry: dict):
         fresh = bool(telemetry.get("fresh")) or self.mode == "sim"
         connected = bool(telemetry.get("connected")) and fresh
         drone = "Simulated TT" if self.mode == "sim" else "RoboMaster TT"
-        battery = telemetry.get("battery")
+        battery = self._battery_now(telemetry)
+        if not self._drone_checks or battery != self._battery:
+            self._battery = battery
+            self._emit("drone.battery", batteryPct=battery)
         checks = {
             "pi_drone_link": ("pass", drone) if connected else ("fail", "No recent state packets"),
             "telemetry_fresh": ("pass", "State packets arriving") if fresh else ("fail", "No recent state packets"),
-            "battery": ("pass" if battery is None or battery >= self.session.envelope.min_battery_pct else "fail",
-                        f"{battery}%" if battery is not None else "Unknown"),
+            "battery": (("pending", "Unknown") if battery is None else
+                        ("pass" if battery >= self.session.envelope.min_battery_pct else "fail", f"{battery}%")),
         }
         if self._drone_checks.get("pi_drone_link") != checks["pi_drone_link"]:
             self._emit("link.status", link="pi_drone", state="ok" if connected else "down")
@@ -702,11 +712,8 @@ class ContractBridge:
     def sample(self):
         """Emit one telemetry (and, in the simulator, truth) sample for the latest run."""
         run = self._latest
-        if run is None and self.mode == "sim":
-            return
         t = self.drone.telemetry()
-        if self.mode == "real":
-            self._update_drone_status(t)
+        self._update_drone_status(t)
         if run is None:
             return
         state = self._flight_state(t)
@@ -717,11 +724,13 @@ class ContractBridge:
         # The pad under the drone, null when none is seen; left out without a reading. A run's last
         # sample stays on screen, and nothing would take a pad back there, so it names none.
         pad = self.drone.pad_in_view() if self.drone.mission_pads and (not run.finished or t.get("flying")) else None
+        battery = self._battery_now(t)
         # Position is the driver's dead-reckoned estimate from completed moves (the TT has no GPS).
         self._emit("telemetry.sample", runId=run.id, altitudeCm=round((t.get("z") or 0) * 100),
-                   yawDeg=round(t.get("yaw") or 0.0, 1), batteryPct=t.get("battery") or 0, flightState=state,
+                   yawDeg=round(t.get("yaw") or 0.0, 1), flightState=state,
                    forwardCm=round((t.get("x") or 0.0) * 100), rightCm=round((t.get("y") or 0.0) * 100),
                    rollDeg=round(t.get("roll") or 0.0, 1), pitchDeg=round(t.get("pitch") or 0.0, 1),
+                   **({} if battery is None else {"batteryPct": battery}),
                    **({} if pad is None else {"missionPad": pad or None}))
         truth = self._truth()
         if truth is not None:

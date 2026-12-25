@@ -217,6 +217,15 @@ export interface LinkStatusEvent extends Base {
   latencyMs?: number
 }
 
+/**
+ * The drone's battery now, sent when it changes, also between runs. Null without a recent state
+ * packet: the drone is off or out of reach, and its last number is not shown as if it still held.
+ */
+export interface DroneBatteryEvent extends Base {
+  type: 'drone.battery'
+  batteryPct: number | null
+}
+
 export interface PreflightCheckEvent extends Base {
   type: 'preflight.check'
   check: PreflightCheckId
@@ -400,7 +409,8 @@ export interface TelemetrySampleEvent extends Base {
   runId: RunId
   altitudeCm: number
   yawDeg: number
-  batteryPct: number
+  /** Left out without a recent reading. */
+  batteryPct?: number
   flightState: FlightState
   /**
    * Horizontal position from the takeoff point, in the takeoff heading's frame. The TT has no
@@ -489,6 +499,7 @@ export interface RunFinishedEvent extends Base {
 export type UiEvent =
   | SessionStartedEvent
   | LinkStatusEvent
+  | DroneBatteryEvent
   | PreflightCheckEvent
   | SafetyStateEvent
   | SystemNoticeEvent

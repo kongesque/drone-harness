@@ -1,4 +1,5 @@
 import { currentLimits } from '@/events'
+import { useDroneStatus } from '@/hooks/useDroneStatus'
 import { FLIGHT_STATE_LABEL, missionPadValue } from '@/lib/status'
 import { useRun } from '@/store/hooks'
 import { useLayoutStore } from '@/store/layout'
@@ -32,12 +33,18 @@ function Readings({ runId }: { runId: string }) {
       : null
   const distanceTone = distance === null ? 'neutral' : ceilingTone(distance, limits?.maxRadiusCm)
 
+  // The drone's battery now, which goes on changing after a run. A saved log has only its run's samples.
+  // Without the flight server nothing is known about it.
+  const reported = useMissionStore((state) => state.mission.battery)
+  const { lost } = useDroneStatus()
+  const battery = lost ? null : reported === undefined ? latest?.batteryPct : reported
+  // Takeoff is allowed at the minimum itself.
   const batteryTone: MetricTone =
-    !latest || !limits
+    typeof battery !== 'number' || !limits
       ? 'neutral'
-      : latest.batteryPct <= limits.minBatteryPct
+      : battery < limits.minBatteryPct
         ? 'danger'
-        : latest.batteryPct <= limits.minBatteryPct + 10
+        : battery <= limits.minBatteryPct + 10
           ? 'warn'
           : 'neutral'
   const linkTone: MetricTone =
@@ -67,8 +74,8 @@ function Readings({ runId }: { runId: string }) {
       )}
       <Metric
         label="Battery"
-        value={latest ? `${latest.batteryPct}%` : '—'}
-        limit={latest && limits ? `min ${limits.minBatteryPct}%` : undefined}
+        value={typeof battery === 'number' ? `${battery}%` : '—'}
+        limit={typeof battery === 'number' && limits ? `min ${limits.minBatteryPct}%` : undefined}
         note={batteryTone === 'danger' ? 'critical' : batteryTone === 'warn' ? 'low' : undefined}
         tone={batteryTone}
       />
