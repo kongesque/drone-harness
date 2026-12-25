@@ -41,7 +41,8 @@ def test_an_empty_reply_is_the_models_fault_and_a_refused_request_the_servers(ol
     with pytest.raises(OllamaError, match="404: model not found"):
         planner.plan("go", {}, [])
     with pytest.raises(OllamaError, match="does not answer at .* Start it with"):
-        Planner(OllamaClient("http://127.0.0.1:9", timeout=2), model="ollama/x").plan("go", {}, [])
+        # Windows takes about 2 s to say that nothing is there.
+        Planner(OllamaClient("http://127.0.0.1:9", timeout=20), model="ollama/x").plan("go", {}, [])
 
 
 def save_deepseek(path):
