@@ -12,7 +12,7 @@ import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { OUTCOME_LABEL } from '@/lib/labels'
 import { missionTitle } from '@/lib/status'
 import { cn } from '@/lib/utils'
-import { useChatsStore, useRenameMission } from '@/store/chats'
+import { useChatTitle, useChatsStore, useLoadingChat, useRenameMission } from '@/store/chats'
 import { useLayoutStore } from '@/store/layout'
 import { useShownChatId, useVisibleRunIds } from '@/store/live'
 import { goHome } from '@/store/navigation'
@@ -57,10 +57,8 @@ const TRIGGER = cn('group flex min-w-0 items-center rounded-row text-left', FOCU
 export function MissionTitle() {
   const runIds = useVisibleRunIds()
   const chatId = useShownChatId()
-  const opening = useChatsStore((state) => state.opening)
-  const openingTitle = useChatsStore((state) =>
-    state.opening ? state.chats.find((item) => item.id === state.opening)?.title : undefined,
-  )
+  const loading = useLoadingChat()
+  const loadingTitle = useChatTitle(loading ?? undefined)
   const chat = useChatsStore((state) => (chatId ? state.chats.find((item) => item.id === chatId) : undefined))
   const runs = useMissionStore((state) => state.mission.runs)
   const fallback = useMissionStore((state) => missionTitle(state.mission, runIds[0]))
@@ -88,10 +86,10 @@ export function MissionTitle() {
   // While a mission loads its name is already known from the list; nothing else is yet. It keeps
   // the exact shape it will have (the name and the chevron's box), just inert, so nothing in
   // the bar moves when the mission arrives. TopNav keeps it hidden until the name is known.
-  if (opening) {
+  if (loading) {
     return (
       <div className="flex min-w-0 items-center" aria-busy="true">
-        <span className={NAME}>{openingTitle ?? ''}</span>
+        <span className={NAME}>{loadingTitle ?? ''}</span>
         <span aria-hidden className={CHEVRON_BOX}>
           <ChevronDown className="size-4" />
         </span>

@@ -4,6 +4,7 @@ import { fetchChat } from '@/sources/chats'
 import { fetchDroneReading } from '@/sources/drone'
 import { sendCommand } from '@/commands/channel'
 import { create } from 'zustand'
+import type { UiEvent } from '@/events'
 import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
 import { modelChoice, panelOpensItself, useLayoutStore } from './layout'
@@ -32,7 +33,8 @@ export interface LiveStore {
   detect: () => Promise<boolean>
   /**
    * Follows the live stream. The backlog it starts with is the session so far; with `fresh`
-   * its runs are hidden, for New mission. Without, they show, as after a page reload.
+   * its runs are hidden, for New mission. Without, they show, as after a page reload, all at
+   * once: until the backlog has arrived, what was on screen stays there.
    */
   connect: (options?: { fresh?: boolean; onLoaded?: () => void }) => void
   disconnect: () => void
@@ -41,8 +43,13 @@ export interface LiveStore {
 }
 
 let connection: LiveConnection | null = null
+let holdTimer: ReturnType<typeof setTimeout> | undefined
 
 const OPEN_TIMEOUT_MS = 10_000
+/** How long the page before stays on screen while a mission opens, before a loading circle takes over. */
+const LATE_MS = 400
+/** The longest a backlog is held back, so a slow one never hides for long what the drone is doing. */
+const HOLD_MS = 1500
 
 /** `since` while a fresh connection's backlog is still arriving: no run is shown yet. */
 const HIDE_ALL = Number.MAX_SAFE_INTEGER
@@ -60,17 +67,29 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
   },
   connect: (options) => {
     if (get().active) return
-    usePlayerStore.getState().unload()
-    // A new stream starts with session.started, which rebuilds the mission from the server.
-    missionSink.replace([])
+    // The backlog so far, or null once events go straight to the screen.
+    let held: UiEvent[] | null = options?.fresh ? null : []
+    const show = () => {
+      clearTimeout(holdTimer)
+      const events = held ?? []
+      held = null
+      usePlayerStore.getState().unload()
+      // A new stream starts with session.started, which rebuilds the mission from the server.
+      missionSink.replace(events)
+    }
+    clearTimeout(holdTimer)
+    if (held) holdTimer = setTimeout(show, HOLD_MS)
+    else show()
     // The backlog can take several batches. For a fresh mission, hide every run until it has
     // arrived, then hide just the runs it held. `onLoaded` runs once, when it has all arrived.
     let backlogSeq: number | null | undefined
     let loaded = false
     const hideBacklog = () => {
       if (backlogSeq === undefined) return
-      const { lastSeq, runOrder } = useMissionStore.getState().mission
+      const lastSeq = held ? (held.at(-1)?.seq ?? 0) : useMissionStore.getState().mission.lastSeq
       if (backlogSeq !== null && lastSeq < backlogSeq) return
+      if (held) show()
+      const { runOrder } = useMissionStore.getState().mission
       if (options?.fresh && get().since === HIDE_ALL) set({ since: runOrder.length })
       if (!loaded) {
         loaded = true
@@ -82,7 +101,13 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
       hideBacklog()
     })
     connection = new LiveConnection({
-      sink: missionSink,
+      sink: {
+        push: (events) => {
+          if (held) held.push(...events)
+          else missionSink.push(events)
+        },
+        replace: missionSink.replace,
+      },
       onStatus: (status) => set({ status }),
       onBatch: (batch) => {
         hideBacklog()
@@ -95,6 +120,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => ({
     connection.start()
   },
   disconnect: () => {
+    clearTimeout(holdTimer)
     connection?.stop()
     connection = null
     set({ active: false, since: 0 })
@@ -172,6 +198,8 @@ export function useShownChatId(): string | undefined {
  */
 export function newMission(): void {
   const live = useLiveStore.getState()
+  // A mission that is still opening must not take the page back.
+  useChatsStore.setState({ opening: null, openingLate: false })
   if (live.available) {
     if (live.active) live.startMission()
     else live.connect({ fresh: true })
@@ -205,19 +233,31 @@ export async function startRun(instruction: string): Promise<string | null> {
  * Opens a saved mission. The one the server is still adding to opens live, so you can keep
  * flying it; an earlier one opens as it was saved, finished. Resolves with a reason when
  * it could not be opened.
+ *
+ * What is on screen stays until the mission is there and then changes at once: clearing it first
+ * would flash an empty page. `sameView` keeps the message box as it is, for a mission that
+ * is already on screen.
  */
-export async function openChat(id: string): Promise<string | null> {
+export async function openChat(id: string, { sameView = false } = {}): Promise<string | null> {
   const live = useLiveStore.getState()
   const chats = useChatsStore
-  chats.setState({ opening: id, openError: null })
-  // Its run will open the live panel; hold the panel's space while it loads (see RightPanel), so
-  // the conversation appears in place instead of shifting sideways when the panel opens.
-  if (panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
+  // While a loading circle is already shown (a page reload), it stays until the mission is there.
+  chats.setState((s) => ({ opening: id, openError: null, openingLate: s.opening !== null && s.openingLate }))
+  const late = setTimeout(() => chats.setState((s) => (s.opening === id ? { openingLate: true } : s)), LATE_MS)
   // Always clear the loading state, whatever goes wrong.
-  const giveUp = setTimeout(() => chats.setState((s) => (s.opening === id ? { opening: null } : s)), OPEN_TIMEOUT_MS)
+  const close = () => {
+    clearTimeout(late)
+    chats.setState((s) => (s.opening === id ? { opening: null, openingLate: false } : s))
+  }
+  const giveUp = setTimeout(close, OPEN_TIMEOUT_MS)
   const done = () => {
     clearTimeout(giveUp)
-    chats.setState((s) => (s.opening === id ? { opening: null } : s))
+    // The panel comes with the mission, so the conversation appears where it stays.
+    if (chats.getState().opening === id) {
+      if (panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
+      chats.setState((s) => ({ shown: s.shown + 1, opened: s.opened + (sameView ? 0 : 1) }))
+    }
+    close()
   }
   if (live.available && chats.getState().current === id) {
     if (live.active) {
@@ -236,11 +276,13 @@ export async function openChat(id: string): Promise<string | null> {
     // A hold or a landing in its log is over: shown now, it would read as what the drone is doing.
     const events = chat.events.filter((event) => event.type !== 'safety.state')
     usePlayerStore.getState().loadEvents(`chat:${id}`, events)
+    done()
     return null
   } catch (error) {
     return error instanceof Error ? error.message : 'The mission could not be opened.'
   } finally {
-    done()
+    clearTimeout(giveUp)
+    close()
   }
 }
 

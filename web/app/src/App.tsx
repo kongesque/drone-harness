@@ -23,7 +23,7 @@ import { landingFailed } from '@/lib/safety'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useTouch } from '@/lib/viewport'
 import { PanelLeft } from 'lucide-react'
-import { startChatSync, useChatsStore } from '@/store/chats'
+import { startChatSync, useChatsStore, useLoadingChat } from '@/store/chats'
 import { startFollowingServerSession } from '@/store/droneSwitch'
 import { openCurrentRoute, startRouting } from '@/store/navigation'
 import { startAutoOpenLiveSession, startCameraSettingSync, useLayoutStore } from '@/store/layout'
@@ -53,18 +53,22 @@ function MissionView({ loading }: { loading: boolean }) {
   const safety = useMissionStore((state) => state.mission.safety.state)
   const failedLanding = useMissionStore((state) => landingFailed(state.mission.safety.state, state.mission.safety.source))
   const touch = useTouch()
+  const threadKey = useChatsStore((state) => state.shown)
   if (loading) return <ChatLoading />
   return (
     <>
-      <RunThread />
-      <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pb-4 sm:px-6">
-        {runId && <QuestionCard runId={runId} />}
-        <Composer
-          mode="steer"
-          continueChat={live ? undefined : chatId}
-          placeholder={composerPlaceholder(phase, safety, touch, failedLanding)}
-          focusWhen={phase === 'finished'}
-        />
+      <RunThread key={threadKey} />
+      {/* The thread's scrollbar gutter (10 px a side) is kept free here too, so both have the same edges. */}
+      <div className="shrink-0 sm:pointer-fine:px-2.5">
+        <div className="mx-auto w-full max-w-[760px] px-4 pb-4 sm:px-6">
+          {runId && <QuestionCard runId={runId} />}
+          <Composer
+            mode="steer"
+            continueChat={live ? undefined : chatId}
+            placeholder={composerPlaceholder(phase, safety, touch, failedLanding)}
+            focusWhen={phase === 'finished'}
+          />
+        </div>
       </div>
     </>
   )
@@ -73,8 +77,11 @@ function MissionView({ loading }: { loading: boolean }) {
 function App() {
   const hasMission = useHasMission()
   const detected = useLiveStore((state) => state.available !== null)
-  const opening = useChatsStore((state) => state.opening !== null)
-  const missionOpen = hasMission || opening
+  const opening = useChatsStore((state) => state.opening)
+  const shown = useShownChatId()
+  const loading = useLoadingChat() !== null
+  const opened = useChatsStore((state) => state.opened)
+  const missionOpen = hasMission || loading
 
   // Go live if a flight server answers; otherwise stay on New mission. Until the answer
   // (a moment on localhost) the page stays empty rather than flashing New mission.
@@ -96,7 +103,7 @@ function App() {
         }
         // No flight server: there is nothing saved to open, so `/c/<id>` goes to New mission, which
         // says the server is not running.
-        useChatsStore.setState({ opening: null })
+        useChatsStore.setState({ opening: null, openingLate: false })
         useLayoutStore.getState().setRightOpen(false)
         if (window.location.pathname !== '/') window.history.replaceState(null, '', '/')
       })
@@ -149,9 +156,10 @@ function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           {missionOpen && <TopNav />}
           <div className="relative flex min-h-0 flex-1">
-            <main className="relative flex min-w-0 flex-1 flex-col">
+            {/* What is still here while another mission opens is about to go: it takes no more input. */}
+            <main inert={opening !== null && opening !== shown && !loading} className="relative flex min-w-0 flex-1 flex-col">
               {missionOpen ? (
-                <MissionView loading={opening} />
+                <MissionView key={opened} loading={loading} />
               ) : detected ? (
                 <NewMissionPage />
               ) : null}

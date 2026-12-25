@@ -11,7 +11,7 @@ const initialized = events.findIndex((event) => event.type === 'plan.approved')
 describe('layout store', () => {
   beforeEach(() => {
     useMissionStore.getState().replace([])
-    useLayoutStore.setState({ leftOpen: true, rightOpen: false })
+    useLayoutStore.setState({ leftOpen: true, rightOpen: false, panelOff: false })
   })
 
   it('toggles each side independently', () => {
@@ -102,6 +102,18 @@ describe('what the browser remembers', () => {
     expect(tab.useLayoutStore.getState().leftOpen).toBe(false)
     // Off, the old one kept the live panel shut. It opens by itself now.
     expect((await openTab({ autoOpenLivePanel: false })).panelOpensItself()).toBe(true)
+  })
+
+  it('keeps the live panel shut once it was closed by hand, until it is opened by hand', async () => {
+    const tab = await openTab()
+    expect(tab.panelOpensItself()).toBe(true)
+    tab.useLayoutStore.getState().setRightOpen(true)
+    tab.useLayoutStore.getState().toggleRight()
+    expect(tab.panelOpensItself()).toBe(false)
+    const refreshed = await openTab(tab.stored() as object)
+    expect(refreshed.panelOpensItself()).toBe(false)
+    refreshed.useLayoutStore.getState().toggleRight()
+    expect(refreshed.panelOpensItself()).toBe(true)
   })
 
   it('keeps the model and thinking level chosen in the message box', async () => {

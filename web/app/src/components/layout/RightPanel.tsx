@@ -2,7 +2,7 @@ import { StatePanel } from '@/components/state/StatePanel'
 import { useCompact } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
-import { useChatsStore } from '@/store/chats'
+import { useLoadingChat } from '@/store/chats'
 import { useHasMission, useLiveDrone } from '@/store/live'
 
 /**
@@ -16,10 +16,10 @@ export function RightPanel() {
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
   const liveDrone = useLiveDrone()
-  const opening = useChatsStore((state) => state.opening !== null)
-  const open = wanted && hasMission && !opening
+  const loading = useLoadingChat() !== null
+  const open = wanted && hasMission && !loading
   // Keep the chat column steady while loading, with the previous mission's panel hidden.
-  const reserveSpace = wanted && opening && !compact
+  const reserveSpace = wanted && loading && !compact
   return (
     <>
       {compact && open && <div className="absolute inset-0 z-10 bg-overlay" onClick={() => setOpen(false)} aria-hidden />}

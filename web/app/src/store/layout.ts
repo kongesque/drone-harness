@@ -9,8 +9,8 @@ import { useModelsStore } from './models'
 
 /**
  * Which side panels are open, the settings dialog, and what was chosen in the message box. This is a
- * per-viewer convenience, so only the left rail's state, the camera setting, and the model and its
- * thinking level are remembered, and reading or writing storage may fail (private windows, blocked
+ * per-viewer convenience, so only the left rail's state, a live panel turned off, the camera
+ * setting, and the model and its thinking level are remembered, and reading or writing storage may fail (private windows, blocked
  * site data) without breaking anything.
  */
 
@@ -18,18 +18,21 @@ const STORAGE_KEY = 'uav-ui.layout.v1'
 
 interface Remembered {
   leftOpen: boolean
+  /** The live panel was closed by hand beside the conversation: it stays closed until it is opened by hand. */
+  panelOff: boolean
   showLiveCamera: boolean
   model: string | null
   thinking: ThinkingEffort | null
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, showLiveCamera: false, model: null, thinking: null }
+  const remembered: Remembered = { leftOpen: true, panelOff: false, showLiveCamera: false, model: null, thinking: null }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
     if (typeof saved === 'object' && saved !== null) {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
+      if ('panelOff' in saved) remembered.panelOff = saved.panelOff === true
       if ('showLiveCamera' in saved) remembered.showLiveCamera = saved.showLiveCamera === true
       if ('model' in saved && typeof saved.model === 'string') remembered.model = saved.model
       // One the model does not have is passed over wherever it is used (lib/models).
@@ -58,6 +61,8 @@ export interface LayoutStore {
   leftOpen: boolean
   /** Right panel: the live session panel. */
   rightOpen: boolean
+  /** The live panel does not open by itself: it was closed by hand. */
+  panelOff: boolean
   /** Setting: show the real drone's camera in the live panel. The drone sends video while any tab does. */
   showLiveCamera: boolean
   /**
@@ -100,7 +105,7 @@ const remembered = loadRemembered()
  */
 function opensOnAChat(): boolean {
   try {
-    return !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
+    return !remembered.panelOff && !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
   } catch {
     return false
   }
@@ -109,6 +114,7 @@ function opensOnAChat(): boolean {
 export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   leftOpen: remembered.leftOpen,
   rightOpen: opensOnAChat(),
+  panelOff: remembered.panelOff,
   showLiveCamera: remembered.showLiveCamera,
   flightMode: 'sim',
   model: remembered.model,
@@ -140,7 +146,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     set({ leftOpen })
     saveRemembered({ leftOpen })
   },
-  toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
+  toggleRight: () => {
+    const rightOpen = !get().rightOpen
+    set({ rightOpen })
+    // Over the conversation it is a drawer: closing that says nothing about the next time.
+    if (isCompact()) return
+    set({ panelOff: !rightOpen })
+    saveRemembered({ panelOff: !rightOpen })
+  },
   setRightOpen: (rightOpen) => set({ rightOpen }),
 }))
 
@@ -162,9 +175,10 @@ export function startCameraSettingSync(): () => void {
 /**
  * Whether the live panel opens by itself. Not on a screen where it floats over the conversation:
  * there it would cover the steps and the message box, which is where the drone is stopped from.
+ * Nor once it was closed by hand, so the page stays where it was put.
  */
 export function panelOpensItself(): boolean {
-  return !isCompact()
+  return !isCompact() && !useLayoutStore.getState().panelOff
 }
 
 /** What a request to the flight server says about its model: only what was chosen in the message box. */
@@ -178,8 +192,8 @@ export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffo
 /**
  * Opens the live session panel once a run is initialized (see panelOpensItself): the plan
  * is written and, if it needed approval, approved, so the drone is about to move. While the agent
- * is still planning the panel stays shut and the thread shows the thinking dots. Closing the
- * panel by hand sticks until the next run is initialized. Returns an unsubscribe function.
+ * is still planning the panel stays shut and the thread shows the thinking dots. Returns an
+ * unsubscribe function.
  */
 export function startAutoOpenLiveSession(): () => void {
   const initialized = (mission: MissionState) =>
