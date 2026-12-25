@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
-import { ROWS } from '@/components/ui/surface'
 import { cn } from '@/lib/utils'
+
+/** A faint line between the rows of a card, as wide as their text. */
+export const ROWS =
+  "[&>*+*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-[0.5px] [&>*+*]:before:bg-border [&>*+*]:before:content-['']"
 
 /** A card of rows under a small heading, with an optional note below. */
 export function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {

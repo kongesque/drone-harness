@@ -2,14 +2,14 @@ import { useEffect, useId, useState, type FormEvent, type InputHTMLAttributes } 
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Picker } from '@/components/ui/picker'
-import { FOCUS_RING, HOVER_TRANSITION, ROWS } from '@/components/ui/surface'
+import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
 import { Switch } from '@/components/ui/switch'
 import type { ModelInfo, ModelSetup, ProviderInfo } from '@/events/types'
 import { offered } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useModelsStore } from '@/store/models'
-import { Group, Row } from './parts'
+import { Group, Row, ROWS } from './parts'
 
 /** A provider with more models than this shows the ones turned on, and a search for the rest. */
 const LONG_LIST = 10

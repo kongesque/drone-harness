@@ -40,7 +40,3 @@ export const MENU_ITEM = 'relative flex min-h-9 items-center gap-2.5 rounded-row
  */
 export const COMPOSER_FRAME =
   'rounded-composer border-[0.5px] border-border-strong/60 bg-card shadow-[0_2px_8px_-1px_rgb(0_0_0/0.05),0_1px_2px_0_rgb(0_0_0/0.03),0_0_0_1px_var(--composer-ring)]'
-
-/** A faint line between the rows of a card, as wide as their text. */
-export const ROWS =
-  "[&>*+*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-[0.5px] [&>*+*]:before:bg-border [&>*+*]:before:content-['']"
