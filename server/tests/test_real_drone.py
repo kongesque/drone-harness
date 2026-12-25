@@ -661,3 +661,14 @@ def test_an_emergency_stop_during_the_second_takeoff_is_the_last_word(rig, monke
     with pytest.raises(DroneError):
         r.drone.takeoff()
     assert air.sent == ["takeoff", "takeoff", "emergency"]
+
+
+def test_a_takeoff_is_never_sent_again_once_the_wait_is_over(rig, monkeypatch):
+    """A check that comes late must not start the motors after the page said the takeoff failed."""
+    r = rig()
+    air = Air(r, monkeypatch, lost=9)
+    clock = r.drone.tello.get_current_state()["time"]
+    with pytest.raises(DroneError, match="sent no reply"):
+        r.drone.takeoff()
+    r.drone._resend_takeoff(clock, None)
+    assert air.takeoffs() == 2  # the takeoff and its one resend, both during the wait
