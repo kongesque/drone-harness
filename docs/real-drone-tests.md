@@ -96,6 +96,9 @@ Open <http://127.0.0.1:5173>, click **New mission**, and check that the switch s
 
 - Click **New mission** before each flight.
 - Nothing flies until you click **Approve plan**. Read the plan first.
+- **If the drone does not take off, stay back** until the page says the step failed (20 seconds).
+  The server may send the takeoff once more after 5 seconds. To prevent that, press **Esc**. Write
+  "takeoff sent twice" in `notes` when the page says so.
 - After you change the battery: Ctrl+C, wait for the Wi-Fi, check section 3, start again.
 - If the drone is silent for 8 seconds, the page may go back to **Simulator**. Then restart.
 

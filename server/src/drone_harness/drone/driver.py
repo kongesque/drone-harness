@@ -3,7 +3,8 @@
 All flight commands go through `TelloDriver`, which:
 
 - serialises SDK commands (the drone answers one command at a time),
-- uses one attempt per motion command so a slow reply never repeats a move,
+- uses one attempt per motion command so a slow reply never repeats a move; what telemetry shows the
+  drone never got may be sent once more (a takeoff and a landing here, the rest in the executor),
 - keeps the drone alive while it hovers between missions (it lands itself after
   15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
 - can interrupt a move with the SDK `stop` command (hover immediately),
@@ -36,6 +37,9 @@ FLIPS = ("f", "b", "l", "r")
 MIN_MOVE_M, MAX_MOVE_M = 0.2, 5.0
 FRONT_RANGE_M = 1.2      # the front sensor's, on the TT's expansion module
 STALE_AFTER_S = 2.0      # state older than this is not used to fly
+# Every takeoff the TT carried out (59 with telemetry, December 21-25, 2026) ran the motors' clock on and
+# lifted the drone within 1.7 s. With neither after this long, it did not act on the command.
+TAKEOFF_CHECK_S = 5.0
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
 FLOOR_MARGIN_M = 0.1     # a descent may end this far below the lowest height a plan may ask for
@@ -148,6 +152,8 @@ class TelloDriver:
         self._yaw_ref: float | None = None
         self._flying = False
         self._h_offset = 0.0                  # how far `h` read below the ToF after takeoff (Heights)
+        self._takeoff_waits = False           # a takeoff was sent and its reply is awaited
+        self._takeoff_resent = False          # it was sent a second time (see _resend_takeoff)
         self._connected = False
         self._last_command = time.monotonic()
         self._last_state: dict = {}
@@ -359,7 +365,9 @@ class TelloDriver:
         if cancel is not None and cancel.is_set():
             raise DroneError(f"{command}: stopped by the operator before it was sent")
 
-    def _command(self, command: str, timeout: float = 7, cancel: threading.Event | None = None):
+    def _command(self, command: str, timeout: float = 7, cancel: threading.Event | None = None,
+                 waiting: threading.Timer | None = None):
+        """Send a flight command and wait for its "ok". `waiting` starts as the command is sent."""
         with self._flight_link(command):
             self._settle_after_halt()
             self._flush()
@@ -371,6 +379,8 @@ class TelloDriver:
             sent = command if self.short_turns is None else self.short_turns.apply(command)
             if sent != command:
                 self.on_short_turn(command, sent)
+            if waiting is not None:
+                waiting.start()
             try:
                 self.tello.send_control_command(sent, timeout=_seconds(timeout))
             except Exception as exc:
@@ -437,9 +447,9 @@ class TelloDriver:
     def emergency_requested(self) -> bool:
         return self._emergency.is_set()
 
-    def takeoff(self, cancel: threading.Event | None = None):
+    def takeoff(self, cancel: threading.Event | None = None) -> bool:
         """Take off. `cancel` (a hold or a landing) set while mission-pad detection is turned on
-        stops it before the takeoff command."""
+        stops it before the takeoff command. Whether the command had to be sent twice."""
         if self._flying:
             raise DroneError("Already flying")
         if self.short_turns is not None:
@@ -455,7 +465,7 @@ class TelloDriver:
         if cancel is not None and cancel.is_set():
             raise DroneError("Stopped by the operator before the takeoff")
         try:
-            self._command("takeoff", timeout=20)
+            self._send_takeoff(cancel)
         except DroneError as exc:
             # The reply can be lost while the drone takes off. Believing it still landed would turn
             # off the keepalive and make /land do nothing, so unless fresh telemetry shows it on the
@@ -471,7 +481,9 @@ class TelloDriver:
             height = self.height() if self.telemetry_fresh else None
             self.led(0, 255, 0)
             seen = f"it is at {height:.2f} m" if height is not None else "no fresh telemetry shows it landed"
-            raise DroneError(f"{exc}. The drone is treated as flying because {seen}. Type /land to land it.") from exc
+            lost = DroneError(f"{exc}. The drone is treated as flying because {seen}. Type /land to land it.")
+            lost.resent = int(self._takeoff_resent)
+            raise lost from exc
         offset = self._takeoff_offset()
         with self._state_lock:
             if self.emergency_requested:
@@ -479,6 +491,48 @@ class TelloDriver:
             self._h_offset = offset
             self._flying = True
         self.led(0, 255, 0)
+        return self._takeoff_resent
+
+    def _send_takeoff(self, cancel: threading.Event | None):
+        """Send `takeoff` and wait up to 20 s for its "ok". The TT sometimes never gets it (two of 13
+        takeoffs on December 25, 2026), so after TAKEOFF_CHECK_S _resend_takeoff may send it once more,
+        within the same wait. Not in the simulator, which never loses a takeoff."""
+        clock = self._state().get("time")
+        again = None
+        if self.kind == "tt" and clock is not None:
+            again = threading.Timer(TAKEOFF_CHECK_S, self._resend_takeoff, (clock, cancel))
+            again.daemon = True
+        self._takeoff_waits, self._takeoff_resent = True, False
+        try:
+            self._command("takeoff", timeout=20, waiting=again)
+        except DroneError as exc:
+            exc.resent = int(self._takeoff_resent)  # for the step's record
+            raise
+        finally:
+            if again is not None:
+                again.cancel()
+            with self._state_lock:  # a resend under way ends first, and none begins after this
+                self._takeoff_waits = False
+
+    def _resend_takeoff(self, clock: int, cancel: threading.Event | None):
+        """Send a takeoff once more while its reply is awaited, only if the drone never began it: fresh
+        telemetry has it on the ground, and its motors' clock still reads `clock`, as before the takeoff.
+        Not after a reply, a hold, a landing or an emergency stop."""
+        with self._state_lock:
+            stopped = any(e is not None and e.is_set()
+                          for e in (cancel, self._plan_cancel, self._emergency, self._stop))
+            if (stopped or not self._takeoff_waits or self.tello.get_own_udp_object()["responses"]
+                    or not self._on_the_ground() or self._state().get("time") != clock):
+                return
+            try:
+                self.tello.send_command_without_return("takeoff")
+            except Exception as exc:
+                self.notices.append(f"The takeoff could not be sent again: {exc}")
+                return
+            self._takeoff_resent = True
+            if self.emergency_requested:  # it came during the send: it must be the last thing the drone hears
+                self.tello.send_command_without_return("emergency")
+        self.notices.append("The drone did not get the takeoff command, so it was sent again.")
 
     def _start_pads(self):
         """Before a takeoff: a new pad heading anchor, and detection on with the downward camera

@@ -136,7 +136,11 @@ turn never reached the drone, while the state packets kept arriving; a minute la
 the drone's Wi-Fi went silent. A turn whose reply is lost now counts if the heading
 shows it finished, and fails if the heading did not change. A horizontal move with no
 reply counts the same way if the mission pads show the drone at its end (two of six
-`forward 70` lost it on 2026-12-22, and at least one of them had arrived). A `land` with no reply
+`forward 70` lost it on 2026-12-22, and at least one of them had arrived).
+A `takeoff` can go unanswered too: on 2026-12-25 two of 13 never ran the motors, while the state packets kept arriving. On
+the real drone, if it is still on the ground with its motor clock unchanged 5 s after
+`takeoff`, the command is sent once more within the same 20 s wait, unless you pressed
+Esc or typed `/land` or `/kill`. A `land` with no reply
 is judged the same way: a drone coming down is left to land, and one still hovering
 where it was gets `land` once more. The camera retries a failed stream after 2 s,
 then 4, 8, 16 and 30 s, to spare the command link. Every drop so far began within
