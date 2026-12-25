@@ -1,9 +1,10 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reduceAll, type UiEvent } from '@/events'
+import { reduceAll, selectRuns, type UiEvent } from '@/events'
 import { loadFixture } from '@/sources/fixtures'
 import { useLayoutStore } from '@/store/layout'
+import { useLiveStore } from '@/store/live'
 import { useMissionStore } from '@/store/mission'
 import { StatePanel } from './StatePanel'
 
@@ -54,5 +55,48 @@ describe('the live panel', () => {
   it('has a mission pad row only while pads are on', () => {
     expect(panel('real', { missionPads: true })).toContain('Mission pad')
     expect(panel('real')).not.toContain('Mission pad')
+  })
+
+  describe('the battery', () => {
+    const recorded = selectRuns(reduceAll(fixture)).at(-1)?.telemetry.at(-1)?.batteryPct
+    const minimum = limits?.minBatteryPct ?? 0
+    afterEach(() => useLiveStore.setState({ active: false, status: 'closed' }))
+
+    /** The battery row's text once the server has reported these batteries, after the recorded run. */
+    function battery(...reported: (number | null)[]) {
+      panel('real')
+      const { lastSeq } = useMissionStore.getState().mission
+      useMissionStore.getState().push(
+        reported.map((batteryPct, i): UiEvent => ({ type: 'drone.battery', seq: lastSeq + 1 + i, t: 90_000, batteryPct })),
+      )
+      const html = renderToStaticMarkup(<StatePanel liveDrone />)
+      const row = html.slice(html.indexOf('>Battery<') + 1)
+      return row.slice(0, row.indexOf('</dd>')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+    }
+
+    it("is the run's own in a recording", () => {
+      expect(recorded).toBeGreaterThan(0)
+      expect(battery()).toContain(`${recorded}%`)
+    })
+
+    it('is live after a run, and unknown once the drone is offline', () => {
+      expect(battery(65)).toContain('65%')
+      const offline = battery(65, null)
+      expect(offline).toContain('—')
+      expect(offline).not.toContain('%')
+    })
+
+    it('is unknown while the flight server is out of reach', () => {
+      useLiveStore.setState({ active: true, status: 'open' })
+      expect(battery(65)).toContain('65%')
+      useLiveStore.setState({ status: 'reconnecting' })
+      expect(battery(65)).not.toContain('%')
+    })
+
+    it('is critical only below the takeoff minimum', () => {
+      expect(battery(minimum - 1)).toContain('critical')
+      expect(battery(minimum)).toContain('low')
+      expect(battery(minimum)).not.toContain('critical')
+    })
   })
 })

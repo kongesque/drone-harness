@@ -119,7 +119,8 @@ export interface TelemetryPoint {
   t: number
   altitudeCm: number
   yawDeg: number
-  batteryPct: number
+  /** Left out without a recent reading. */
+  batteryPct?: number
   flightState: FlightState
   forwardCm?: number
   rightCm?: number
@@ -230,6 +231,8 @@ export interface MissionState {
   /** Limits changed since the session started; read them with `currentLimits`. */
   limits: SafetyLimits | null
   links: Partial<Record<LinkId, { state: LinkState; latencyMs?: number }>>
+  /** The drone's battery now, null when unknown. Undefined in a saved log, which has only its runs' samples. */
+  battery?: number | null
   preflight: Partial<Record<PreflightCheckId, { state: CheckState; detail?: string }>>
   safety: { state: SafetyState; source?: StopSource; reason?: string; since: number }
   notices: { t: number; level: 'info' | 'warn' | 'error'; text: string; code?: string; runId?: RunId }[]
@@ -441,6 +444,9 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         ...advanced,
         links: { ...advanced.links, [event.link]: { state: event.state, latencyMs: event.latencyMs } },
       }
+
+    case 'drone.battery':
+      return { ...advanced, battery: event.batteryPct }
 
     case 'preflight.check':
       return {

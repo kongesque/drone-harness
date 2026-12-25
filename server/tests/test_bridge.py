@@ -78,6 +78,63 @@ def test_real_drone_link_updates_while_grounded(sim_drone, monkeypatch):
         bridge.close()
 
 
+def test_the_battery_is_live_between_runs_and_unknown_without_state_packets(sim_drone, monkeypatch):
+    """As the driver does, `telemetry` keeps the last packet's battery after packets stop."""
+    sim_drone.kind = "tt"
+    telemetry = {"connected": True, "fresh": True, "battery": 73}
+    monkeypatch.setattr(sim_drone, "telemetry", lambda: dict(telemetry))
+    session = FlightSession(sim_drone)
+    bridge = ContractBridge(session)
+
+    def reported(events):
+        return [e["batteryPct"] for e in events if e["type"] == "drone.battery"]
+
+    def check(events):
+        return [(e["state"], e["detail"]) for e in events
+                if e["type"] == "preflight.check" and e["check"] == "battery"][-1]
+
+    try:
+        wait_for(bridge, lambda events: reported(events) == [73])
+        telemetry["battery"] = 65  # no run is going
+        events = wait_for(bridge, lambda events: reported(events) == [73, 65] and check(events)[1] == "65%")
+        assert check(events) == ("pass", "65%")
+        telemetry["fresh"] = False
+        wait_for(bridge, lambda events: reported(events) == [73, 65, None] and check(events) == ("pending", "Unknown"))
+        telemetry.update(fresh=True, battery=session.envelope.min_battery_pct)  # takeoff is allowed at the minimum
+        wait_for(bridge, lambda events: reported(events)[3:] == [20] and check(events) == ("pass", "20%"))
+        telemetry["battery"] = 19
+        events = wait_for(bridge, lambda events: check(events) == ("fail", "19%"))
+        assert not any(e["type"] == "telemetry.sample" for e in events)
+    finally:
+        session.close()
+        bridge.close()
+
+
+def test_a_sample_without_a_recent_battery_reading_leaves_it_out(bridge, sim_drone, monkeypatch):
+    bridge.mode = "real"
+    telemetry = {**sim_drone.telemetry(), "fresh": True, "battery": 0}
+    monkeypatch.setattr(sim_drone, "telemetry", lambda: dict(telemetry))
+    bridge.session.events.emit("run.started", runId=1, instruction="sample battery", source="dsl")
+
+    def last_sample():
+        bridge.sample()
+        return [e for e in bridge.events_after(0) if e["type"] == "telemetry.sample"][-1]
+
+    assert last_sample()["batteryPct"] == 0  # an empty battery is a reading
+    telemetry["battery"] = None
+    assert "batteryPct" not in last_sample()
+    telemetry.update(battery=59, fresh=False)
+    assert "batteryPct" not in last_sample()
+
+
+def test_the_battery_check_follows_the_simulated_battery(bridge, sim_drone):
+    sim_drone.tello._battery = 15.0
+    events = wait_for(bridge, lambda events: events[-1]["type"] == "preflight.check"
+                      and events[-1]["check"] == "battery")
+    assert (events[-1]["state"], events[-1]["detail"]) == ("fail", "15%")
+    assert [e["batteryPct"] for e in events if e["type"] == "drone.battery"] == [100, 15]
+
+
 def test_a_height_judged_from_h_is_reported_against_the_h_target(bridge, sim_drone, monkeypatch):
     """Over a 40 cm box the ToF reads 0.4 m less than `h`. A climb that loses the ToF is judged from
     `h`: the UI must show that target, not the one 0.4 m lower guessed from the ToF at the start."""

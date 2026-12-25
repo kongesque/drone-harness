@@ -8,6 +8,7 @@ import type { UiEvent, UiEventType } from './types.ts'
 const KNOWN_TYPES: Record<UiEventType, true> = {
   'session.started': true,
   'link.status': true,
+  'drone.battery': true,
   'preflight.check': true,
   'safety.state': true,
   'system.notice': true,
