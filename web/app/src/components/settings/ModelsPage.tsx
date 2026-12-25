@@ -3,22 +3,17 @@ import { ChevronRight, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Picker } from '@/components/ui/picker'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
-import { Switch } from '@/components/ui/switch'
 import type { ModelInfo, ModelSetup, ProviderInfo } from '@/events/types'
 import { offered } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useModelsStore } from '@/store/models'
-import { Group, Row, ROWS } from './parts'
+import { CARD, Group, QuietSwitch, Row, ROW_ACTION } from './parts'
 
 /** A provider with more models than this shows the ones turned on, and a search for the rest. */
 const LONG_LIST = 10
 const MOST_FOUND = 30
 const OTHER = 'other'
-
-/** The same faint line as between rows, under a card's first row while it is open. */
-const LINE_ABOVE =
-  "relative before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:h-[0.5px] before:bg-border before:content-['']"
 
 function Warning({ children }: { children: string }) {
   return (
@@ -30,7 +25,7 @@ function Warning({ children }: { children: string }) {
 
 function Field({ label, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <label className="flex min-h-12 items-center justify-between px-4 py-2">
+    <label className="flex min-h-11 items-center justify-between px-4 py-2">
       <span className="shrink-0">{label}</span>
       <input
         spellCheck={false}
@@ -87,7 +82,7 @@ function ModelRow({ model, onTurn }: { model: ModelInfo; onTurn: (on: boolean) =
         </span>
       }
     >
-      <Switch checked={model.on} onCheckedChange={onTurn} aria-label={model.name} />
+      <QuietSwitch checked={model.on} onCheckedChange={onTurn} aria-label={model.name} />
     </Row>
   )
 }
@@ -145,14 +140,14 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
 
   return (
     <div className="space-y-2">
-      <div className="overflow-hidden rounded-dialog bg-card">
+      <div className={cn(CARD, 'py-0')}>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={contentId}
           onClick={() => setOpen(!open)}
           className={cn(
-            'flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent',
+            'flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent',
             open ? 'rounded-t-dialog' : 'rounded-dialog',
             HOVER_TRANSITION,
             FOCUS_RING,
@@ -185,9 +180,9 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className={cn(ROWS, LINE_ABOVE)}>
+            <div className="pb-1">
               {form ? (
-                <form className={ROWS} onSubmit={(event) => void save(event)}>
+                <form onSubmit={(event) => void save(event)}>
                   <Field
                     label="Address"
                     value={url}
@@ -199,7 +194,7 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
                     onChange={setKey}
                     placeholder={provider.key === 'saved' ? 'Saved' : keyless ? '' : 'None'}
                   />
-                  <div className="flex min-h-12 items-center gap-2 px-4 py-2">
+                  <div className="flex min-h-11 items-center gap-2 px-4 py-2">
                     <Button
                       variant="secondary"
                       className="mr-auto font-normal text-danger"
@@ -220,16 +215,16 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
                 </form>
               ) : (
                 <>
-                  <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
+                  <div className="flex min-h-11 items-center justify-between gap-4 px-4 py-2">
                     <span className="min-w-0 truncate text-text-secondary" title={provider.url}>
                       {provider.url}
                     </span>
-                    <Button variant="secondary" className="font-normal text-text-secondary hover:text-foreground" aria-label={`Edit ${provider.name}`} onClick={edit}>
+                    <Button variant="ghost" className={ROW_ACTION} aria-label={`Edit ${provider.name}`} onClick={edit}>
                       Edit
                     </Button>
                   </div>
                   {long && (
-                    <div className="flex h-12 items-center gap-3 px-4">
+                    <div className="flex h-11 items-center gap-3 px-4">
                       <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                       <input
                         value={query}
@@ -288,7 +283,7 @@ function AddProvider({ presets, onClose }: { presets: ModelSetup['presets']; onC
         )
       }
     >
-      <form className={ROWS} onSubmit={(event) => void connect(event)}>
+      <form onSubmit={(event) => void connect(event)}>
         <Row label="Provider">
           <Picker
             label="Provider"
@@ -310,7 +305,7 @@ function AddProvider({ presets, onClose }: { presets: ModelSetup['presets']; onC
           />
         )}
         <KeyField value={key} onChange={setKey} placeholder={known?.needsKey ? '' : 'Optional'} />
-        <div className="flex min-h-12 items-center justify-end gap-2 px-4 py-2">
+        <div className="flex min-h-11 items-center justify-end gap-2 px-4 py-2">
           <Button variant="ghost" className="font-normal" onClick={onClose}>
             Cancel
           </Button>
@@ -384,7 +379,7 @@ export function ModelsPage() {
       {adding ? (
         <AddProvider presets={setup.presets} onClose={() => setAdding(false)} />
       ) : (
-        <Button variant="secondary" className="font-normal" onClick={() => {
+        <Button variant="ghost" className="ml-1 font-normal" onClick={() => {
             setBefore(setup.providers.map(({ id }) => id))
             setAdding(true)
           }}

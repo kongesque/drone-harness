@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { sendCommand } from '@/commands/channel'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
-import { Cpu, Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
+import { X } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Picker } from '@/components/ui/picker'
 import { DIALOG_SURFACE, FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
-import { Switch } from '@/components/ui/switch'
 import { useDroneReading } from '@/hooks/useDroneReading'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
 import { useLimits } from '@/hooks/useLimits'
@@ -19,14 +18,14 @@ import { useChatsStore } from '@/store/chats'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore, type SettingsPage } from '@/store/layout'
 import { ModelsPage } from './ModelsPage'
-import { Group, Row } from './parts'
+import { Group, QuietSwitch, Row, ROW_ACTION } from './parts'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
-const PAGES: { id: SettingsPage; label: string; icon: LucideIcon }[] = [
-  { id: 'general', label: 'General', icon: Settings },
-  { id: 'models', label: 'Models', icon: Cpu },
-  { id: 'drone', label: 'Drone', icon: Drone },
-  { id: 'safety', label: 'Safety', icon: ShieldCheck },
+const PAGES: { id: SettingsPage; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'models', label: 'Models' },
+  { id: 'drone', label: 'Drone' },
+  { id: 'safety', label: 'Safety' },
 ]
 
 function ThemePicker() {
@@ -48,9 +47,9 @@ function DeleteAllRow() {
   return (
     <Row label="Delete all missions">
       <Button
-        variant="secondary"
+        variant="ghost"
         aria-label="Delete all missions"
-        className="font-normal text-text-secondary hover:text-danger disabled:text-muted-foreground"
+        className={cn(ROW_ACTION, 'hover:text-danger')}
         disabled={none}
         onClick={() => setConfirming(true)}
       >
@@ -71,7 +70,7 @@ function General() {
           <ThemePicker />
         </Row>
         <Row label="Show live camera">
-          <Switch checked={showLiveCamera} onCheckedChange={setShowLiveCamera} aria-label="Show live camera" />
+          <QuietSwitch checked={showLiveCamera} onCheckedChange={setShowLiveCamera} aria-label="Show live camera" />
         </Row>
       </Group>
       <MissionPads />
@@ -94,7 +93,7 @@ function ResetRow({ onDeclined }: { onDeclined: (reason: string | null) => void 
   }
   return (
     <Row label="Reset simulator">
-      <Button variant="secondary" aria-label="Reset simulator" className="font-normal text-text-secondary hover:text-foreground" disabled={resetting} onClick={() => void reset()}>
+      <Button variant="ghost" aria-label="Reset simulator" className={ROW_ACTION} disabled={resetting} onClick={() => void reset()}>
         {resetting ? 'Resetting…' : 'Reset'}
       </Button>
     </Row>
@@ -213,7 +212,7 @@ function MissionPads() {
       }
     >
       <Row label="Measure moves with pads">
-        <Switch
+        <QuietSwitch
           checked={pads === true}
           disabled={pads === undefined}
           onCheckedChange={(checked) => void change({ missionPads: checked })}
@@ -240,7 +239,7 @@ function Safety() {
         }
       >
         <Row label="Approve each plan">
-          <Switch
+          <QuietSwitch
             checked={approve !== false}
             disabled={approve === undefined}
             onCheckedChange={(checked) => void change({ approvePlans: checked })}
@@ -256,7 +255,7 @@ function Safety() {
           <LimitRow key={limit.key} limit={limit} limits={limits} change={change} />
         ))}
         <Row label="Allow flips">
-          <Switch
+          <QuietSwitch
             checked={flips === true}
             disabled={flips === undefined}
             onCheckedChange={(checked) => void change({ allowFlips: checked })}
@@ -313,29 +312,20 @@ export function SettingsDialog() {
         )}
       >
         {/* On wide screens its first item sits on the title's line. */}
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-b-0 sm:pt-7 sm:pr-0">
-          {PAGES.map(({ id, label, icon: Icon }) => (
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-44 sm:flex-col sm:gap-0.5 sm:border-b-0 sm:pt-7 sm:pr-0">
+          {PAGES.map(({ id, label }) => (
             <button
               key={id}
               type="button"
               aria-current={page === id ? 'page' : undefined}
               onClick={() => setPage(id)}
               className={cn(
-                'group flex h-9 flex-1 items-center justify-center gap-1.5 rounded-row px-1.5 text-left hover:bg-accent sm:w-full sm:flex-none sm:justify-start sm:gap-3 sm:px-3',
+                'flex h-9 flex-1 items-center justify-center rounded-row px-1.5 text-left hover:bg-accent sm:w-full sm:flex-none sm:justify-start sm:px-3',
                 HOVER_TRANSITION,
                 FOCUS_RING,
                 page === id ? 'bg-accent' : 'text-text-secondary hover:text-foreground',
               )}
             >
-              <Icon
-                className={cn(
-                  // Four words fill a phone's row by themselves.
-                  'size-4 shrink-0 group-hover:text-foreground max-sm:hidden',
-                  HOVER_TRANSITION,
-                  page === id ? 'text-foreground' : 'text-muted-foreground',
-                )}
-                aria-hidden
-              />
               {label}
             </button>
           ))}
@@ -345,7 +335,7 @@ export function SettingsDialog() {
             room is kept on every page, so nothing shifts when one needs it. On a phone the lit tab is
             the title, and the close button ends the row of tabs. */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <DialogTitle className="shrink-0 pt-6 text-lg font-medium max-sm:sr-only sm:px-8 sm:pt-8 sm:pb-6">
+          <DialogTitle className="shrink-0 pt-6 text-base leading-7 font-medium max-sm:sr-only sm:px-8 sm:pt-8 sm:pb-5">
             {PAGES.find((p) => p.id === page)?.label}
           </DialogTitle>
           <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto pt-5 pr-2.5 pb-6 pl-5 [scrollbar-gutter:stable] sm:pt-0 sm:pr-[calc(2rem-10px)] sm:pb-8 sm:pl-8">
