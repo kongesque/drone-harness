@@ -510,3 +510,154 @@ def test_the_server_keeps_the_fault_to_the_drone_it_started_on(monkeypatch, tmp_
     assert cli.main(["--port", "0", "--test-short-turns"]) == 0
     cut = "the first 2 turns after each takeoff are cut to 60%"
     assert seen == [("sim", "llm_replan", cut), ("tt", "rule_based", "None"), ("sim", "llm_replan", cut)]
+
+
+# ---- a takeoff the drone never got -------------------------------------------------------------------
+CHECK_S, WAIT_S = 0.15, 0.8  # in real time, for the driver's 5 s and 20 s
+
+
+class Air:
+    """The Wi-Fi between a rig and its drone, waiting for replies as djitellopy does. Of the takeoffs sent, the
+    first `lost` never arrive; `lost_reply` lets them arrive and drops only the "ok"."""
+
+    def __init__(self, r, monkeypatch, lost=1, lost_reply=False):
+        self.r, self.lost, self.lost_reply, self.sent, self.waiting = r, lost, lost_reply, [], threading.Event()
+        self.fly = r.sim.send_control_command
+        self.pass_on = r.sim.send_command_without_return
+        monkeypatch.setattr("drone_harness.drone.driver.TAKEOFF_CHECK_S", CHECK_S)
+        r.drone.tello.send_control_command = self.send_and_wait
+        r.drone.tello.send_command_without_return = self.send
+
+    def takeoff(self):
+        self.sent.append("takeoff")
+        if len(self.sent) > self.lost:
+            threading.Thread(target=self._take_off, daemon=True).start()
+
+    def _take_off(self):
+        self.fly("takeoff", 20)
+        if not self.lost_reply:
+            self.r.drone.tello.get_own_udp_object()["responses"].append(b"ok")
+
+    def send(self, command):
+        if command == "takeoff":
+            self.takeoff()
+        else:
+            self.sent.append(command)
+            self.pass_on(command)
+
+    def send_and_wait(self, command, timeout=7):
+        if command != "takeoff":
+            return self.fly(command, timeout)
+        self.takeoff()
+        self.waiting.set()
+        replies, deadline = self.r.drone.tello.get_own_udp_object()["responses"], time.monotonic() + WAIT_S
+        while not replies:
+            if time.monotonic() > deadline:
+                raise Exception("Aborting command 'takeoff'. Did not receive a response after 20 seconds")
+            time.sleep(0.01)
+        reply = replies.pop(0).decode()
+        if "ok" not in reply:
+            raise Exception(f"Command 'takeoff' was unsuccessful for 2 tries. Latest response:\t'{reply}'")
+        return True
+
+    def takeoffs(self):
+        return self.sent.count("takeoff")
+
+
+def test_a_takeoff_the_drone_never_got_is_sent_once_more(rig, monkeypatch):
+    """Two of 13 takeoffs on December 25, 2026: 20 s on the ground, motors off, telemetry arriving."""
+    r = rig(PLAN)
+    air = Air(r, monkeypatch)
+    r.fly()
+    wait_idle(r.session)
+    step = r.session.run.to_dict()["steps"][0]
+    assert r.session.run.result == "completed" and air.takeoffs() == 2
+    assert step["status"] == "verified" and step["resends"] == 1
+    assert step["reason"].startswith("The drone did not get the command, so it was sent again. Took off.")
+    r.until(lambda: any("takeoff command, so it was sent again" in e["text"] for e in r.events("system.notice")))
+    assert [e["kind"] for e in r.events("correction.chosen")][0] == "resend"
+
+
+def test_a_takeoff_lost_twice_fails_on_the_ground(rig, monkeypatch):
+    r = rig(PLAN)
+    air = Air(r, monkeypatch, lost=9)
+    r.fly()
+    wait_idle(r.session)
+    run = r.session.run.to_dict()
+    assert run["result"] == "failed" and air.takeoffs() == 2 and not r.drone.flying
+    assert run["summary"].endswith("the drone sent no reply within 20 s. The drone is on the ground.")
+    assert run["steps"][0]["resends"] == 1
+
+
+def test_a_takeoff_that_arrived_is_sent_once(rig, monkeypatch):
+    r = rig(PLAN)
+    air = Air(r, monkeypatch, lost=0)
+    r.fly()
+    wait_idle(r.session)
+    assert r.session.run.result == "completed" and air.takeoffs() == 1
+    assert r.session.run.to_dict()["steps"][0]["resends"] == 0
+
+
+def test_a_takeoff_whose_reply_is_lost_is_not_sent_again(rig, monkeypatch):
+    r = rig()
+    air = Air(r, monkeypatch, lost=0, lost_reply=True)
+    with pytest.raises(DroneError, match="treated as flying"):
+        r.drone.takeoff()
+    assert air.takeoffs() == 1 and r.drone.flying
+
+
+@pytest.mark.parametrize("stop", ["hold", "land", "kill"])
+def test_a_lost_takeoff_is_not_sent_again_after_a_stop(rig, monkeypatch, stop):
+    r = rig(PLAN)
+    air = Air(r, monkeypatch)
+    r.fly()
+    assert air.waiting.wait(5)
+    assert r.send("safety.stop", action=stop)[0]
+    wait_idle(r.session)
+    assert air.takeoffs() == 1 and not r.sim.truth()["flying"]
+
+
+@pytest.mark.parametrize("doubt", ["motors", "height", "telemetry", "no clock", "reply"])
+def test_a_takeoff_is_not_sent_again_unless_the_drone_surely_never_began_it(rig, monkeypatch, doubt):
+    r = rig()
+    air = Air(r, monkeypatch)
+    read = r.drone.tello.get_current_state
+    old = read()
+    packets = [old]
+
+    def state():
+        if not air.waiting.is_set() and doubt != "no clock":
+            packets.append(read())
+            return packets[-1]
+        if doubt == "telemetry":
+            return packets[-1]  # no packet arrives any more: the latest one stays
+        changed = {"motors": {"time": old["time"] + 1}, "height": {"tof": 45, "h": 30}}.get(doubt, {})
+        return {k: v for k, v in {**read(), **changed}.items() if k != "time" or doubt != "no clock"}
+
+    monkeypatch.setattr("drone_harness.drone.driver.STALE_AFTER_S", CHECK_S / 3)
+    monkeypatch.setattr(r.drone.tello, "get_current_state", state)
+    if doubt == "reply":  # it refused just before the check
+        timer = threading.Timer(CHECK_S / 2, r.drone._resend_takeoff, (old["time"], None))
+        monkeypatch.setattr(r.drone, "_command", lambda *a, **k: (
+            air.takeoff(), r.drone.tello.get_own_udp_object()["responses"].append(b"error"), timer.start(), timer.join()))
+        r.drone._send_takeoff(None)
+    else:
+        with pytest.raises(DroneError, match="sent no reply"):
+            r.drone.takeoff()
+    assert air.takeoffs() == 1
+
+
+def test_an_emergency_stop_during_the_second_takeoff_is_the_last_word(rig, monkeypatch):
+    r = rig()
+    air = Air(r, monkeypatch, lost=9)
+    send = r.drone.tello.send_command_without_return
+
+    def kill_meanwhile(command):
+        if command == "takeoff":
+            r.drone._emergency.set()  # emergency() on another thread, its own command sent just before this one
+        send(command)
+
+    r.drone.tello.send_command_without_return = kill_meanwhile
+    with pytest.raises(DroneError):
+        r.drone.takeoff()
+    assert air.sent == ["takeoff", "takeoff", "emergency"]

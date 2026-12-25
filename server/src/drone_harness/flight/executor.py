@@ -630,8 +630,7 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         return StepResult(step, "verified", f"Logged: {a[0]}")
     if n == "tk":
         took_off = not drone.flying
-        if took_off:
-            drone.takeoff(cancel)
+        resent = took_off and bool(drone.takeoff(cancel))
         before = None if cancel.is_set() else _start_heights(drone, cancel)
         if cancel.is_set():
             # Held while taking off (the TT cannot abort a takeoff) or while waiting for the ToF:
@@ -643,10 +642,12 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         fix = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel) if took_off else None
         centred = _centre(drone, fix, a[0], cancel) if fix is not None and not cancel.is_set() else ""
         result = _check_height(drone, step, a[0], before, cancel, fixes)
-        result.reason = ("Took off. " if took_off else "Already flying. ") + result.reason + centred
+        result.reason = ((RESENT if resent else "") + ("Took off. " if took_off else "Already flying. ")
+                         + result.reason + centred)
+        result.resent = int(resent)
         if cancel.is_set() and result.status != "cancelled":
             return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
-                              result.observed, result.corrected)
+                              result.observed, result.corrected, result.resent)
         return result
     if n in ("ld", "rtl"):
         if n == "rtl":
