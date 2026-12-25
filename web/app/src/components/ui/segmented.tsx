@@ -5,8 +5,8 @@ import { FOCUS_RING, HOVER_TRANSITION } from './surface'
 
 /**
  * A choice of two, side by side: a sunken track, and a raised pill that slides smoothly to the
- * chosen side, with no bounce. The pill is as tall as the track and as wide as its own label, so it
- * is measured. Both sides look the same when chosen.
+ * chosen side, with no bounce. The pill sits 2 px inside the track and is as wide as its own label,
+ * so it is measured. Both sides look the same when chosen.
  */
 export function Segmented<T extends string>({
   label,
@@ -46,7 +46,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       orientation="horizontal"
       className={cn(
-        'relative flex h-8 w-fit items-center rounded-full bg-[var(--track)] shadow-[var(--track-shadow)]',
+        'relative flex h-9 w-fit items-center rounded-full p-0.5 bg-[var(--track)] shadow-[var(--track-shadow)]',
         className,
       )}
     >
@@ -54,7 +54,7 @@ export function Segmented<T extends string>({
         <span
           aria-hidden
           style={pill}
-          className="pointer-events-none absolute inset-y-0 rounded-full bg-[var(--pill)] shadow-[var(--pill-shadow)] transition-[left,width] duration-200 ease-soft motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-0.5 rounded-full bg-[var(--pill)] shadow-[var(--pill-shadow)] transition-[left,width] duration-200 ease-soft motion-reduce:transition-none"
         />
       )}
       {options.map(({ value, label, Icon }) => (
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
           key={value}
           value={value}
           className={cn(
-            'relative z-10 flex h-8 items-center justify-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground data-[state=checked]:text-foreground sm:px-3',
+            'relative z-10 flex h-8 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs text-[var(--track-text)] hover:text-foreground data-[state=checked]:text-[var(--pill-text)] sm:pr-3.5 sm:text-[0.875rem]',
             HOVER_TRANSITION,
             FOCUS_RING,
           )}

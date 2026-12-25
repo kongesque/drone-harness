@@ -112,7 +112,9 @@
   --track: #ededed;
   --track-shadow: inset 0 0 0 0.5px rgb(23 23 23 / 0.08), inset 0 1px 2px rgb(23 23 23 / 0.06);
   --pill: #ffffff;
-  --pill-shadow: 0 0 0 0.5px rgb(23 23 23 / 0.12), 0 1px 3px rgb(23 23 23 / 0.14);
+  --pill-shadow: 0 0 0 0.5px rgb(23 23 23 / 0.12), 0 1px 2px rgb(23 23 23 / 0.14);
+  --pill-text: #262626;
+  --track-text: #666666;
 }
 
 .dark {
@@ -154,11 +156,14 @@
   --danger-fill: oklch(0.55 0.2 25);
   --safety: oklch(0.75 0.12 235);
 
-  --track: #151515;
-  --track-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 1px 2px rgb(0 0 0 / 0.35);
-  --pill: #262626;
+  /* The pill is the color of the card around the track, so only its lit edge lifts it. */
+  --track: #171717;
+  --track-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.17);
+  --pill: #1f1f1f;
   --pill-shadow:
-    inset 0 0 0 0.5px rgb(245 245 245 / 0.12), inset 0 1px 0 rgb(245 245 245 / 0.09), 0 1px 2px rgb(0 0 0 / 0.5);
+    inset 0 1px 0 rgb(245 245 245 / 0.05), inset 0 0 0 1px rgb(245 245 245 / 0.055), 0 1px 1px rgb(0 0 0 / 0.28);
+  --pill-text: #dedede;
+  --track-text: #969696;
 }
 
 @layer base {
