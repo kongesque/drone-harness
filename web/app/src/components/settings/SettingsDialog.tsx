@@ -50,7 +50,7 @@ function DeleteAllRow() {
       <Button
         variant="secondary"
         aria-label="Delete all missions"
-        className="font-normal text-danger disabled:text-muted-foreground"
+        className="font-normal text-text-secondary hover:text-danger disabled:text-muted-foreground"
         disabled={none}
         onClick={() => setConfirming(true)}
       >
@@ -94,7 +94,7 @@ function ResetRow({ onDeclined }: { onDeclined: (reason: string | null) => void 
   }
   return (
     <Row label="Reset simulator">
-      <Button variant="secondary" aria-label="Reset simulator" className="font-normal" disabled={resetting} onClick={() => void reset()}>
+      <Button variant="secondary" aria-label="Reset simulator" className="font-normal text-text-secondary hover:text-foreground" disabled={resetting} onClick={() => void reset()}>
         {resetting ? 'Resetting…' : 'Reset'}
       </Button>
     </Row>
@@ -313,7 +313,7 @@ export function SettingsDialog() {
         )}
       >
         {/* On wide screens its first item sits on the title's line. */}
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-r-[0.5px] sm:border-b-0 sm:pt-7 sm:pr-3">
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-b-0 sm:pt-7 sm:pr-0">
           {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -324,7 +324,7 @@ export function SettingsDialog() {
                 'group flex h-9 flex-1 items-center justify-center gap-1.5 rounded-row px-1.5 text-left hover:bg-accent sm:w-full sm:flex-none sm:justify-start sm:gap-3 sm:px-3',
                 HOVER_TRANSITION,
                 FOCUS_RING,
-                page === id ? 'bg-accent font-medium' : 'text-text-secondary hover:text-foreground',
+                page === id ? 'bg-accent' : 'text-text-secondary hover:text-foreground',
               )}
             >
               <Icon

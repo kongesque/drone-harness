@@ -9,12 +9,16 @@ import { offered } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout'
 import { useModelsStore } from '@/store/models'
-import { Group, Row } from './parts'
+import { Group, Row, ROWS } from './parts'
 
 /** A provider with more models than this shows the ones turned on, and a search for the rest. */
 const LONG_LIST = 10
 const MOST_FOUND = 30
 const OTHER = 'other'
+
+/** The same faint line as between rows, under a card's first row while it is open. */
+const LINE_ABOVE =
+  "relative before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:h-[0.5px] before:bg-border before:content-['']"
 
 function Warning({ children }: { children: string }) {
   return (
@@ -181,9 +185,9 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="divide-y-[0.5px] divide-border border-t-[0.5px] border-border">
+            <div className={cn(ROWS, LINE_ABOVE)}>
               {form ? (
-                <form className="divide-y-[0.5px] divide-border" onSubmit={(event) => void save(event)}>
+                <form className={ROWS} onSubmit={(event) => void save(event)}>
                   <Field
                     label="Address"
                     value={url}
@@ -220,7 +224,7 @@ function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen
                     <span className="min-w-0 truncate text-text-secondary" title={provider.url}>
                       {provider.url}
                     </span>
-                    <Button variant="secondary" className="font-normal" aria-label={`Edit ${provider.name}`} onClick={edit}>
+                    <Button variant="secondary" className="font-normal text-text-secondary hover:text-foreground" aria-label={`Edit ${provider.name}`} onClick={edit}>
                       Edit
                     </Button>
                   </div>
@@ -284,7 +288,7 @@ function AddProvider({ presets, onClose }: { presets: ModelSetup['presets']; onC
         )
       }
     >
-      <form className="divide-y-[0.5px] divide-border" onSubmit={(event) => void connect(event)}>
+      <form className={ROWS} onSubmit={(event) => void connect(event)}>
         <Row label="Provider">
           <Picker
             label="Provider"
@@ -325,7 +329,7 @@ function DefaultModel({ setup }: { setup: ModelSetup }) {
   return (
     <Group
       label="Missions"
-      note={problem ? <Warning>{problem}</Warning> : 'You can pick another model in the message box.'}
+      note={problem && <Warning>{problem}</Warning>}
     >
       <Row label="Default">
         <Picker
