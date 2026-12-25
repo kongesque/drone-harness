@@ -7,6 +7,7 @@ All flight commands go through `TelloDriver`, which:
   drone never got may be sent once more (a takeoff and a landing here, the rest in the executor),
 - keeps the drone alive while it hovers between missions (it lands itself after
   15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
+- notices when the drone landed itself anyway, so the next plan starts from the ground,
 - can interrupt a move with the SDK `stop` command (hover immediately),
 - sends nothing of a plan any more once it is cancelled, or once the battery is at the landing
   level (see `flying_plan`),
@@ -40,6 +41,10 @@ STALE_AFTER_S = 2.0      # state older than this is not used to fly
 # Every takeoff the TT carried out (59 with telemetry, December 21-25, 2026) ran the motors' clock on and
 # lifted the drone within 1.7 s. With neither after this long, it did not act on the command.
 TAKEOFF_CHECK_S = 5.0
+# A drone that landed itself (the TT does after 15 s without a command) counts as landed once its state
+# packets have shown it on the ground with its motors' clock stopped for this long. The clock ticks every
+# second in flight: it never stood still in the air in the 29 flight logs of December 21-25, 2026.
+LANDED_CHECK_S = 3.0
 AIRBORNE_M = 0.2         # a height above this after a failed takeoff means the drone took off anyway
 CEILING_MARGIN_M = 0.2   # a climb may end this far above the altitude limit (the height tolerance)
 FLOOR_MARGIN_M = 0.1     # a descent may end this far below the lowest height a plan may ask for
@@ -154,6 +159,7 @@ class TelloDriver:
         self._h_offset = 0.0                  # how far `h` read below the ToF after takeoff (Heights)
         self._takeoff_waits = False           # a takeoff was sent and its reply is awaited
         self._takeoff_resent = False          # it was sent a second time (see _resend_takeoff)
+        self._down_since: tuple[int, float] | None = None  # see _landed_itself
         self._connected = False
         self._last_command = time.monotonic()
         self._last_state: dict = {}
@@ -632,6 +638,20 @@ class TelloDriver:
         readings = [v for v in (heights.tof, heights.raw_h) if v is not None]
         return bool(readings) and max(readings) <= AIRBORNE_M
 
+    def _landed_itself(self) -> bool:
+        """Whether a drone believed to fly stands on the ground with its motors off: every reading over
+        LANDED_CHECK_S had it on the ground and the motors' clock at the same second. Timed from packet to
+        packet, so telemetry that stopped proves nothing. For the keepalive loop, between commands."""
+        with self._state_lock:
+            down, clock = self._on_the_ground(), self._state().get("time")
+            packet_at = self._last_state_change
+        if not down or clock is None:
+            self._down_since = None
+            return False
+        if self._down_since is None or self._down_since[0] != clock:
+            self._down_since = (clock, packet_at)
+        return packet_at - self._down_since[1] >= LANDED_CHECK_S
+
     def _landed(self, notice: str):
         with self._state_lock:
             self._flying = False
@@ -1061,6 +1081,10 @@ class TelloDriver:
     def _keepalive_loop(self):
         while not self._stop.wait(min(0.5, self.keepalive_s / 2)):
             if not self._flying or self._lock.locked():
+                self._down_since = None
+                continue
+            if self.kind == "tt" and self._landed_itself():
+                self._landed("The drone landed by itself. It is on the ground.")
                 continue
             if time.monotonic() - self._last_command < self.keepalive_s:
                 continue
