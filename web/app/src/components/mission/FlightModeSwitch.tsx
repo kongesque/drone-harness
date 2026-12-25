@@ -1,11 +1,17 @@
-import { Drone, Monitor } from 'lucide-react'
+import { createLucideIcon, Drone } from 'lucide-react'
 import { Segmented } from '@/components/ui/segmented'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore } from '@/store/layout'
 
+/** A small computer: a screen over its base. */
+const Simulator = createLucideIcon('simulator', [
+  ['rect', { x: '4', y: '3.5', width: '16', height: '12.5', rx: '3', key: 'screen' }],
+  ['path', { d: 'M2 20.5h20', key: 'base' }],
+])
+
 const OPTIONS = [
   { value: 'real', label: 'Drone', Icon: Drone },
-  { value: 'sim', label: 'Simulator', Icon: Monitor },
+  { value: 'sim', label: 'Simulator', Icon: Simulator },
 ] as const
 
 /**

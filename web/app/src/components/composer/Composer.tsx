@@ -286,7 +286,8 @@ export function Composer({
           {/* Closer on a phone, where the row is full. */}
           <div className="flex items-center gap-1 sm:gap-2">
             {plus}
-            <FlightModeSwitch />
+            {/* 4 px taller than the round buttons; its pill is their height, so the row stays theirs. */}
+            <FlightModeSwitch className="-my-0.5" />
             <div className="min-w-0 flex-1" />
             {model}
             {send}
