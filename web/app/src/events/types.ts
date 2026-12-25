@@ -193,7 +193,7 @@ interface Base {
 /** First event of a stream. A UI that receives it discards any previous state. */
 /** `instant` answers at once; the others let the model reason first, for longer each step. */
 /** `auto` leaves it to the model; `on` is for a model with no finer choice. A model has only some of these. */
-export type ThinkingEffort = 'instant' | 'auto' | 'low' | 'medium' | 'high' | 'on' | 'max'
+export type ThinkingEffort = 'instant' | 'auto' | 'minimal' | 'low' | 'medium' | 'high' | 'on' | 'xhigh' | 'max'
 
 export interface SessionStartedEvent extends Base {
   type: 'session.started'

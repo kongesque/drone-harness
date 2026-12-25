@@ -56,7 +56,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). The flight server ignores `strategy` and `faultId`: its own `--strategy` option decides; `scenarioId` may name a preset. `run.start` and `user.message` take an optional `model` (`{ id }`: one that is turned on) and `thinking` (`instant`, `auto`, `low`, `medium`, `high`, `on` or `max`) for that run. A model that does not have that level gets the nearest one it has. |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). The flight server ignores `strategy` and `faultId`: its own `--strategy` option decides; `scenarioId` may name a preset. `run.start` and `user.message` take an optional `model` (`{ id }`: one that is turned on) and `thinking` (`instant`, `auto`, `minimal`, `low`, `medium`, `high`, `on`, `xhigh` or `max`) for that run. A model that does not have that level gets the nearest one it has. |
 | `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
 | `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |

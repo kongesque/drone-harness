@@ -40,7 +40,7 @@ from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, com
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.flight.limits import ui_limits
 from drone_harness.mission import MAX_RECOVERIES, PRESETS, Busy, FlightSession
-from drone_harness.planner.llm import EFFORTS
+from drone_harness.planner.thinking import LEVELS
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -745,7 +745,7 @@ class ContractBridge:
         s = self.session
         kind = message.get("type")
         thinking = message.get("thinking")
-        if thinking is not None and thinking not in EFFORTS:
+        if thinking is not None and thinking not in LEVELS:
             return False, "Unknown thinking level."
         model = message.get("model")
         if model is not None:

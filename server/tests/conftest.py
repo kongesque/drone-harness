@@ -115,12 +115,13 @@ def ollama(monkeypatch):
 
 
 class StubProvider:
-    """A service with an OpenAI-compatible API, at `url` + /v1. It refuses the settings in `refuses`."""
+    """A service with an OpenAI-compatible API, at `url` + /v1. It refuses the settings in `refuses`:
+    a message, or a function from the value to one."""
 
     def __init__(self):
         self.requests, self.replies = [], []
         self.models = [{"id": "small"}, {"id": "large", "name": "Large One"}, {"id": "text-embedding-1"}]
-        self.key, self.refuses = "sk-right", {}
+        self.key, self.refuses, self.native = "sk-right", {}, None
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -142,6 +143,8 @@ class StubProvider:
                 return False
 
             def do_GET(self):
+                if self.path == "/api/v1/models" and stub.native:  # LM Studio's own
+                    return self._send(stub.native)
                 if self.path != "/v1/models":
                     return self._send({"error": "not here"}, 404)
                 self._refused() or self._send({"object": "list", "data": stub.models})
@@ -152,7 +155,9 @@ class StubProvider:
                 if self._refused():
                     return
                 for name, message in stub.refuses.items():
-                    if name in body:
+                    if callable(message) and name in body:
+                        message = message(body[name])
+                    if name in body and message:
                         return self._send({"error": {"message": message}}, 400)
                 reply = stub.replies.pop(0) if stub.replies else "tk(1);ld;"
                 self._send({"id": "1", "object": "chat.completion", "created": 1, "model": body["model"],

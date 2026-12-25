@@ -44,9 +44,13 @@ UI, in **Settings, Models**. No restart is needed.
 
 The server asks the provider for its models, and refuses a wrong key or address at once. Each model has a
 switch: only those turned on are in the message box's menu. A provider with more than 10 models starts
-with all of them off. **Thinking** in that menu shows only the levels the model has: DeepSeek has Instant,
-Low, High and Max, and Gemma has Off and On. The providers and keys are kept in `providers.json` in this
-folder, which git ignores and only its owner can read. No key is ever sent to the web UI.
+with all of them off. The providers and keys are kept in `providers.json` in this folder, which git
+ignores and only its owner can read. No key is ever sent to the web UI.
+
+**Thinking** in that menu shows only the levels the model has: DeepSeek has Instant, Low, High and Max,
+and Gemma has Off and On. DeepSeek, OpenRouter, Ollama and LM Studio list them. OpenAI, Gemini and other
+services do not, so their models start with the usual ones. When such a service refuses a level, the
+server uses the nearest one the model takes, and from then on the menu shows only what is left.
 
 The evaluation uses the DeepSeek key and the Ollama address saved there too.
 

@@ -8,9 +8,10 @@ import { keepOffered } from '@/lib/models'
 import { useModelsStore } from './models'
 
 /**
- * Which side panels are open, and the settings dialog. This is a per-viewer convenience, so only
- * the left rail's state and the camera setting are remembered, and reading or writing storage may
- * fail (private windows, blocked site data) without breaking anything.
+ * Which side panels are open, the settings dialog, and what was chosen in the message box. This is a
+ * per-viewer convenience, so only the left rail's state, the camera setting, and the model and its
+ * thinking level are remembered, and reading or writing storage may fail (private windows, blocked
+ * site data) without breaking anything.
  */
 
 const STORAGE_KEY = 'uav-ui.layout.v1'
@@ -18,16 +19,21 @@ const STORAGE_KEY = 'uav-ui.layout.v1'
 interface Remembered {
   leftOpen: boolean
   showLiveCamera: boolean
+  model: string | null
+  thinking: ThinkingEffort | null
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, showLiveCamera: false }
+  const remembered: Remembered = { leftOpen: true, showLiveCamera: false, model: null, thinking: null }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
     if (typeof saved === 'object' && saved !== null) {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
       if ('showLiveCamera' in saved) remembered.showLiveCamera = saved.showLiveCamera === true
+      if ('model' in saved && typeof saved.model === 'string') remembered.model = saved.model
+      // One the model does not have is passed over wherever it is used (lib/models).
+      if ('thinking' in saved && typeof saved.thinking === 'string') remembered.thinking = saved.thinking as ThinkingEffort
     }
   } catch {
     // Storage unavailable or corrupt: use the defaults.
@@ -59,9 +65,9 @@ export interface LayoutStore {
    * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
    */
   flightMode: Mode
-  /** The model the next request plans with; null follows the server. Not remembered. */
+  /** The model the next request plans with; null follows the default in Settings. */
   model: string | null
-  /** The thinking level chosen for the next request; null follows the server. Not remembered. */
+  /** The thinking level chosen for the next request; null follows the server. */
   thinking: ThinkingEffort | null
   settingsOpen: boolean
   /** The page the settings dialog shows. Not remembered. */
@@ -71,7 +77,8 @@ export interface LayoutStore {
   railDrawerOpen: boolean
   setShowLiveCamera: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
-  setModel: (model: string) => void
+  /** Null goes back to the default. */
+  setModel: (model: string | null) => void
   setThinking: (thinking: ThinkingEffort) => void
   setSettingsOpen: (open: boolean) => void
   setSettingsPage: (page: SettingsPage) => void
@@ -104,8 +111,8 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   showLiveCamera: remembered.showLiveCamera,
   flightMode: 'sim',
-  model: null,
-  thinking: null,
+  model: remembered.model,
+  thinking: remembered.thinking,
   settingsOpen: false,
   settingsPage: 'general',
   searchOpen: false,
@@ -115,8 +122,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     saveRemembered({ showLiveCamera })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
-  setModel: (model) => set({ model }),
-  setThinking: (thinking) => set({ thinking }),
+  setModel: (model) => {
+    set({ model })
+    saveRemembered({ model })
+  },
+  setThinking: (thinking) => {
+    set({ thinking })
+    saveRemembered({ thinking })
+  },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSettingsPage: (settingsPage) => set({ settingsPage }),
   openSettings: (settingsPage) => set({ settingsPage, settingsOpen: true }),

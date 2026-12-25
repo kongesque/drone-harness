@@ -9,7 +9,7 @@ import pytest
 from drone_harness.api.server import WebApp
 from drone_harness.flight import Envelope
 from drone_harness.mission import FlightSession
-from drone_harness.planner.openai_api import NoThinkingLevels
+from drone_harness.planner.thinking import after_refusal, known
 from drone_harness.planner.providers import ProviderError, Providers, _advertised_levels, _size, nearest_level, tidy_url
 
 GEMMA = "ollama/gemma4:e4b-it-qat"
@@ -56,7 +56,7 @@ def test_a_service_is_added_by_address_and_key(providers, service):
     shown = providers.view()["providers"][1]
     assert (shown["name"], shown["url"], shown["key"]) == ("My Lab", service.url + "/v1", "saved")
     assert shown["models"][1] == {"id": "my-lab/large", "name": "Large One", "detail": "", "on": True,
-                                  "thinking": ["auto", "low", "medium", "high"], "usual": "auto"}
+                                  "thinking": ["instant", "auto", "low", "medium", "high"], "usual": "instant"}
     assert "sk-right" not in json.dumps(providers.view())
     again = Providers(providers.path)
     assert again.providers == providers.providers
@@ -156,7 +156,7 @@ def test_sizes_are_short():
 
 def test_the_nearest_thinking_level():
     assert nearest_level("max", ["auto", "low", "medium", "high"]) == "high"
-    assert nearest_level("instant", ["auto", "low"]) == "auto" and nearest_level("on", ["instant", "low", "high"]) == "high"
+    assert nearest_level("instant", ["auto", "low"]) == "low" and nearest_level("on", ["instant", "low", "high"]) == "high"
     assert nearest_level("high", []) == "instant" and nearest_level("low", ["instant", "on"]) == "on"
 
 
@@ -165,8 +165,57 @@ def test_levels_a_provider_lists():
         ["instant", "low", "high", "max"]
     assert _advertised_levels("openrouter", {"supported_parameters": ["temperature"]}) == ["instant"]
     assert _advertised_levels("openrouter", {"reasoning": {"supported_efforts": ["xhigh", "high", "low"]}}) == \
-        ["instant", "low", "high"]
+        ["instant", "low", "high", "xhigh"]
     assert _advertised_levels("openrouter", {"reasoning": {"mandatory": True, "supported_efforts": None}}) == ["on"]
+    assert _advertised_levels("openrouter", {"reasoning": {"supported_efforts": ["minimal", "none"]}}) == ["instant", "minimal"]
+    assert _advertised_levels("openai", {"id": "gpt"}) == []  # it does not say
+    assert known([False, True]) == known(["on", "off", "new"]) == ["instant", "on"]
+
+
+@pytest.mark.parametrize("complaint, left", [
+    ("Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'low', "
+     "'medium', 'high', and 'xhigh'.", ["low", "medium", "high", "xhigh"]),
+    ("Input should be 'none', 'low' or 'high'", ["low", "high"]),
+    ("reasoning effort must be one of low, high on this model", ["low", "high"]),
+    ("Thinking cannot be turned off", ["auto", "low", "medium", "high"]),
+    ("Unrecognized request argument supplied: reasoning_effort", ["instant"]),
+])
+def test_what_a_refused_level_tells(complaint, left):
+    assert after_refusal({"instant"}, ["instant", "auto", "low", "medium", "high"], complaint) == left
+
+
+def test_lm_studio_says_which_models_can_think(providers, service):
+    service.native = {"models": [
+        {"key": "small", "capabilities": {"reasoning": {"allowed_options": ["off", "on"], "default": "on"}}},
+        {"key": "large", "capabilities": {"vision": False}}]}
+    providers.reach(preset="lmstudio", url=service.url + "/v1", key="sk-right")()
+    assert [m["thinking"] for m in providers.view()["providers"][1]["models"]] == [["instant", "on"], ["instant"]]
+    planner = providers.planner(Envelope()).with_model("lmstudio/small")
+    for effort, sent in (("instant", "none"), ("max", "medium")):
+        planner.with_effort(effort).plan("go", {}, [])
+        assert service.requests[-1]["reasoning_effort"] == sent
+    planner.with_model("lmstudio/large").with_effort("high").plan("go", {}, [])
+    assert "reasoning_effort" not in service.requests[-1]
+
+
+def test_a_model_keeps_the_levels_its_provider_told(providers, service):
+    add(providers, service)
+    planner = providers.planner(Envelope()).with_model("my-lab/small")
+    listed = "reasoning_effort does not support this value. Supported values are: 'low', 'high'."
+    service.refuses = {"reasoning_effort": lambda level: listed if level not in ("low", "high") else None}
+    assert planner.plan("go", {}, []).text == "tk(1);ld;"  # off is refused, so the least it can think
+    assert [r["reasoning_effort"] for r in service.requests] == ["none", "low"]
+    assert providers.levels("my-lab/small") == ["low", "high"] and "instant" in providers.levels("my-lab/large")
+    providers.reach(id="my-lab")()  # the service still lists no levels
+    assert Providers(providers.path).levels("my-lab/small") == ["low", "high"]
+    assert providers.planner(Envelope()).with_model("my-lab/small").with_effort("max").effort == "high"
+    # A service that refuses even what it lists is still asked only a few times.
+    providers.turn("my-lab/large", True)
+    service.refuses = {"reasoning_effort": listed}
+    assert planner.plan("go", {}, []).text == "tk(1);ld;" and len(service.requests) < 9
+    service.refuses = {"reasoning_effort": "400 INVALID_ARGUMENT"}  # no word on what is wrong
+    assert planner.with_model("my-lab/large").plan("go", {}, []).text == "tk(1);ld;"
+    assert "instant" not in providers.levels("my-lab/large")
 
 
 @pytest.mark.parametrize("typed, called", [
@@ -186,19 +235,20 @@ def test_addresses_that_are_not(typed):
 def test_a_service_plans_whatever_settings_it_takes(providers, service):
     add(providers, service)
     planner = providers.planner(Envelope()).with_model("my-lab/small")
-    assert planner.effort == "auto"  # the service does not say how to turn thinking off
+    assert planner.effort == "instant"
     service.replies = ["<think>tk(9);\nPlan: no</think>Parts: up: tk(1) | on: mf(1)\nPlan: tk(1);mf(1);\nand more; tk(2);"]
     draft = planner.plan("go", {}, [])
     assert draft.text == "tk(1);mf(1)" and draft.call.model == "my-lab/small"
-    assert service.requests[0]["model"] == "small" and not {"stop", "thinking", "reasoning_effort"} & set(service.requests[0])
+    assert service.requests[0]["model"] == "small" and not {"stop", "thinking"} & set(service.requests[0])
+    assert service.requests[0]["reasoning_effort"] == "none"
     # OpenAI's newer models: another name for the token limit, and no temperature.
     service.refuses = {"max_tokens": "Use 'max_completion_tokens' instead.", "temperature": "Unsupported value: 'temperature'"}
     assert planner.with_effort("high").plan("go", {}, []).text == "tk(1);ld;"
     sent = service.requests[-1]
     assert sent["reasoning_effort"] == "high" and "max_completion_tokens" in sent and "temperature" not in sent
     service.refuses = {"reasoning_effort": "Unrecognized argument: reasoning_effort"}
-    with pytest.raises(NoThinkingLevels, match="choose another"):
-        planner.with_effort("low").plan("go", {}, [])
+    assert planner.with_effort("low").plan("go", {}, []).text == "tk(1);ld;"
+    assert providers.levels("my-lab/small") == ["instant"]  # it takes no level, so there is no choice
     service.refuses = {"messages": "too long"}
     with pytest.raises(Exception, match="too long"):
         planner.plan("go", {}, [])

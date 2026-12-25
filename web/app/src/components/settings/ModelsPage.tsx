@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch'
 import type { ModelInfo, ModelSetup, ProviderInfo } from '@/events/types'
 import { offered } from '@/lib/models'
 import { cn } from '@/lib/utils'
+import { useLayoutStore } from '@/store/layout'
 import { useModelsStore } from '@/store/models'
 import { Group, Row } from './parts'
 
@@ -332,7 +333,10 @@ function DefaultModel({ setup }: { setup: ModelSetup }) {
           value={setup.default ?? ''}
           choices={models.map(({ id, name }) => ({ value: id, label: name }))}
           disabled={busy || models.length === 0}
-          onChange={(id) => void send({ type: 'model.default', id })}
+          onChange={async (id) => {
+            // The new default shows at once, also where another model was chosen before.
+            if (await send({ type: 'model.default', id })) useLayoutStore.getState().setModel(null)
+          }}
         />
       </Row>
     </Group>

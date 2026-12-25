@@ -3,10 +3,12 @@ import type { ModelInfo, ModelSetup, ThinkingEffort } from '@/events/types'
 const LEVEL: Record<ThinkingEffort, string> = {
   instant: 'Instant',
   auto: 'Auto',
+  minimal: 'Minimal',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
   on: 'On',
+  xhigh: 'Extra high',
   max: 'Max',
 }
 

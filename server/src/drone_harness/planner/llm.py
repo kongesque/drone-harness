@@ -11,22 +11,21 @@ from typing import TYPE_CHECKING
 
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan, skills_for_prompt
 from drone_harness.planner.situation import situation
+from drone_harness.planner.thinking import LEVELS, nearest_level
 
 if TYPE_CHECKING:
     from drone_harness.planner.providers import Providers
 
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-# "instant" turns reasoning off, "auto" leaves it to the model, and "on" is for a model with no finer choice.
-# The others are the usual reasoning_effort levels. Which ones a model takes, its provider says (providers.py).
-EFFORTS = ("instant", "auto", "on", "low", "medium", "high", "max")
 # Reasoning tokens count against max_tokens, and their number swings widely: even "low" used
 # 1,800 to 8,500 on hard requests. A tight limit returns no answer at all, so this one only stops
 # a runaway (it is DeepSeek's own default for thinking). The time limit bounds the wait.
 THINKING_MAX_TOKENS = 65536
 # About twice the slowest reply measured on hard requests: low 30 s, high 63 s, max 110 s.
 # The client retries once, so a dead request can take twice this to fail. Land and Hold do not wait.
-THINKING_TIMEOUT_S = {"low": 60, "medium": 120, "high": 120, "on": 120, "auto": 120, "max": 180}
+THINKING_TIMEOUT_S = {"minimal": 60, "low": 60, "medium": 120, "high": 120, "on": 120, "auto": 120, "xhigh": 180,
+                      "max": 180}
 
 
 def create_client(key: str, url: str = DEFAULT_BASE_URL, *, timeout: float = 60.0):
@@ -212,12 +211,10 @@ class Planner:
     def with_effort(self, effort: str) -> Planner:
         """This planner at another thinking level, or the nearest one its model has, sharing its client.
         For one run."""
-        if effort not in EFFORTS:
+        if effort not in LEVELS:
             raise ValueError(f"Unknown thinking level {effort!r}.")
         wanted = effort
         if self.providers is not None:
-            from drone_harness.planner.providers import nearest_level
-
             effort = nearest_level(effort, self.providers.levels(self.model))
         if (effort, wanted) == (self.effort, self.wanted):
             return self

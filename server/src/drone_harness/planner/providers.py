@@ -22,6 +22,7 @@ from drone_harness.paths import ROOT
 from . import llm, ollama as ollama_api
 from .ollama import OllamaClient, OllamaError, OllamaUnreachable, is_local
 from .openai_api import OpenAIClient
+from .thinking import UNKNOWN, known, nearest_level
 
 FILE = ROOT / "providers.json"
 LIST_TIMEOUT_S = 10.0
@@ -38,11 +39,6 @@ PRESETS = (
 )
 OTHER = "other"         # any other OpenAI-compatible service, with a name and address of its own
 
-# What a model's thinking can be set to when its provider does not say.
-UNKNOWN_LEVELS = ["auto", "low", "medium", "high"]
-DEEPSEEK_LEVELS = ["instant", "low", "high", "max"]
-_STRENGTH = {"low": 1, "medium": 2, "high": 3, "on": 3, "max": 4}
-
 # Models that cannot plan a flight: they make sound, pictures or numbers.
 _NOT_CHAT = re.compile(r"embed|whisper|tts|dall-e|moderation|image|transcribe|realtime|audio|rerank|sora|veo", re.I)
 
@@ -51,21 +47,11 @@ class ProviderError(ValueError):
     """Why a change was refused, in words for the operator."""
 
 
-def nearest_level(wanted: str, levels: list[str]) -> str:
-    """The level of `levels` closest to `wanted`: a model set only on or off thinks when asked to think "high"."""
-    if wanted in levels or not levels:
-        return wanted if wanted in levels else "instant"
-    strengths = {level: _STRENGTH[level] for level in levels if level in _STRENGTH}
-    if wanted not in _STRENGTH or not strengths:
-        return levels[0]  # the least it can think
-    return min(strengths, key=lambda level: abs(strengths[level] - _STRENGTH[wanted]))
-
-
 @dataclass
 class Model:
     id: str                          # the provider's own name for it
     name: str
-    thinking: list[str]              # the levels it can be set to, the least first; one level is no choice
+    thinking: list[str]              # the levels it can be set to (thinking.py); one level is no choice
     detail: str = ""                 # its size, for a local model
 
 
@@ -122,9 +108,7 @@ def _ollama_models(url: str, key: str | None) -> list[Model]:
             values = (shown.get("thinking") or {}).get("values")
             if values is None:  # an older Ollama says only whether it can
                 values = [False, True] if "thinking" in can else [False]
-            words = {False: "instant", True: "on"}
-            levels = [words[v] if isinstance(v, bool) else v for v in values]
-            models.append(Model(entry["name"], entry["name"].removesuffix(":latest"), _known(levels) or ["instant"],
+            models.append(Model(entry["name"], entry["name"].removesuffix(":latest"), known(values) or ["instant"],
                                 _size((shown.get("details") or {}).get("parameter_size"))))
     except OllamaUnreachable as exc:
         raise ProviderError(str(exc)) from None
@@ -139,25 +123,27 @@ def _size(parameters) -> str:
     return f"{float(found[1]):.{1 if found[2] == 'B' else 0}f}{found[2]}" if found else ""
 
 
-def _known(levels) -> list[str]:
-    """The levels this program knows, the least first."""
-    order = ["instant", "auto", "low", "medium", "high", "on", "max"]
-    return sorted({level for level in levels if level in order}, key=order.index)
-
-
 def _advertised_levels(provider: str, entry: dict) -> list[str]:
-    """The thinking levels a provider's own model list gives for a model."""
-    if provider == "deepseek":
-        listed = _known((entry.get("effort") or {}).get("supported_levels") or [])
-        return ["instant", *listed] if listed else list(DEEPSEEK_LEVELS)
+    """The thinking levels a provider's own model list gives for a model; none if it does not say."""
     if provider == "openrouter":
         thinking = entry.get("reasoning")
         if not thinking and "reasoning" not in (entry.get("supported_parameters") or []):
             return ["instant"]
         thinking = thinking or {}
-        levels = _known(thinking.get("supported_efforts") or []) or ["on"]
-        return levels if thinking.get("mandatory") else ["instant", *levels]
-    return list(UNKNOWN_LEVELS)
+        levels = known(thinking.get("supported_efforts") or ["on"])
+        return [level for level in levels if level != "instant"] if thinking.get("mandatory") else known(["none", *levels])
+    levels = known((entry.get("effort") or {}).get("supported_levels") or [])  # DeepSeek
+    return known(["none", *levels]) if levels else []
+
+
+def _lm_studio_levels(client, url: str) -> dict[str, list[str]]:
+    """What LM Studio's own API says of each model. Nothing from a version that does not say."""
+    try:
+        entries = client.get(re.sub(r"/v1$", "/api/v1/models", url), cast_to=object)["models"]
+        return {e["key"]: known(((e.get("capabilities") or {}).get("reasoning") or {}).get("allowed_options") or ["off"])
+                for e in entries}
+    except Exception:  # another service at this address, say
+        return {}
 
 
 def _openai_models(provider: str, url: str, key: str | None) -> tuple[str, list[Model]]:
@@ -183,7 +169,9 @@ def _openai_models(provider: str, url: str, key: str | None) -> tuple[str, list[
             continue
         except Exception:  # a web page, say, instead of a list
             continue
-        models = [Model(e["id"], str(e.get("name") or e["id"].removeprefix("models/")), _advertised_levels(provider, e))
+        said = _lm_studio_levels(client, address) if provider == "lmstudio" else {}
+        models = [Model(e["id"], str(e.get("name") or e["id"].removeprefix("models/")),
+                        said.get(e["id"]) or _advertised_levels(provider, e))
                   for e in entries if isinstance(e.get("id"), str) and not _NOT_CHAT.search(e["id"])]
         if models:
             return address, models
@@ -252,16 +240,26 @@ class Providers:
         return [p.prefix + m.id for p in self.providers if p.ready for m in p.models if m.id in p.on]
 
     def default_model(self) -> str | None:
-        """The model a request gets when it names none: the one chosen in Settings, else DeepSeek's, else any."""
+        """The model a request gets when it names none: the one chosen in Settings, else the first."""
         offered = self.offered()
-        for model in (self.default, llm.DEFAULT_MODEL):
-            if model in offered:
-                return model
-        return offered[0] if offered else None
+        return self.default if self.default in offered else offered[0] if offered else None
 
     def levels(self, model: str) -> list[str]:
         found = self._of(model)
         return found[1].thinking if found else ["instant"]
+
+    def _learned(self, model: str, levels: list[str]):
+        """A provider that lists no levels refused one, and so told which `model` has."""
+        with self._lock:
+            providers = copy.deepcopy(self.providers)
+            for provider in providers:
+                for each in provider.models:
+                    if provider.prefix + each.id == model:
+                        each.thinking = levels
+            try:
+                self._save(providers, self.default)
+            except ProviderError:
+                pass  # it is learned again next time
 
     def client(self, model: str):
         """What answers requests to `model`. ValueError if it is not offered."""
@@ -277,11 +275,12 @@ class Providers:
     def _connect(self, provider: Provider):
         key = provider.key
         if provider.id == "ollama":
-            named = {m.id for m in provider.models if set(m.thinking) & {"low", "medium", "high", "max"}}
+            named = {m.id for m in provider.models if set(m.thinking) - {"instant", "on"}}
             return OllamaClient(provider.url, key=key, named_levels=named, starts=True)
         if provider.id == "deepseek":
             return llm.create_client(key, provider.url)
-        return OpenAIClient(provider.url, key, provider.prefix, openrouter=provider.id == "openrouter")
+        return OpenAIClient(provider.url, key, provider.prefix, openrouter=provider.id == "openrouter",
+                            levels=self.levels, learned=self._learned)
 
     def planner(self, envelope: Envelope) -> llm.Planner | None:
         """The planner for the default model, which can change to any other one offered. None without a model."""
@@ -360,6 +359,9 @@ class Providers:
             with self._lock:
                 self._problems.pop(provider.id, None)
                 now = next((p for p in self.providers if p.id == provider.id), None)
+                learned = {m.id: m.thinking for m in now.models} if now else {}
+                for model in provider.models:
+                    model.thinking = model.thinking or learned.get(model.id) or list(UNKNOWN)
                 if old and now is None:
                     raise ProviderError("That provider was removed.")
                 if now:  # what was turned on or off meanwhile stays so
