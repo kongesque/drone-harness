@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type InputHTMLAttributes } from 'react'
-import { Plus, Search } from 'lucide-react'
+import { useEffect, useId, useState, type FormEvent, type InputHTMLAttributes } from 'react'
+import { ChevronRight, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Picker } from '@/components/ui/picker'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
@@ -14,13 +14,6 @@ import { Group, Row } from './parts'
 const LONG_LIST = 10
 const MOST_FOUND = 30
 const OTHER = 'other'
-
-/** A small text button beside a group's heading. */
-const HEADING_ACTION = cn(
-  '-mx-1.5 rounded-inset px-1.5 text-xs text-text-secondary hover:text-foreground',
-  HOVER_TRANSITION,
-  FOCUS_RING,
-)
 
 function Warning({ children }: { children: string }) {
   return (
@@ -94,9 +87,14 @@ function ModelRow({ model, onTurn }: { model: ModelInfo; onTurn: (on: boolean) =
   )
 }
 
-/** One provider: its models with a switch each, and its address and key while they are edited. */
-function Provider({ provider }: { provider: ProviderInfo }) {
+/**
+ * One provider, a card that folds to its name: its models with a switch each, and its address and
+ * key while they are edited. Without a key it needs, the form is all there is to see.
+ */
+function Provider({ provider, startsOpen }: { provider: ProviderInfo; startsOpen: boolean }) {
   const { busy, problem, send } = useChange()
+  const [open, setOpen] = useState(startsOpen)
+  const contentId = useId()
   const [editing, setEditing] = useState(false)
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
@@ -105,6 +103,8 @@ function Provider({ provider }: { provider: ProviderInfo }) {
   const [touched, setTouched] = useState<readonly string[]>([])
 
   const { models } = provider
+  const keyless = provider.key === 'missing'
+  const form = editing || keyless
   const long = models.length > LONG_LIST
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const found = !long
@@ -117,17 +117,18 @@ function Provider({ provider }: { provider: ProviderInfo }) {
   const edit = () => {
     setUrl(provider.url)
     setKey('')
-    setEditing(!editing)
+    setEditing(true)
   }
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (await send({ type: 'provider.connect', id: provider.id, url, key })) setEditing(false)
   }
 
-  const trouble = problem ?? provider.problem
+  // A missing key is already said in the card's first row.
+  const trouble = problem ?? (keyless ? null : provider.problem)
   const note = trouble ? (
     <Warning>{trouble}</Warning>
-  ) : models.length === 0 ? (
+  ) : !open || form ? undefined : models.length === 0 ? (
     'No models yet.'
   ) : found.length > shown.length ? (
     `${found.length - shown.length} more. Type more of the name.`
@@ -138,62 +139,120 @@ function Provider({ provider }: { provider: ProviderInfo }) {
   ) : undefined
 
   return (
-    <Group
-      label={provider.name}
-      action={
-        <button type="button" aria-label={`Edit ${provider.name}`} aria-expanded={editing} className={HEADING_ACTION} onClick={edit}>
-          {editing ? 'Cancel' : 'Edit'}
+    <div className="space-y-2">
+      <div className="overflow-hidden rounded-dialog bg-card">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={() => setOpen(!open)}
+          className={cn(
+            'flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left hover:bg-accent',
+            open ? 'rounded-t-dialog' : 'rounded-dialog',
+            HOVER_TRANSITION,
+            FOCUS_RING,
+            'focus-visible:ring-inset',
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">{provider.name}</span>
+          {keyless ? (
+            <span className="shrink-0 text-warn">Needs an API key</span>
+          ) : (
+            <span className="shrink-0 text-text-secondary tabular-nums">
+              {models.filter((model) => model.on).length} of {models.length} on
+            </span>
+          )}
+          <ChevronRight
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-soft motion-reduce:transition-none',
+              open && 'rotate-90',
+            )}
+            aria-hidden
+          />
         </button>
-      }
-      note={note}
-    >
-      {editing && (
-        <form className="divide-y-[0.5px] divide-border" onSubmit={(event) => void save(event)}>
-          <Field label="Address" value={url} onChange={(event) => setUrl(event.target.value)} />
-          <KeyField
-            value={key}
-            onChange={setKey}
-            placeholder={provider.key === 'saved' ? 'Saved' : provider.key === '.env' ? 'Set in .env' : 'None'}
-          />
-          <div className="flex min-h-12 items-center justify-between gap-2 px-4 py-2">
-            <Button
-              variant="secondary"
-              className="font-normal text-danger"
-              disabled={busy}
-              onClick={() => void send({ type: 'provider.remove', id: provider.id })}
-            >
-              Remove
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Connecting…' : 'Save'}
-            </Button>
+        {/* The row height animates between 0 and its content; inert keeps a folded card out of the tab order. */}
+        <div
+          id={contentId}
+          inert={!open}
+          className={cn(
+            'grid transition-[grid-template-rows] duration-200 ease-soft motion-reduce:transition-none',
+            open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="divide-y-[0.5px] divide-border border-t-[0.5px] border-border">
+              {form ? (
+                <form className="divide-y-[0.5px] divide-border" onSubmit={(event) => void save(event)}>
+                  <Field
+                    label="Address"
+                    value={url}
+                    placeholder={provider.url}
+                    onChange={(event) => setUrl(event.target.value)}
+                  />
+                  <KeyField
+                    value={key}
+                    onChange={setKey}
+                    placeholder={provider.key === 'saved' ? 'Saved' : keyless ? '' : 'None'}
+                  />
+                  <div className="flex min-h-12 items-center gap-2 px-4 py-2">
+                    <Button
+                      variant="secondary"
+                      className="mr-auto font-normal text-danger"
+                      disabled={busy}
+                      onClick={() => void send({ type: 'provider.remove', id: provider.id })}
+                    >
+                      Remove
+                    </Button>
+                    {!keyless && (
+                      <Button variant="ghost" className="font-normal" onClick={() => setEditing(false)}>
+                        Cancel
+                      </Button>
+                    )}
+                    <Button type="submit" disabled={busy}>
+                      {busy ? 'Connecting…' : 'Save'}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
+                    <span className="min-w-0 truncate text-text-secondary" title={provider.url}>
+                      {provider.url}
+                    </span>
+                    <Button variant="secondary" className="font-normal" aria-label={`Edit ${provider.name}`} onClick={edit}>
+                      Edit
+                    </Button>
+                  </div>
+                  {long && (
+                    <div className="flex h-12 items-center gap-3 px-4">
+                      <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <input
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={`Search ${models.length} models`}
+                        aria-label={`Search ${provider.name} models`}
+                        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+                      />
+                    </div>
+                  )}
+                  {shown.map((model) => (
+                    <ModelRow
+                      key={model.id}
+                      model={model}
+                      onTurn={(on) => {
+                        setTouched((ids) => [...ids, model.id])
+                        void send({ type: 'model.turn', id: model.id, on })
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </div>
           </div>
-        </form>
-      )}
-      {!editing && long && (
-        <div className="flex h-12 items-center gap-3 px-4">
-          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${models.length} models`}
-            aria-label={`Search ${provider.name} models`}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-          />
         </div>
-      )}
-      {!editing &&
-        shown.map((model) => (
-          <ModelRow
-            key={model.id}
-            model={model}
-            onTurn={(on) => {
-              setTouched((ids) => [...ids, model.id])
-              void send({ type: 'model.turn', id: model.id, on })
-            }}
-          />
-        ))}
-    </Group>
+      </div>
+      {note && <p className="px-4 text-xs text-muted-foreground">{note}</p>}
+    </div>
   )
 }
 
@@ -288,6 +347,8 @@ function DefaultModel({ setup }: { setup: ModelSetup }) {
 export function ModelsPage() {
   const setup = useModelsStore((state) => state.setup)
   const [adding, setAdding] = useState(false)
+  // The providers there before one was added here: the new one starts open, to turn its models on.
+  const [before, setBefore] = useState<readonly string[] | null>(null)
 
   useEffect(() => {
     const { load, change } = useModelsStore.getState()
@@ -300,13 +361,26 @@ export function ModelsPage() {
   return (
     <>
       <DefaultModel setup={setup} />
-      {setup.providers.map((provider) => (
-        <Provider key={provider.id} provider={provider} />
-      ))}
+      {setup.providers.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="px-4 text-xs text-muted-foreground">Providers</h3>
+          {setup.providers.map((provider) => (
+            <Provider
+              key={provider.id}
+              provider={provider}
+              startsOpen={before !== null && !before.includes(provider.id)}
+            />
+          ))}
+        </section>
+      )}
       {adding ? (
         <AddProvider presets={setup.presets} onClose={() => setAdding(false)} />
       ) : (
-        <Button variant="secondary" className="font-normal" onClick={() => setAdding(true)}>
+        <Button variant="secondary" className="font-normal" onClick={() => {
+            setBefore(setup.providers.map(({ id }) => id))
+            setAdding(true)
+          }}
+        >
           <Plus aria-hidden />
           Add provider
         </Button>

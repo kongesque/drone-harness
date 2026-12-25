@@ -210,7 +210,7 @@ def test_a_folder_is_not_gone_on_with_in_another_plan_setting(tmp_path):
 
 
 def test_a_missing_ollama_is_explained(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr("drone_harness.planner.ollama.DEFAULT_URL", "http://127.0.0.1:9")
     assert models.run_models(["qwen3.5:2b-q4_K_M"], tmp_path) == 1
     assert "Start the Ollama app" in capsys.readouterr().out
 

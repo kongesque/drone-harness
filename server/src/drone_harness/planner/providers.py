@@ -4,9 +4,6 @@ A provider is a service that answers model requests: Ollama on this computer, or
 OpenAI-compatible API. Each has an address, usually an API key, and the models it said it has. Only the
 models turned on are offered for missions. The file holds API keys, so only its owner may read it, git
 ignores it, and `view` never shows a key.
-
-Until something is saved, the settings in .env count: DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL,
-DRONE_HARNESS_OLLAMA_URL and DRONE_HARNESS_MODEL.
 """
 from __future__ import annotations
 
@@ -20,11 +17,13 @@ import threading
 from urllib.parse import urlparse
 
 from drone_harness.flight.dsl import Envelope
+from drone_harness.paths import ROOT
 
-from . import llm
-from .ollama import DEFAULT_URL as OLLAMA_URL, OllamaClient, OllamaError, OllamaUnreachable
+from . import llm, ollama as ollama_api
+from .ollama import OllamaClient, OllamaError, OllamaUnreachable, is_local
 from .openai_api import OpenAIClient
 
+FILE = ROOT / "providers.json"
 LIST_TIMEOUT_S = 10.0
 TURN_ON_ALL = 10        # a new provider with no more models than this starts with all of them on
 
@@ -34,7 +33,7 @@ PRESETS = (
     ("openai", "OpenAI", "https://api.openai.com/v1", True),
     ("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", True),
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", True),
-    ("ollama", "Ollama", OLLAMA_URL, False),
+    ("ollama", "Ollama", ollama_api.DEFAULT_URL, False),
     ("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1", False),
 )
 OTHER = "other"         # any other OpenAI-compatible service, with a name and address of its own
@@ -85,20 +84,10 @@ class Provider:
         the evaluation name them without."""
         return "" if self.id == "deepseek" else f"{self.id}/"
 
-    def secret(self) -> str | None:
-        """Its API key: the saved one, or for DeepSeek at .env's address the one in .env."""
-        if self.key or self.id != "deepseek" or self.url != _deepseek_url():
-            return self.key
-        return llm.api_key()
-
     @property
     def ready(self) -> bool:
-        """DeepSeek without a key answers nothing. Another provider may not need one."""
-        return self.id != "deepseek" or self.secret() is not None
-
-
-def _deepseek_url() -> str:
-    return (os.getenv("DEEPSEEK_BASE_URL") or llm.DEFAULT_BASE_URL).rstrip("/")
+        """A provider that needs a key answers nothing without one."""
+        return bool(self.key) or not any(p[0] == self.id and p[3] for p in PRESETS)
 
 
 def tidy_url(url: str, *, ollama: bool = False) -> str:
@@ -210,28 +199,13 @@ class Providers:
         self._clients: dict[str, object] = {}
         self._problems: dict[str, str] = {}  # why a provider could not be reached the last time
         self.default = ""
-        self.providers = self._load() if path is not None and path.exists() else self._from_env()
+        self.providers = self._load() if path is not None and path.exists() else self._at_first()
 
     # ---- the file ------------------------------------------------------------
-    def _from_env(self) -> list[Provider]:
-        """What .env sets up, with the models this project has flown."""
-        found = []
-        if llm.api_key():
-            models = [Model("deepseek-flash", "DeepSeek-V4.1-Flash", list(DEEPSEEK_LEVELS)),
-                      Model("deepseek-v4-pro", "DeepSeek-V4-Pro", list(DEEPSEEK_LEVELS))]
-            found.append(Provider("deepseek", "DeepSeek", _deepseek_url(), models=models, on=[m.id for m in models]))
+    def _at_first(self) -> list[Provider]:
+        """Before anything is set up: the one model that needs no key."""
         gemma = Model("gemma4:e4b-it-qat", "gemma4:e4b-it-qat", ["instant", "on"], "7.5B")
-        url = (os.getenv("DRONE_HARNESS_OLLAMA_URL") or OLLAMA_URL).rstrip("/")
-        found.append(Provider("ollama", "Ollama", url, models=[gemma], on=[gemma.id]))
-        wanted = os.getenv("DRONE_HARNESS_MODEL") or ""
-        for provider in found:  # a model named in .env is on, whatever it is
-            name = wanted.removeprefix(provider.prefix)
-            if provider.id == ("ollama" if wanted.startswith("ollama/") else "deepseek") and name \
-                    and name not in provider.on:
-                levels = ["instant", "on"] if provider.id == "ollama" else list(DEEPSEEK_LEVELS)
-                provider.models.append(Model(name, name, levels))
-                provider.on.append(name)
-        return found
+        return [Provider("ollama", "Ollama", ollama_api.DEFAULT_URL, models=[gemma], on=[gemma.id])]
 
     def _load(self) -> list[Provider]:
         """ValueError if the file cannot be used."""
@@ -278,9 +252,9 @@ class Providers:
         return [p.prefix + m.id for p in self.providers if p.ready for m in p.models if m.id in p.on]
 
     def default_model(self) -> str | None:
-        """The model a request gets when it names none: the one chosen in Settings, else .env's, else any."""
+        """The model a request gets when it names none: the one chosen in Settings, else DeepSeek's, else any."""
         offered = self.offered()
-        for model in (self.default, os.getenv("DRONE_HARNESS_MODEL"), llm.DEFAULT_MODEL):
+        for model in (self.default, llm.DEFAULT_MODEL):
             if model in offered:
                 return model
         return offered[0] if offered else None
@@ -301,12 +275,12 @@ class Providers:
             return self._clients[provider.id]
 
     def _connect(self, provider: Provider):
-        key = provider.secret()
+        key = provider.key
         if provider.id == "ollama":
             named = {m.id for m in provider.models if set(m.thinking) & {"low", "medium", "high", "max"}}
             return OllamaClient(provider.url, key=key, named_levels=named)
         if provider.id == "deepseek":
-            return llm.create_client(key=key, url=provider.url)
+            return llm.create_client(key, provider.url)
         return OpenAIClient(provider.url, key, provider.prefix, openrouter=provider.id == "openrouter")
 
     def planner(self, envelope: Envelope) -> llm.Planner | None:
@@ -318,18 +292,17 @@ class Providers:
         return planner.with_effort(planner.wanted)
 
     def view(self) -> dict:
-        """Everything the web UI shows. A key is only said to be there, and where it was set. `usual` is the
+        """Everything the web UI shows. A key is only said to be there. `usual` is the
         thinking level a model gets when a request names none."""
         with self._lock:
             used = {p.id for p in self.providers}
-            usual = "high" if llm._env_flag("DRONE_HARNESS_THINKING") else "instant"
             return {
                 "default": self.default_model(),
                 "providers": [{
                     "id": p.id, "name": p.name, "url": p.url, "problem": self._problems.get(p.id),
-                    "key": "saved" if p.key else ".env" if p.secret() else None,
+                    "key": "saved" if p.key else None if p.ready else "missing",
                     "models": [{"id": p.prefix + m.id, "name": m.name, "detail": m.detail, "thinking": m.thinking,
-                                "usual": nearest_level(usual, m.thinking), "on": m.id in p.on} for m in p.models]} for p in self.providers],
+                                "usual": nearest_level("instant", m.thinking), "on": m.id in p.on} for m in p.models]} for p in self.providers],
                 "presets": [{"id": i, "name": name, "url": url, "needsKey": needs}
                             for i, name, url, needs in PRESETS if i not in used]}
 
@@ -367,15 +340,15 @@ class Providers:
             provider.key = None  # a saved key goes only to the address it was saved for
         provider.url = address
         provider.key = key.strip() or provider.key
-        if any(p[0] == provider.id and p[3] for p in PRESETS) and not provider.secret():
-            raise ProviderError("Enter an API key.")
         try:
+            if not provider.ready:
+                raise ProviderError("Enter an API key.")
             if provider.key and not provider.key.isascii():
                 raise ProviderError("The API key was refused.")
             if ollama:
-                models = _ollama_models(provider.url, provider.secret())
+                models = _ollama_models(provider.url, provider.key)
             else:
-                provider.url, models = _openai_models(provider.id, provider.url, provider.secret())
+                provider.url, models = _openai_models(provider.id, provider.url, provider.key)
         except ProviderError as exc:
             if old:
                 self._problems[old.id] = str(exc)
@@ -421,3 +394,24 @@ class Providers:
             if model not in self.offered():
                 raise ProviderError("Turn the model on first.")
             self._save(self.providers, model)
+
+
+# ---- for the evaluation and scripts ------------------------------------------
+def create_planner(envelope: Envelope | None = None, *, model: str | None = None) -> llm.Planner | None:
+    """A planner for one `model`, turned on or not: `ollama/<name>`, or DeepSeek's (the default) with the key
+    saved in Settings. None if DeepSeek is not set up."""
+    model = model or llm.DEFAULT_MODEL
+    if is_local(model):
+        return llm.Planner(local_client(), model=model, envelope=envelope)
+    for provider in Providers(FILE).providers:
+        if provider.id == "deepseek" and provider.ready:
+            return llm.Planner(llm.create_client(provider.key, provider.url), model=model, envelope=envelope)
+    return None
+
+
+def local_client() -> OllamaClient:
+    """Ollama, at the address saved in Settings."""
+    for provider in Providers(FILE).providers:
+        if provider.id == "ollama":
+            return OllamaClient(provider.url, key=provider.key)
+    return OllamaClient()

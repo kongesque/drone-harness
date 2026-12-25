@@ -38,7 +38,7 @@ On macOS and Linux, from `server/` with the [setup](../server/README.md) done:
 
 ## DeepSeek
 
-With `DEEPSEEK_API_KEY` in `server/.env`, from `server/`:
+Add DeepSeek with its API key in the web UI (**Settings, Models**) once. Then, from `server/`:
 
 ```bash
 .venv/bin/python -m drone_harness.eval models --models deepseek-flash   # the reference model

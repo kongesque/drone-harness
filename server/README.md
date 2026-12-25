@@ -48,9 +48,7 @@ with all of them off. **Thinking** in that menu shows only the levels the model 
 Low, High and Max, and Gemma has Off and On. The providers and keys are kept in `providers.json` in this
 folder, which git ignores and only its owner can read. No key is ever sent to the web UI.
 
-The settings in `.env` still work, and are used until something is saved in Settings: `DEEPSEEK_API_KEY`,
-`DRONE_HARNESS_MODEL` for the default model, and `DRONE_HARNESS_THINKING=1` to let models think first
-unless a request says otherwise. The evaluation reads only `.env`. See [.env.example](.env.example).
+The evaluation uses the DeepSeek key and the Ollama address saved there too.
 
 To plan without the internet, use [Ollama](https://ollama.com). Gemma 4 E4B is on from the start:
 
@@ -451,7 +449,6 @@ Record a simulator flight as a replay fixture for the UI with
 server/
   README.md
   pyproject.toml               Package, dependencies, `drone-harness` command
-  .env.example                 LLM settings template (copy to .env)
   providers.json               Model providers and API keys from the web UI (never in git)
   scripts/
     start-sim.command          Start with the built-in simulator
@@ -463,6 +460,7 @@ server/
     check-grading.py           Fly every reference plan through the grading
     run-models.bat             Local-model evaluation on Windows
   src/drone_harness/
+    paths.py                   Where the server keeps its files
     cli.py                     Command line entry point
     mission.py                 Plan → check → approve → fly loop, events
     chats.py                   Saved missions (SQLite, runtime/chats.sqlite3)

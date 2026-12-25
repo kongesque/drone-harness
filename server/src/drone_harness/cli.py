@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import queue
 import shutil
 import signal
@@ -10,17 +9,12 @@ import sys
 import threading
 from typing import TYPE_CHECKING
 
+from drone_harness.paths import ROOT
+
 if TYPE_CHECKING:
     from drone_harness.drone.faults import ShortTurns
 
 
-def _project_dir() -> Path:
-    """server/ when run from a source checkout (holds .env and runtime/), else the current folder."""
-    candidate = Path(__file__).resolve().parents[2]
-    return candidate if (candidate / "pyproject.toml").is_file() else Path.cwd()
-
-
-ROOT = _project_dir()
 RECOVERY = {"open_loop": "nothing is checked", "rule_based": "the rules correct it, then the plan stops",
             "llm_replan": "the rules correct it once, then the LLM plans the rest"}
 
@@ -121,10 +115,7 @@ def _named_for(args: argparse.Namespace, kind: str) -> tuple[bool | None, str | 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
 
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env")
-    from drone_harness.planner.providers import Providers
+    from drone_harness.planner import providers as setup
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
@@ -151,9 +142,8 @@ def main(argv: list[str] | None = None) -> int:
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
     terminal = Terminal()
-    providers_file = ROOT / "providers.json"
     try:
-        providers = Providers(providers_file)
+        providers = setup.Providers(setup.FILE)
     except ValueError as exc:
         print(f"{exc}. Fix it, or delete it to set the models up again.", file=sys.stderr)
         return 1

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 import sys
 
-from drone_harness.cli import ROOT
+from drone_harness.paths import ROOT
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--quick", action="store_true", help="Only the quick check, no full run")
     m.add_argument("--out", type=Path, default=ROOT / "runtime" / "models")
     f = commands.add_parser("feedback", help="Compare the strategies on the same simulated faults")
-    f.add_argument("--model", help="The model that replans (default: DRONE_HARNESS_MODEL, else deepseek-flash)")
+    f.add_argument("--model", help="The model that replans (default: deepseek-flash)")
     f.add_argument("--strategies", default="open_loop,rule_based,llm_replan")
     f.add_argument("--tests", help=f"Comma-separated, of {', '.join([*feedback.TESTS, *feedback.PAD_TESTS, *blocked.TESTS])} "
                    "(default: all)")
@@ -43,9 +43,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "regrade":
         return _regrade(args.folder)
 
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env")
     models.keep_awake()
     names = lambda text: [part.strip() for part in text.split(",") if part.strip()]
     try:
@@ -86,16 +83,17 @@ def _feedback(args, names) -> int:
     from drone_harness.eval.feedback import PAD_TESTS, TESTS, FeedbackExperiment, as_markdown, flights
     from drone_harness.eval.models import _provider
     from drone_harness.mission import STRATEGIES
-    from drone_harness.planner import OllamaClient, create_planner, is_local
+    from drone_harness.planner import create_planner, is_local, local_client
 
     strategies = names(args.strategies)
     if unknown := [s for s in strategies if s not in STRATEGIES]:
         raise ValueError(f"Unknown strategy {unknown[0]!r}; choose from {', '.join(STRATEGIES)}")
     planner = create_planner(model=args.model)
     if planner is None:
-        raise ValueError("Set DEEPSEEK_API_KEY in server/.env, or name a local model with --model ollama/<name>.")
+        raise ValueError("DeepSeek is not set up. Add it in the web UI (Settings, Models), or name a local model with "
+                         "--model ollama/<name>.")
     planner = planner.with_effort("instant")
-    client = OllamaClient() if is_local(planner.model) else None
+    client = local_client() if is_local(planner.model) else None
     tests = names(args.tests) if args.tests else [*TESTS, *PAD_TESTS, *blocked.TESTS]
     faults = [t for t in tests if t not in blocked.TESTS]
     chosen = [*(flights(strategies=strategies, tests=faults, missions=args.missions) if faults else []),

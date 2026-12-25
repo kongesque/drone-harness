@@ -24,7 +24,6 @@ import re
 import sys
 import tempfile
 
-from dotenv import load_dotenv
 
 from drone_harness.drone.driver import TelloDriver
 from drone_harness.eval.files import read_lines, stable_seed
@@ -35,7 +34,7 @@ from drone_harness.eval.strict import POSITION_TOL_M, frechet, reference_path, s
 from drone_harness.flight.describe import home_offset
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan
 from drone_harness.mission import FlightSession, Run
-from drone_harness.planner import OllamaClient, create_planner, is_local
+from drone_harness.planner import create_planner, is_local, local_client
 
 SERVER = Path(__file__).resolve().parents[1]
 TIME_SCALE = 0.1  # the evaluation's simulator speed
@@ -204,13 +203,12 @@ def main():
     if args.check:
         counts = ", ".join(f"{c} {sum(s.category == c for s in scenarios)}" for c in CATEGORIES)
         return print(f"{len(scenarios)} commands, all fine ({counts})")
-    load_dotenv(SERVER / ".env")
     planner = create_planner(Envelope(**ENVELOPE), model=args.model)
     if planner is None:
-        sys.exit("Set DEEPSEEK_API_KEY in server/.env.")
+        sys.exit("DeepSeek is not set up. Add it in the web UI: Settings, Models.")
     planner = planner.with_effort("instant")
     if is_local(args.model):
-        OllamaClient().load(args.model)  # so that loading is not timed
+        local_client().load(args.model)  # so that loading is not timed
     for setting in [args.setting] if args.setting else list(SETTINGS) if args.set == "new" else ["context", "harness"]:
         results[setting] = (fly(planner, scenarios, setting) if args.fly else
                             [plan_only(planner.as_plain() if setting == "plain" else planner, s, setting) for s in scenarios])

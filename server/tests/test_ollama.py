@@ -1,5 +1,6 @@
 """Local models: Ollama's API behind the calls the planner makes. No Ollama needed: a stub server answers."""
 
+import json
 import time
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from drone_harness.flight import Envelope
 from drone_harness.mission import FlightSession
 from drone_harness.planner import LLMError, OllamaClient, OllamaError, Planner, create_planner, is_local
+from drone_harness.planner import ollama as ollama_api
 from drone_harness.planner.providers import Providers
 
 GEMMA = "ollama/gemma4:e4b-it-qat"
@@ -40,22 +42,27 @@ def test_an_empty_reply_is_the_models_fault_and_a_refused_request_the_servers(ol
         Planner(OllamaClient("http://127.0.0.1:9", timeout=2), model="ollama/x").plan("go", {}, [])
 
 
-def test_the_model_name_chooses_the_server(monkeypatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.delenv("DRONE_HARNESS_MODEL", raising=False)
+def save_deepseek(path):
+    path.write_text(json.dumps({"default": "", "providers": [
+        {"id": "deepseek", "name": "DeepSeek", "url": "https://api.deepseek.com", "key": "sk-test", "on": ["deepseek-flash"],
+         "models": [{"id": "deepseek-flash", "name": "Flash", "thinking": ["instant", "high"]}]},
+        {"id": "ollama", "name": "Ollama", "url": ollama_api.DEFAULT_URL, "on": ["gemma4:e4b-it-qat"],
+         "models": [{"id": "gemma4:e4b-it-qat", "name": "Gemma", "thinking": ["instant", "on"]}]}]}))
+
+
+def test_the_model_name_chooses_the_server(own_providers):
     assert create_planner() is None  # DeepSeek without a key
-    monkeypatch.setenv("DRONE_HARNESS_MODEL", "ollama/tiny:1b")
+    assert isinstance(create_planner(model="ollama/any:1b").client, OllamaClient)
+    save_deepseek(own_providers)
     planner = create_planner()
-    assert isinstance(planner.client, OllamaClient) and is_local(planner.model)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
-    monkeypatch.setenv("DRONE_HARNESS_MODEL", "deepseek-v4-pro")
-    assert not isinstance(create_planner().client, OllamaClient)
+    assert planner.model == "deepseek-flash" and planner.client.api_key == "sk-test"
+    assert not isinstance(create_planner(model="deepseek-v4-pro").client, OllamaClient)
 
 
-def test_a_mission_can_switch_to_gemma_and_back(ollama, monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
-    monkeypatch.delenv("DRONE_HARNESS_MODEL", raising=False)
-    deepseek = Providers().planner(Envelope())
+def test_a_mission_can_switch_to_gemma_and_back(ollama, own_providers):
+    save_deepseek(own_providers)
+    providers = Providers(own_providers)
+    deepseek = providers.planner(Envelope())
     assert deepseek.model == "deepseek-flash"
     gemma = deepseek.with_model(GEMMA)
     ollama.replies = ["tk(1);ld;"]
@@ -64,13 +71,13 @@ def test_a_mission_can_switch_to_gemma_and_back(ollama, monkeypatch):
     assert ollama.requests[0][1]["model"] == "gemma4:e4b-it-qat"
     assert not isinstance(deepseek.client, OllamaClient)  # the server's own planner is as it was
     assert not isinstance(gemma.with_model("deepseek-flash").client, OllamaClient)
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    providers.remove("deepseek")
     with pytest.raises(ValueError, match="not available"):
         gemma.with_model("deepseek-flash")
 
 
 def test_a_mission_says_how_to_start_ollama(sim_drone, monkeypatch):
-    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", "http://127.0.0.1:9")
+    monkeypatch.setattr(ollama_api, "DEFAULT_URL", "http://127.0.0.1:9")
     session = FlightSession(sim_drone, planner=Planner(object(), model="deepseek-flash", thinking=False,
                                                         providers=Providers()))
     try:

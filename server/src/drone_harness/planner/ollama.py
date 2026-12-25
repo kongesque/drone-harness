@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Collection
 import json
-import os
 from types import SimpleNamespace
 import urllib.error
 import urllib.request
@@ -40,7 +39,7 @@ class OllamaClient:
                  named_levels: Collection[str] = ()):
         """`named_levels` are the models whose thinking is set by name ("low"), not just on or off."""
         self.key, self.named_levels = key, named_levels
-        self.url = (url or os.getenv("DRONE_HARNESS_OLLAMA_URL") or DEFAULT_URL).rstrip("/")
+        self.url = (url or DEFAULT_URL).rstrip("/")
         self.timeout = timeout
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 

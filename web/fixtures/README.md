@@ -24,4 +24,4 @@ Recordings come from the flight server's simulator, so the UI's tests check what
 cd ../../server && .venv/bin/python scripts/record_fixture.py square ../web/fixtures/sim-square.rule-based.jsonl
 ```
 
-The first argument is a preset (`hop`, `forward_back`, `square`), a `/dsl` plan, or `recovery`, which needs a model in `server/.env`.
+The first argument is a preset (`hop`, `forward_back`, `square`), a `/dsl` plan, or `recovery`, which needs a model set up in the web UI (Settings, Models).

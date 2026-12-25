@@ -38,6 +38,14 @@ class FakeLLM:
                                choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason=self.finish)])
 
 
+@pytest.fixture(autouse=True)
+def own_providers(monkeypatch, tmp_path_factory):
+    """No test sees the models and API keys of whoever runs it."""
+    path = tmp_path_factory.mktemp("setup") / "providers.json"
+    monkeypatch.setattr("drone_harness.planner.providers.FILE", path)
+    return path
+
+
 @pytest.fixture
 def sim_drone():
     driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=0.05)
@@ -99,7 +107,7 @@ class StubOllama:
 @pytest.fixture
 def ollama(monkeypatch):
     stub = StubOllama()
-    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", stub.url)
+    monkeypatch.setattr("drone_harness.planner.ollama.DEFAULT_URL", stub.url)
     yield stub
     stub.server.shutdown()
     stub.server.server_close()

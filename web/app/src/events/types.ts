@@ -610,8 +610,8 @@ export interface ProviderInfo {
   id: string
   name: string
   url: string
-  /** Where its API key is: saved in the UI, set in the server's .env, or nowhere. The key itself never leaves the server. */
-  key: 'saved' | '.env' | null
+  /** Whether it has an API key: saved, missing though it needs one, or none needed. The key itself never leaves the server. */
+  key: 'saved' | 'missing' | null
   /** Why it could not be reached the last time. */
   problem: string | null
   models: ModelInfo[]

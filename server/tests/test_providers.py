@@ -17,12 +17,6 @@ ON_OFF = {"capabilities": ["completion", "thinking"], "thinking": {"values": [Fa
           "details": {"parameter_size": "7.5B"}}
 
 
-@pytest.fixture(autouse=True)
-def no_env(monkeypatch):
-    for name in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DRONE_HARNESS_MODEL", "DRONE_HARNESS_THINKING"):
-        monkeypatch.delenv(name, raising=False)
-
-
 @pytest.fixture
 def providers(tmp_path):
     return Providers(tmp_path / "providers.json")
@@ -32,28 +26,28 @@ def add(providers, service, name="My Lab", key="sk-right"):
     providers.reach(preset="other", name=name, url=service.url, key=key)()
 
 
-def test_env_alone_offers_what_it_always_did(monkeypatch, tmp_path):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "secret-in-env")
-    providers = Providers(tmp_path / "providers.json")
-    assert providers.offered() == ["deepseek-flash", "deepseek-v4-pro", GEMMA]
-    assert providers.default_model() == "deepseek-flash"
-    view = providers.view()
-    assert [p["key"] for p in view["providers"]] == [".env", None] and "secret-in-env" not in json.dumps(view)
+def test_a_new_install_offers_only_the_model_that_needs_no_key(providers):
+    assert providers.offered() == [GEMMA] and providers.planner(Envelope()).model == GEMMA
     assert not providers.path.exists()  # nothing was changed, so nothing is saved
-    providers.turn("deepseek-v4-pro", False)
-    assert "secret-in-env" not in providers.path.read_text()  # .env's key stays in .env
-    assert Providers(providers.path).offered() == ["deepseek-flash", GEMMA]
-    monkeypatch.setenv("DRONE_HARNESS_MODEL", "ollama/own:1b")
-    assert Providers().default_model() == "ollama/own:1b"
 
 
-def test_without_a_key_deepseek_is_not_offered(monkeypatch, tmp_path):
+def test_the_environment_sets_nothing_up(monkeypatch, tmp_path):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
-    providers = Providers(tmp_path / "providers.json")
-    providers.choose_default("deepseek-flash")
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    again = Providers(providers.path)
-    assert again.offered() == [GEMMA] and again.planner(Envelope()).model == GEMMA
+    monkeypatch.setenv("DRONE_HARNESS_MODEL", "deepseek-flash")
+    assert Providers(tmp_path / "providers.json").offered() == [GEMMA]
+
+
+def test_a_provider_that_lost_its_key_says_so(tmp_path):
+    path = tmp_path / "providers.json"
+    path.write_text(json.dumps({"default": "deepseek-flash", "providers": [
+        {"id": "deepseek", "name": "DeepSeek", "url": "https://api.deepseek.com", "on": ["deepseek-flash"],
+         "models": [{"id": "deepseek-flash", "name": "Flash", "thinking": ["instant"]}]}]}))
+    providers = Providers(path)
+    assert providers.offered() == [] and providers.planner(Envelope()) is None
+    with pytest.raises(ProviderError, match="Enter an API key"):
+        providers.reach(id="deepseek")
+    shown = providers.view()["providers"][0]
+    assert shown["problem"] == "Enter an API key." and shown["key"] == "missing"
 
 
 def test_a_service_is_added_by_address_and_key(providers, service):
@@ -128,7 +122,7 @@ def test_a_broken_file_is_not_replaced(tmp_path):
     assert "sk-1" not in str(failure.value) and "sk-1" in path.read_text()
 
 
-def test_ollama_says_which_models_can_think(ollama, monkeypatch, tmp_path):
+def test_ollama_says_which_models_can_think(ollama, tmp_path):
     providers = Providers(tmp_path / "providers.json")
     ollama.models = [{"name": n} for n in ("gemma4:e4b-it-qat", "gpt-oss:latest", "plain:1b", "embed:1b", "old:1b")]
     ollama.shown = {"gemma4:e4b-it-qat": ON_OFF, "embed:1b": {"capabilities": ["embedding"]},

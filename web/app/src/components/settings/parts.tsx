@@ -1,13 +1,10 @@
 import type { ReactNode } from 'react'
 
-/** A card of rows under a small heading, with an optional action beside it and a note below. */
-export function Group({ label, action, note, children }: { label: string; action?: ReactNode; note?: ReactNode; children: ReactNode }) {
+/** A card of rows under a small heading, with an optional note below. */
+export function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between gap-3 px-4">
-        <h3 className="min-w-0 truncate text-xs text-muted-foreground">{label}</h3>
-        {action}
-      </div>
+      <h3 className="px-4 text-xs text-muted-foreground">{label}</h3>
       <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">{children}</div>
       {note && <p className="px-4 text-xs text-muted-foreground">{note}</p>}
     </section>
