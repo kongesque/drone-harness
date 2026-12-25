@@ -127,7 +127,9 @@ start). The step-by-step guide is in [docs/real-drone-tests.md](../docs/real-dro
 answering three times a few seconds into a takeoff, and once on the ground after a
 landing. Its network stayed visible but carried nothing until the drone was
 switched off and on; in the air it kept hovering and landed itself about 15 s
-later, as a TT does without commands. While the link is down, Esc, `/land` and
+later, as a TT does without commands. The server notices that landing once the state packets
+have shown the drone on the ground with its motors off for 3 s, says so on the page, and plans the
+next request from the ground. While the link is down, Esc, `/land` and
 `/kill` cannot reach it, so fly low over clear space. The cause is on the drone and
 not settled: one drop came at 83% battery, so it is not a low battery. Power saving
 is off on the computer's Wi-Fi profile for the drone (`802-11-wireless.powersave 2`).

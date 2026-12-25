@@ -672,3 +672,70 @@ def test_a_takeoff_is_never_sent_again_once_the_wait_is_over(rig, monkeypatch):
         r.drone.takeoff()
     r.drone._resend_takeoff(clock, None)
     assert air.takeoffs() == 2  # the takeoff and its one resend, both during the wait
+
+
+# ---- a drone that landed itself ----------------------------------------------------------------------
+@pytest.fixture
+def quick_check(monkeypatch):
+    monkeypatch.setattr("drone_harness.drone.driver.LANDED_CHECK_S", CHECK_S, raising=False)
+
+
+def test_after_the_drone_landed_itself_resume_and_a_new_request_take_off(rig, quick_check):
+    """December 25, 2026: a move got no reply and the TT landed itself. The next request was stopped at a
+    question. After /resume the plan began with a climb, as if in the air: "error Motor stop"."""
+    r = rig("Parts: take off: tk(1)\nPlan: tk(1);", 'l("I can\'t fly that. What should I do?");', PLAN)
+    r.fly("Take off")
+    wait_idle(r.session)
+    assert r.drone.flying
+    r.sim._land_now()
+    r.until(lambda: any("landed by itself" in e["text"] for e in r.events("system.notice")), "the notice")
+    assert not r.drone.flying
+
+    assert r.send("run.start", instruction="http://localhost:5173/c/9a11df672f66", mode="real") == (True, None)
+    r.until(lambda: r.session.prompt, "the question")
+    assert r.send("safety.stop", action="hold")[0]
+    wait_idle(r.session)
+    assert r.session.holding  # a stop still blocks new requests, also on the ground, until /resume
+    assert not r.send("run.start", instruction=REQUEST, mode="real")[0]
+    assert r.send("safety.release")[0]
+
+    assert r.send("run.start", instruction=REQUEST, mode="real") == (True, None)
+    r.approve(2)
+    wait_idle(r.session)
+    assert r.session.run.result == "completed" and r.moves().count("takeoff") == 2
+
+
+def test_a_hold_stays_when_the_drone_lands_itself(rig, quick_check):
+    r = rig("Parts: take off: tk(1)\nPlan: tk(1);")
+    r.fly("Take off")
+    wait_idle(r.session)
+    assert r.send("safety.stop", action="hold")[0]
+    r.sim._land_now()
+    r.until(lambda: not r.drone.flying, "the driver to know")
+    time.sleep(0.3)  # the session's own check for a failed landing runs every 0.1 s
+    assert r.session.holding
+
+
+@pytest.mark.parametrize("doubt", ["clock", "no clock", "height", "telemetry"])
+def test_a_drone_not_surely_down_stays_flying(rig, quick_check, doubt):
+    """Counted as landed, a drone in the air would lose its keepalive and /land would do nothing."""
+    r = rig()
+    r.drone.takeoff()
+    read, start = r.sim.get_current_state, time.monotonic()
+    down = {**read(), "h": 0, "tof": 10, "time": 7}
+
+    def packet():
+        state = {**down}
+        if doubt == "clock":  # the motors run
+            state["time"] += int((time.monotonic() - start) * 20)
+        elif doubt == "no clock":
+            del state["time"]
+        elif doubt == "height":
+            state["h"] = 40
+        return state
+    r.drone.tello.get_current_state = (lambda: down) if doubt == "telemetry" else packet  # the same old packet
+    time.sleep(8 * CHECK_S)
+    assert r.drone.flying
+    if doubt == "telemetry":
+        r.drone.tello.get_current_state = packet  # new packets, all of them of a drone standing still
+        r.until(lambda: not r.drone.flying, "the driver to know")
