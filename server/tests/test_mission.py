@@ -269,9 +269,9 @@ def test_stopping_does_not_wait_for_a_thinking_model(sim_drone, stop, stuck):
         session.close()
 
 
-def test_natural_language_needs_api_key(sim_drone):
+def test_natural_language_needs_a_model(sim_drone):
     session = FlightSession(sim_drone)
-    with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
+    with pytest.raises(Exception, match="Settings, Models"):
         session.submit("fly")
     session.close()
 

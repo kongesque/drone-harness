@@ -11,7 +11,7 @@ const initialized = events.findIndex((event) => event.type === 'plan.approved')
 describe('layout store', () => {
   beforeEach(() => {
     useMissionStore.getState().replace([])
-    useLayoutStore.setState({ leftOpen: true, rightOpen: false })
+    useLayoutStore.setState({ leftOpen: true, rightOpen: false, panelOff: false })
   })
 
   it('toggles each side independently', () => {
@@ -64,7 +64,7 @@ describe('layout store', () => {
   })
 })
 
-describe('the "Show live camera" setting', () => {
+describe('what the browser remembers', () => {
   const KEY = 'uav-ui.layout.v1'
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -104,13 +104,37 @@ describe('the "Show live camera" setting', () => {
     expect((await openTab({ autoOpenLivePanel: false })).panelOpensItself()).toBe(true)
   })
 
+  it('keeps the live panel shut once it was closed by hand, until it is opened by hand', async () => {
+    const tab = await openTab()
+    expect(tab.panelOpensItself()).toBe(true)
+    tab.useLayoutStore.getState().setRightOpen(true)
+    tab.useLayoutStore.getState().toggleRight()
+    expect(tab.panelOpensItself()).toBe(false)
+    const refreshed = await openTab(tab.stored() as object)
+    expect(refreshed.panelOpensItself()).toBe(false)
+    refreshed.useLayoutStore.getState().toggleRight()
+    expect(refreshed.panelOpensItself()).toBe(true)
+  })
+
+  it('keeps the model and thinking level chosen in the message box', async () => {
+    const tab = await openTab()
+    tab.useLayoutStore.getState().setModel('ollama/gemma')
+    tab.useLayoutStore.getState().setThinking('on')
+    expect(tab.stored()).toMatchObject({ model: 'ollama/gemma', thinking: 'on' })
+    const refreshed = await openTab(tab.stored() as object)
+    expect(refreshed.useLayoutStore.getState()).toMatchObject({ model: 'ollama/gemma', thinking: 'on' })
+    refreshed.useLayoutStore.getState().setModel(null)
+    expect(refreshed.stored()).toMatchObject({ model: null, thinking: 'on' })
+    expect((await openTab({ model: 3 })).useLayoutStore.getState().model).toBeNull()
+  })
+
   it('is saved, and the sidebar is saved beside it', async () => {
     const tab = await openTab()
     tab.useLayoutStore.getState().setShowLiveCamera(true)
     expect(tab.shown()).toBe(true)
-    expect(tab.stored()).toEqual({ leftOpen: true, showLiveCamera: true })
+    expect(tab.stored()).toMatchObject({ leftOpen: true, showLiveCamera: true })
     tab.useLayoutStore.getState().toggleLeft()
-    expect(tab.stored()).toEqual({ leftOpen: false, showLiveCamera: true })
+    expect(tab.stored()).toMatchObject({ leftOpen: false, showLiveCamera: true })
     expect((await openTab({ leftOpen: true, showLiveCamera: true })).shown()).toBe(true)
   })
 

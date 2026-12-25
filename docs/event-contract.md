@@ -56,7 +56,7 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 
 | Request | Purpose |
 |---|---|
-| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). The flight server ignores `strategy` and `faultId`: its own `--strategy` option decides; `scenarioId` may name a preset. `run.start` and `user.message` take an optional `model` (`{ id }`: `deepseek-flash`, `deepseek-v4-pro` or `ollama/gemma4:e4b-it-qat`) and `thinking` (`instant`, `low`, `high`, or `max`) for that run. |
+| `run.start` | Start a run with an instruction, strategy, and optional scenario, fault, model, and mode (`sim` or `real`: the backend declines a mode it is not flying; `drone.switch` changes it). The flight server ignores `strategy` and `faultId`: its own `--strategy` option decides; `scenarioId` may name a preset. `run.start` and `user.message` take an optional `model` (`{ id }`: one that is turned on) and `thinking` (`instant`, `auto`, `minimal`, `low`, `medium`, `high`, `on`, `xhigh` or `max`) for that run. A model that does not have that level gets the nearest one it has. |
 | `plan.approve` | Approve the plan `planId` that requires approval. Declined when that is not the plan waiting now, for example the one before a recovery |
 | `plan.reject` | Turn down the plan `planId` that waits for approval: the run ends and nothing flies, with no hold |
 | `user.message` | The answer while a question is open; otherwise the next instruction in the same mission. Declined while a run is going |
@@ -64,6 +64,9 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `safety.stop` | `hold`, `land`, or `kill`. The `/kill` command sends `kill` directly, without passing through the LLM or agent. |
 | `safety.release` | Release a hold. The run that was held does not resume; the next request flies |
 | `limits.set` | Change one or more flight limits: `maxAltitudeCm` (100–650), `maxRadiusCm` (100–1000), `minBatteryPct` (10–90), `allowFlips` (true or false), `speedCmS` (10–100), `landBatteryPct` (10–50, below `minBatteryPct`), `approvePlans` (true or false: whether plans on the drone wait for `plan.approve`), `missionPads` (true or false: whether mission pads measure horizontal moves), `padGapCm` (10–280: the gap between neighbouring pads, edge to edge). Declined outside those ranges, when the drone refuses the speed, and while a run is going or the drone is airborne. `GET /api/ui/limits` returns the ones in force |
+| `provider.connect` | Set up a model provider: a new one by `preset` (one that `GET /api/ui/models` lists, or `other` with a `name` and `url`), or one already there by `id`, with an optional `key`. The backend asks it for its models first, so the answer can take seconds; declined, with the reason, when it cannot be reached or refuses the key. An empty `url` or `key` keeps what is there, but a new address needs its key again |
+| `provider.refresh`, `provider.remove` | Ask the provider `id` for its models again, or forget it and its key |
+| `model.turn`, `model.default` | Offer the model `id` for missions or stop (`on`), or make it the one a request gets when it names none. Like the provider requests, declined while a run is going |
 | `drone.switch` | Fly the simulator or the real drone from now on (`mode`: `sim` or `real`). An accepted switch starts a new session, so a new `session.started`; asking for the real drone when it is already flown and has gone quiet reconnects it. Declined, with the reason, when the drone cannot be reached, a run is going or the drone is airborne, or an emergency stop was used on it (restart the server) |
 | `drone.reset` | Start the simulator over: a new session, full battery, on the ground. Declined, with the reason, while the real drone is flown, a run is going or the drone is airborne |
 | `preflight.confirm` | Human confirmation of "area clear" |
@@ -72,6 +75,11 @@ The UI asks and the backend decides. The shapes are `ClientMessage` in `types.ts
 | `chat.resume` | Make a saved mission the current one again (not while a run is flying): its planner conversation comes back, its runs are re-sent after a `chat.resumed` marker, and the next instruction continues it |
 | `chat.rename`, `chat.delete` | Rename or permanently delete a saved mission |
 | `chat.delete_all` | Permanently delete every saved mission (not while a run is flying) |
+
+`GET /api/ui/models` is what the Models settings page and the message box's menu show: the default
+model, the providers with their models (each with its thinking levels and whether it is on), and the
+providers that can be added by name. It says whether a provider has an API key, never the key itself.
+The shape is `ModelSetup` in `types.ts`.
 
 `GET /api/ui/drone` is what the Drone settings page shows: the connected drone's
 latest SDK state packet (`DroneReading` in `events/types.ts`), with `source`

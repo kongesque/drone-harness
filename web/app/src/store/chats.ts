@@ -14,8 +14,14 @@ export interface ChatsStore {
   loaded: boolean
   /** The server saves missions. */
   saving: boolean
-  /** The mission being opened, until its events have arrived: the chat shows a loading circle. */
+  /** The mission being opened, until its events have arrived. The page before it stays on screen meanwhile. */
   opening: string | null
+  /** Opening takes long enough to say so: the page before is replaced by a loading circle. */
+  openingLate: boolean
+  /** How often a mission was put on screen. Each time starts a new thread, whose history is just there. */
+  shown: number
+  /** How often it was another mission, which starts with a new message box too. */
+  opened: number
   /** Why the last mission could not be opened, for the sidebar. */
   openError: string | null
   /** The chat new runs go into on the server, or null until the next run opens one. */
@@ -52,6 +58,9 @@ export const useChatsStore = create<ChatsStore>()((set, get) => ({
   saving: false,
   // Loading `/c/<id>` starts out opening that mission, so the first paint shows the loading circle.
   opening: initialOpening(),
+  openingLate: initialOpening() !== null,
+  shown: 0,
+  opened: 0,
   openError: null,
   current: null,
   chats: [],
@@ -92,6 +101,11 @@ export const useChatsStore = create<ChatsStore>()((set, get) => ({
     return result
   },
 }))
+
+/** The mission being opened, once the page shows that it is loading. */
+export function useLoadingChat(): string | null {
+  return useChatsStore((state) => (state.openingLate ? state.opening : null))
+}
 
 /** Tells the server a new mission starts: the next run opens a new chat. */
 export function startNewChat(): Promise<SendResult> {

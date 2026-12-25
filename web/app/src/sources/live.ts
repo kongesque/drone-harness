@@ -1,5 +1,5 @@
 import { parseEventLine } from '../events/parse.ts'
-import type { ThinkingEffort, UiEvent } from '../events/types.ts'
+import type { UiEvent } from '../events/types.ts'
 import type { EventSink } from './types.ts'
 
 /**
@@ -177,20 +177,6 @@ export async function probeLiveServer(timeoutMs = 1500, fetcher: typeof fetch = 
     return false
   } finally {
     clearTimeout(timer)
-  }
-}
-
-/**
- * The server's default thinking level. A saved mission's log does not carry it, and its message
- * box still offers a thinking level. Undefined without an LLM or on any error.
- */
-export async function fetchServerThinking(fetcher: typeof fetch = fetch): Promise<ThinkingEffort | undefined> {
-  try {
-    const response = await fetcher(`${EVENTS_PATH}?after=${Number.MAX_SAFE_INTEGER}`)
-    const body = (await response.json()) as { thinking?: ThinkingEffort | null }
-    return body.thinking ?? undefined
-  } catch {
-    return undefined
   }
 }
 

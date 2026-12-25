@@ -41,8 +41,8 @@ async function openAndReport(id: string): Promise<string | null> {
  * Continues an earlier saved mission with a new instruction, like replying in an old chat: the
  * server makes it the current mission again (with its planner conversation) and re-sends its runs,
  * the instruction is sent as the next run, and the view switches to the live stream (the same as
- * opening the current mission). Resolves with the reason when any step is declined; the view
- * switches last, so the message box is still there to show it, with the text you typed.
+ * opening the current mission), with the message box left in place. Resolves with the
+ * reason when any step is declined.
  */
 export async function continueMission(id: string, instruction: string): Promise<string | null> {
   const resumed = await sendCommand({ type: 'chat.resume', chatId: id })
@@ -50,7 +50,7 @@ export async function continueMission(id: string, instruction: string): Promise<
   const sent = await sendCommand({ type: 'user.message', text: instruction, ...modelChoice() })
   if (sent && !sent.accepted) return sent.reason ?? 'The request was not sent.'
   await useChatsStore.getState().refresh()
-  return openChat(id)
+  return openChat(id, { sameView: true })
 }
 
 /** Opens what the address says. Without a flight server there is nothing saved to open. */

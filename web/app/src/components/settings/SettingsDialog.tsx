@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { sendCommand } from '@/commands/channel'
 import { FlightModeSwitch } from '@/components/mission/FlightModeSwitch'
-import { Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
+import { Cpu, Drone, Settings, ShieldCheck, X, type LucideIcon } from 'lucide-react'
 import { DeleteAllMissionsDialog } from '@/components/layout/MissionActions'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -18,32 +18,16 @@ import { cn } from '@/lib/utils'
 import { useChatsStore } from '@/store/chats'
 import { useDroneSwitchStore } from '@/store/droneSwitch'
 import { useLayoutStore, type SettingsPage } from '@/store/layout'
+import { ModelsPage } from './ModelsPage'
+import { Group, Row } from './parts'
 import { THEME_LABEL, useThemeStore, type ThemePreference } from '@/store/theme'
 
 const PAGES: { id: SettingsPage; label: string; icon: LucideIcon }[] = [
   { id: 'general', label: 'General', icon: Settings },
+  { id: 'models', label: 'Models', icon: Cpu },
   { id: 'drone', label: 'Drone', icon: Drone },
   { id: 'safety', label: 'Safety', icon: ShieldCheck },
 ]
-
-function Group({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="px-4 text-xs text-muted-foreground">{label}</h3>
-      <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">{children}</div>
-      {note && <p className="px-4 text-xs text-muted-foreground">{note}</p>}
-    </section>
-  )
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-12 items-center justify-between gap-6 px-4 py-2">
-      <span>{label}</span>
-      <span className="text-text-secondary tabular-nums">{children}</span>
-    </div>
-  )
-}
 
 function ThemePicker() {
   const preference = useThemeStore((state) => state.preference)
@@ -66,7 +50,7 @@ function DeleteAllRow() {
       <Button
         variant="secondary"
         aria-label="Delete all missions"
-        className="font-normal text-danger disabled:text-muted-foreground"
+        className="font-normal text-text-secondary hover:text-danger disabled:text-muted-foreground"
         disabled={none}
         onClick={() => setConfirming(true)}
       >
@@ -110,7 +94,7 @@ function ResetRow({ onDeclined }: { onDeclined: (reason: string | null) => void 
   }
   return (
     <Row label="Reset simulator">
-      <Button variant="secondary" aria-label="Reset simulator" className="font-normal" disabled={resetting} onClick={() => void reset()}>
+      <Button variant="secondary" aria-label="Reset simulator" className="font-normal text-text-secondary hover:text-foreground" disabled={resetting} onClick={() => void reset()}>
         {resetting ? 'Resetting…' : 'Reset'}
       </Button>
     </Row>
@@ -299,7 +283,7 @@ function Safety() {
 
 /**
  * Settings, as a dialog over a dimmed page: pages on the left, the page on the right. The theme,
- * the live camera, mission pads and deleting the saved missions; which drone is flown, with its
+ * the live camera, mission pads and deleting the saved missions; the models that plan; which drone is flown, with its
  * telemetry; and the flight limits, which the backend holds and enforces. Esc is still Hold while a
  * run is going, so the dialog closes on Esc only when there is nothing to hold; otherwise use the
  * close button or click outside.
@@ -314,6 +298,12 @@ export function SettingsDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         aria-describedby={undefined}
+        // The dialog itself takes the focus: opened from a menu, its first tab would wear a ring.
+        tabIndex={-1}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          ;(event.currentTarget as HTMLElement).focus()
+        }}
         onEscapeKeyDown={(event) => {
           if (requestHoldIfPossible()) event.preventDefault()
         }}
@@ -323,7 +313,7 @@ export function SettingsDialog() {
         )}
       >
         {/* On wide screens its first item sits on the title's line. */}
-        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-r-[0.5px] sm:border-b-0 sm:pt-7 sm:pr-3">
+        <nav aria-label="Settings pages" className="flex shrink-0 gap-1 border-b-[0.5px] border-border p-3 pr-14 sm:w-52 sm:flex-col sm:gap-0.5 sm:border-b-0 sm:pt-7 sm:pr-0">
           {PAGES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -331,15 +321,16 @@ export function SettingsDialog() {
               aria-current={page === id ? 'page' : undefined}
               onClick={() => setPage(id)}
               className={cn(
-                'group flex h-9 flex-1 items-center justify-center gap-1.5 rounded-row px-2.5 text-left hover:bg-accent sm:w-full sm:flex-none sm:justify-start sm:gap-3 sm:px-3',
+                'group flex h-9 flex-1 items-center justify-center gap-1.5 rounded-row px-1.5 text-left hover:bg-accent sm:w-full sm:flex-none sm:justify-start sm:gap-3 sm:px-3',
                 HOVER_TRANSITION,
                 FOCUS_RING,
-                page === id ? 'bg-accent font-medium' : 'text-text-secondary hover:text-foreground',
+                page === id ? 'bg-accent' : 'text-text-secondary hover:text-foreground',
               )}
             >
               <Icon
                 className={cn(
-                  'size-4 shrink-0 group-hover:text-foreground',
+                  // Four words fill a phone's row by themselves.
+                  'size-4 shrink-0 group-hover:text-foreground max-sm:hidden',
                   HOVER_TRANSITION,
                   page === id ? 'text-foreground' : 'text-muted-foreground',
                 )}
@@ -359,7 +350,7 @@ export function SettingsDialog() {
           </DialogTitle>
           <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto pt-5 pr-2.5 pb-6 pl-5 [scrollbar-gutter:stable] sm:pt-0 sm:pr-[calc(2rem-10px)] sm:pb-8 sm:pl-8">
             <div className="space-y-8">
-              {page === 'general' ? <General /> : page === 'drone' ? <DronePage /> : <Safety />}
+              {page === 'general' ? <General /> : page === 'models' ? <ModelsPage /> : page === 'drone' ? <DronePage /> : <Safety />}
             </div>
           </div>
         </div>

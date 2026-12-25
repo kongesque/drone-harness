@@ -11,6 +11,7 @@ POST /api/ui/connection/camera/stop   Release one grounded camera preview
 GET  /api/ui/drone            The connected drone's latest state packet
 GET  /api/ui/drone/nearby     Whether the computer is on the drone's Wi-Fi (sends nothing)
 GET  /api/ui/limits           The flight limits in force
+GET  /api/ui/models           The model providers, their models, and which are on. Never a key
 GET  /api/ui/chats            Saved missions (chats), newest first, and the open one
 GET  /api/ui/chats/<id>       One saved mission with its events, to replay
 """
@@ -32,6 +33,7 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import Envelope
 from drone_harness.flight.limits import parse_limits, ui_limits
 from drone_harness.mission import Busy, FlightSession
+from drone_harness.planner.providers import ProviderError, Providers
 
 STREAM_HEARTBEAT_S = 15.0
 NOT_CONNECTED = "Drone not connected. Turn it on and join its Wi-Fi."
@@ -82,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "after must be an integer"})
             bridge = self.app.bridge
             return self._json(200, {"session": bridge.id, "lastSeq": bridge.last_seq,
-                                    "events": bridge.events_after(after), "thinking": bridge.thinking})
+                                    "events": bridge.events_after(after)})
         if url.path == "/api/ui/stream":
             return self._stream(parse_qs(url.query))
         if url.path == "/api/ui/drone":
@@ -91,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"nearby": self.app.drone_nearby()})
         if url.path == "/api/ui/limits":
             return self._json(200, ui_limits(self.app.session.envelope))
+        if url.path == "/api/ui/models":
+            providers = self.app.providers
+            return self._json(200, providers.view() if providers else
+                              {"default": None, "providers": [], "presets": []})
         if url.path == "/api/ui/chats":
             store = self.app.store
             return self._json(200, {"saving": store is not None, "current": self.app.bridge.chat_id,
@@ -234,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             accepted, reason = self.app.reset_simulator()
         elif kind == "limits.set":
             accepted, reason = self.app.set_limits(message)
+        elif isinstance(kind, str) and kind.startswith(("provider.", "model.")):
+            accepted, reason = self.app.change_models(message)
         else:
             accepted, reason = self.app.bridge.handle(message)
         if accepted:
@@ -245,8 +253,9 @@ class WebApp:
     def __init__(self, session: FlightSession, *, port: int = 8766, store: ChatStore | None = None,
                  name_missions: bool = False, new_session: Callable[[str], FlightSession] | None = None,
                  save_limits: Callable[[Envelope], None] | None = None,
-                 nearby: Callable[[], bool] | None = None):
+                 nearby: Callable[[], bool] | None = None, providers: Providers | None = None):
         self._session = None
+        self.providers = providers      # where the models come from; None: they cannot be changed
         self.nearby = nearby            # whether the drone's Wi-Fi is joined; None: cannot tell
         self.save_limits = save_limits  # keeps limits changed in the UI for the next start
         self.new_session = new_session  # connects "sim" or "tt" for the UI's switch; None: cannot switch
@@ -275,8 +284,8 @@ class WebApp:
             return
         old_session, old_bridge = self._session, self.bridge
         self._session = session
-        planner = session.planner
-        titler = planner.title if self.name_missions and self.store is not None and planner is not None else None
+        # The planner of the moment, which Settings may change.
+        titler = (lambda request: session.planner.title(request)) if self.name_missions and self.store else None
         self.bridge = ContractBridge(session, self.store, titler=titler)
         if old_bridge is not None:
             old_bridge.close()
@@ -300,6 +309,38 @@ class WebApp:
                 self.save_limits(session.envelope)
             except OSError:
                 return False, "Changed until the server restarts: the limits could not be saved."
+        return True, None
+
+    def change_models(self, message: dict) -> tuple[bool, str | None]:
+        """Set up a provider, or choose among its models (Settings, Models)."""
+        providers, kind = self.providers, message.get("type")
+        if providers is None:
+            return False, "This server cannot change its models."
+        texts = {name: message.get(name) or "" for name in ("id", "preset", "name", "url", "key")}
+        if not all(isinstance(text, str) for text in texts.values()):
+            return False, "Expected text."
+        try:
+            if kind == "provider.connect":
+                change = providers.reach(**texts)  # may take seconds, and changes nothing yet
+            elif kind == "provider.refresh":
+                change = providers.reach(id=texts["id"])
+            elif kind == "provider.remove":
+                change = partial(providers.remove, texts["id"])
+            elif kind == "model.turn" and isinstance(message.get("on"), bool):
+                change = partial(providers.turn, texts["id"], message["on"])
+            elif kind == "model.default":
+                change = partial(providers.choose_default, texts["id"])
+            else:
+                return False, "Unknown request."
+
+            def make():
+                change()
+                return providers.planner(self.session.envelope)
+
+            self.session.change_planner(make)
+        except (Busy, ProviderError) as exc:
+            return False, str(exc)
+        self.bridge.planner_changed()
         return True, None
 
     def drone_nearby(self) -> bool:

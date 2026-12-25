@@ -6,14 +6,22 @@ Every setting that changes an answer is therefore sent with each request (OPTION
 """
 from __future__ import annotations
 
+from collections.abc import Collection
+from http.client import HTTPException
 import json
 import os
+import shutil
+import subprocess
+import threading
+import time
 from types import SimpleNamespace
 import urllib.error
+from urllib.parse import urlparse
 import urllib.request
 
 PREFIX = "ollama/"            # `ollama/qwen3.5:9b-q4_K_M` names a local model
 DEFAULT_URL = "http://127.0.0.1:11434"
+START_S = 15.0                # how long Ollama gets to start; it takes about a second
 TIMEOUT_S = 300.0             # a model that does not fit on the GPU is slow, not broken
 OPTIONS = {"num_ctx": 8192, "seed": 1, "temperature": 0,
            # Some models ship with penalties on repeated words, and flight plans repeat commands.
@@ -28,6 +36,44 @@ class OllamaUnreachable(OllamaError):
     """Nothing answers where Ollama should be."""
 
 
+_starting = threading.Lock()
+
+
+def _answers(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url + "/api/version", timeout=2):
+            return True
+    except (OSError, HTTPException):
+        return False
+
+
+def start(url: str) -> str | None:
+    """Start Ollama, if `url` is this computer and nothing answers there. Returns None once it answers,
+    else what the operator can do."""
+    place = urlparse(url)
+    if place.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return "Check the address, and that Ollama is running on that computer."
+    with _starting:  # two requests at once start one
+        if _answers(url):
+            return None
+        program = shutil.which("ollama")
+        if program is None:
+            return "Install it from ollama.com, or choose another model."
+        try:
+            # In a session of its own, so Ctrl+C in the server's terminal, which lands the drone, does not end it.
+            process = subprocess.Popen([program, "serve"], env={**os.environ, "OLLAMA_HOST": place.netloc},
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            return f"It could not be started: {exc.strerror}."
+        end = time.monotonic() + START_S
+        while time.monotonic() < end and process.poll() is None:
+            if _answers(url):
+                return None
+            time.sleep(0.1)
+        return "It could not be started. Run `ollama serve` in a terminal to see why."
+
+
 def is_local(model: str | None) -> bool:
     return bool(model) and model.startswith(PREFIX)
 
@@ -35,15 +81,29 @@ def is_local(model: str | None) -> bool:
 class OllamaClient:
     """The part of the OpenAI client the planner uses: `chat.completions.create(...)`."""
 
-    def __init__(self, url: str | None = None, *, timeout: float = TIMEOUT_S):
-        self.url = (url or os.getenv("DRONE_HARNESS_OLLAMA_URL") or DEFAULT_URL).rstrip("/")
+    def __init__(self, url: str | None = None, *, key: str | None = None, timeout: float = TIMEOUT_S,
+                 named_levels: Collection[str] = (), starts: bool = False):
+        """`named_levels` are the models whose thinking is set by name ("low"), not just on or off. With
+        `starts`, an Ollama on this computer that is not running is started for the request."""
+        self.key, self.named_levels, self.starts = key, named_levels, starts
+        self.url = (url or DEFAULT_URL).rstrip("/")
         self.timeout = timeout
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def request(self, path: str, body: dict | None = None, *, timeout: float | None = None):
         """An open response; a body makes it a POST."""
+        try:
+            return self._open(path, body, timeout)
+        except OllamaUnreachable as exc:
+            advice = start(self.url) if self.starts else "Start it with `ollama serve`."
+            if advice:
+                raise OllamaUnreachable(f"Ollama does not answer at {self.url}. {advice}") from exc
+        return self._open(path, body, timeout)
+
+    def _open(self, path: str, body: dict | None, timeout: float | None):
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
+        request = urllib.request.Request(self.url + path, data=data, headers=headers)
         try:
             return urllib.request.urlopen(request, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as exc:
@@ -53,8 +113,9 @@ class OllamaClient:
                 detail = ""
             raise OllamaError(f"Ollama answered {exc.code}: {detail or exc.reason}") from exc
         except OSError as exc:  # URLError and timeouts included
-            refused = isinstance(getattr(exc, "reason", None), ConnectionRefusedError)
-            raise (OllamaUnreachable if refused else OllamaError)(f"No answer from Ollama at {self.url} ({getattr(exc, 'reason', None) or exc})") from exc
+            reason = getattr(exc, "reason", None) or exc
+            late = isinstance(reason, TimeoutError)  # it is there, only slow
+            raise (OllamaError if late else OllamaUnreachable)(f"No answer from Ollama at {self.url} ({reason})") from exc
 
     def json(self, path: str, body: dict | None = None, *, timeout: float | None = None) -> dict:
         with self.request(path, body, timeout=timeout) as response:
@@ -66,14 +127,16 @@ class OllamaClient:
     def _create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float = 0,
                 reasoning_effort: str | None = None, stop: list[str] | None = None, **ignored):
         # `response_format` is among the ignored: with it, some local models return nothing useful.
+        name = model.removeprefix(PREFIX)
+        think = reasoning_effort if name in self.named_levels and reasoning_effort != "on" else True
         reply = self.json("/api/chat", {
-            "model": model.removeprefix(PREFIX), "messages": messages, "stream": False,
-            "think": reasoning_effort is not None, "keep_alive": "30m",
+            "model": name, "messages": messages, "stream": False,
+            "think": think if reasoning_effort else False, "keep_alive": "30m",
             "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens,
                         **({"stop": stop} if stop else {})}})
         content = (reply.get("message") or {}).get("content") or ""
         return SimpleNamespace(
-            model=PREFIX + (reply.get("model") or model.removeprefix(PREFIX)),
+            model=PREFIX + (reply.get("model") or name),
             usage=SimpleNamespace(prompt_tokens=reply.get("prompt_eval_count"),
                                   completion_tokens=reply.get("eval_count")),
             choices=[SimpleNamespace(message=SimpleNamespace(content=content),

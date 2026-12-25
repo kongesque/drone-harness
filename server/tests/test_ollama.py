@@ -1,5 +1,8 @@
 """Local models: Ollama's API behind the calls the planner makes. No Ollama needed: a stub server answers."""
 
+import json
+import socket
+import sys
 import time
 
 import pytest
@@ -7,6 +10,8 @@ import pytest
 from drone_harness.flight import Envelope
 from drone_harness.mission import FlightSession
 from drone_harness.planner import LLMError, OllamaClient, OllamaError, Planner, create_planner, is_local
+from drone_harness.planner import ollama as ollama_api
+from drone_harness.planner.providers import Providers
 
 GEMMA = "ollama/gemma4:e4b-it-qat"
 
@@ -35,25 +40,33 @@ def test_an_empty_reply_is_the_models_fault_and_a_refused_request_the_servers(ol
     ollama.status = 404
     with pytest.raises(OllamaError, match="404: model not found"):
         planner.plan("go", {}, [])
-    with pytest.raises(OllamaError, match="No answer from Ollama"):
-        Planner(OllamaClient("http://127.0.0.1:9", timeout=2), model="ollama/x").plan("go", {}, [])
+    with pytest.raises(OllamaError, match="does not answer at .* Start it with"):
+        # Windows takes about 2 s to say that nothing is there.
+        Planner(OllamaClient("http://127.0.0.1:9", timeout=20), model="ollama/x").plan("go", {}, [])
 
 
-def test_the_model_name_chooses_the_server(monkeypatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.delenv("DRONE_HARNESS_MODEL", raising=False)
+def save_deepseek(path):
+    path.write_text(json.dumps({"default": "", "providers": [
+        {"id": "deepseek", "name": "DeepSeek", "url": "https://api.deepseek.com", "key": "sk-test", "on": ["deepseek-flash"],
+         "models": [{"id": "deepseek-flash", "name": "Flash", "thinking": ["instant", "high"]}]},
+        {"id": "ollama", "name": "Ollama", "url": ollama_api.DEFAULT_URL, "on": ["gemma4:e4b-it-qat"],
+         "models": [{"id": "gemma4:e4b-it-qat", "name": "Gemma", "thinking": ["instant", "on"]}]}]}))
+
+
+def test_the_model_name_chooses_the_server(own_providers):
     assert create_planner() is None  # DeepSeek without a key
-    monkeypatch.setenv("DRONE_HARNESS_MODEL", "ollama/tiny:1b")
+    assert isinstance(create_planner(model="ollama/any:1b").client, OllamaClient)
+    save_deepseek(own_providers)
     planner = create_planner()
-    assert isinstance(planner.client, OllamaClient) and is_local(planner.model)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
-    monkeypatch.setenv("DRONE_HARNESS_MODEL", "deepseek-v4-pro")
-    assert not isinstance(create_planner().client, OllamaClient)
+    assert planner.model == "deepseek-flash" and planner.client.api_key == "sk-test"
+    assert not isinstance(create_planner(model="deepseek-v4-pro").client, OllamaClient)
 
 
-def test_a_mission_can_switch_to_gemma_and_back(ollama, monkeypatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
-    deepseek = Planner(object(), model="deepseek-flash", thinking=False)
+def test_a_mission_can_switch_to_gemma_and_back(ollama, own_providers):
+    save_deepseek(own_providers)
+    providers = Providers(own_providers)
+    deepseek = providers.planner(Envelope())
+    assert deepseek.model == "deepseek-flash"
     gemma = deepseek.with_model(GEMMA)
     ollama.replies = ["tk(1);ld;"]
     draft = gemma.plan("hop", {}, [])
@@ -61,21 +74,22 @@ def test_a_mission_can_switch_to_gemma_and_back(ollama, monkeypatch):
     assert ollama.requests[0][1]["model"] == "gemma4:e4b-it-qat"
     assert not isinstance(deepseek.client, OllamaClient)  # the server's own planner is as it was
     assert not isinstance(gemma.with_model("deepseek-flash").client, OllamaClient)
-    monkeypatch.delenv("DEEPSEEK_API_KEY")
-    with pytest.raises(ValueError, match="DEEPSEEK_API_KEY"):
+    providers.remove("deepseek")
+    with pytest.raises(ValueError, match="not available"):
         gemma.with_model("deepseek-flash")
 
 
-def test_a_mission_says_how_to_start_ollama(sim_drone, monkeypatch):
-    monkeypatch.setenv("DRONE_HARNESS_OLLAMA_URL", "http://127.0.0.1:9")
-    session = FlightSession(sim_drone, planner=Planner(object(), model="deepseek-flash", thinking=False))
+def test_a_mission_says_what_to_do_without_ollama(sim_drone, monkeypatch):
+    monkeypatch.setattr(ollama_api, "DEFAULT_URL", "http://127.0.0.1:9")
+    session = FlightSession(sim_drone, planner=Planner(object(), model="deepseek-flash", thinking=False,
+                                                        providers=Providers()))
     try:
         session.submit("hop", model=GEMMA)
         deadline = time.monotonic() + 30
         while session.busy and time.monotonic() < deadline:
             time.sleep(0.02)
         finished = [e for e in session.events.after(0) if e["type"] == "run.finished"][-1]
-        assert "start it with `ollama serve`" in finished["summary"]
+        assert "Install it from ollama.com" in finished["summary"]
         assert not sim_drone.flying
     finally:
         session.close()
@@ -94,3 +108,50 @@ def test_setup_calls(ollama):
     assert ollama.requests[-1][1]["options"]["num_ctx"] == 8192  # or it would load again for the first reply
     client.pull("ollama/new:1b", lambda done, total: seen.append((done, total)))
     assert ollama.requests[-1] == ("/api/pull", {"model": "new:1b"}) and seen[-1] == (100, 200)
+
+
+FAKE_OLLAMA = """#!{python}
+import http.server, os
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{{"version": "1"}}')
+host, port = os.environ["OLLAMA_HOST"].split(":")
+server = http.server.HTTPServer((host, int(port)), Handler)
+open(os.environ["STARTS"], "a").write("started\\n")
+server.timeout = 20
+for _ in range({answers}):
+    server.handle_request()
+"""
+
+
+def fake_ollama(monkeypatch, tmp_path, *, answers):
+    """An `ollama` that ends by itself after so many answers. Returns its address and the file it writes on starting."""
+    program, starts = tmp_path / "ollama", tmp_path / "starts"
+    program.write_text(FAKE_OLLAMA.format(python=sys.executable, answers=answers))
+    program.chmod(0o755)
+    monkeypatch.setenv("STARTS", str(starts))
+    monkeypatch.setattr(ollama_api.shutil, "which", lambda name: str(program))
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{free.getsockname()[1]}", starts
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in program is a script")
+def test_ollama_is_started_when_a_request_needs_it(monkeypatch, tmp_path):
+    url, starts = fake_ollama(monkeypatch, tmp_path, answers=3)
+    client = OllamaClient(url, starts=True)
+    assert client.version() == "1"  # asked, started, asked again
+    assert client.version() == "1"
+    assert starts.read_text() == "started\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in program is a script")
+def test_an_ollama_that_cannot_start_says_so_at_once(monkeypatch, tmp_path):
+    url, _ = fake_ollama(monkeypatch, tmp_path, answers=0)
+    with pytest.raises(OllamaError, match="could not be started. Run `ollama serve`"):
+        OllamaClient(url, starts=True).version()
+
+
+def test_ollama_on_another_computer_is_not_started_here(monkeypatch):
+    monkeypatch.setattr(ollama_api.subprocess, "Popen", lambda *a, **k: pytest.fail("started"))
+    assert "that computer" in ollama_api.start("http://192.168.1.9:11434")

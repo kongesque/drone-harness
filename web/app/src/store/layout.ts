@@ -4,28 +4,39 @@ import { parseRoute } from '@/lib/routes'
 import { isCompact } from '@/lib/viewport'
 import type { MissionState, Mode } from '@/events'
 import { useMissionStore } from './mission'
+import { keepOffered } from '@/lib/models'
+import { useModelsStore } from './models'
 
 /**
- * Which side panels are open, and the settings dialog. This is a per-viewer convenience, so only
- * the left rail's state and the camera setting are remembered, and reading or writing storage may
- * fail (private windows, blocked site data) without breaking anything.
+ * Which side panels are open, the settings dialog, and what was chosen in the message box. This is a
+ * per-viewer convenience, so only the left rail's state, a live panel turned off, the camera
+ * setting, and the model and its thinking level are remembered, and reading or writing storage may fail (private windows, blocked
+ * site data) without breaking anything.
  */
 
 const STORAGE_KEY = 'uav-ui.layout.v1'
 
 interface Remembered {
   leftOpen: boolean
+  /** The live panel was closed by hand beside the conversation: it stays closed until it is opened by hand. */
+  panelOff: boolean
   showLiveCamera: boolean
+  model: string | null
+  thinking: ThinkingEffort | null
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, showLiveCamera: false }
+  const remembered: Remembered = { leftOpen: true, panelOff: false, showLiveCamera: false, model: null, thinking: null }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
     if (typeof saved === 'object' && saved !== null) {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
+      if ('panelOff' in saved) remembered.panelOff = saved.panelOff === true
       if ('showLiveCamera' in saved) remembered.showLiveCamera = saved.showLiveCamera === true
+      if ('model' in saved && typeof saved.model === 'string') remembered.model = saved.model
+      // One the model does not have is passed over wherever it is used (lib/models).
+      if ('thinking' in saved && typeof saved.thinking === 'string') remembered.thinking = saved.thinking as ThinkingEffort
     }
   } catch {
     // Storage unavailable or corrupt: use the defaults.
@@ -43,13 +54,15 @@ function saveRemembered(change: Partial<Remembered>): void {
 }
 
 /** The pages of the settings dialog. */
-export type SettingsPage = 'general' | 'drone' | 'safety'
+export type SettingsPage = 'general' | 'models' | 'drone' | 'safety'
 
 export interface LayoutStore {
   /** Left rail: shown (true) or hidden completely (false). */
   leftOpen: boolean
   /** Right panel: the live session panel. */
   rightOpen: boolean
+  /** The live panel does not open by itself: it was closed by hand. */
+  panelOff: boolean
   /** Setting: show the real drone's camera in the live panel. The drone sends video while any tab does. */
   showLiveCamera: boolean
   /**
@@ -57,9 +70,9 @@ export interface LayoutStore {
    * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
    */
   flightMode: Mode
-  /** The model the next request plans with; null follows the server. Not remembered. */
+  /** The model the next request plans with; null follows the default in Settings. */
   model: string | null
-  /** The thinking level chosen for the next request; null follows the server. Not remembered. */
+  /** The thinking level chosen for the next request; null follows the server. */
   thinking: ThinkingEffort | null
   settingsOpen: boolean
   /** The page the settings dialog shows. Not remembered. */
@@ -69,7 +82,8 @@ export interface LayoutStore {
   railDrawerOpen: boolean
   setShowLiveCamera: (on: boolean) => void
   setFlightMode: (mode: Mode) => void
-  setModel: (model: string) => void
+  /** Null goes back to the default. */
+  setModel: (model: string | null) => void
   setThinking: (thinking: ThinkingEffort) => void
   setSettingsOpen: (open: boolean) => void
   setSettingsPage: (page: SettingsPage) => void
@@ -91,7 +105,7 @@ const remembered = loadRemembered()
  */
 function opensOnAChat(): boolean {
   try {
-    return !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
+    return !remembered.panelOff && !isCompact() && parseRoute(window.location.pathname).kind === 'chat'
   } catch {
     return false
   }
@@ -100,10 +114,11 @@ function opensOnAChat(): boolean {
 export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   leftOpen: remembered.leftOpen,
   rightOpen: opensOnAChat(),
+  panelOff: remembered.panelOff,
   showLiveCamera: remembered.showLiveCamera,
   flightMode: 'sim',
-  model: null,
-  thinking: null,
+  model: remembered.model,
+  thinking: remembered.thinking,
   settingsOpen: false,
   settingsPage: 'general',
   searchOpen: false,
@@ -113,8 +128,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     saveRemembered({ showLiveCamera })
   },
   setFlightMode: (flightMode) => set({ flightMode }),
-  setModel: (model) => set({ model }),
-  setThinking: (thinking) => set({ thinking }),
+  setModel: (model) => {
+    set({ model })
+    saveRemembered({ model })
+  },
+  setThinking: (thinking) => {
+    set({ thinking })
+    saveRemembered({ thinking })
+  },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSettingsPage: (settingsPage) => set({ settingsPage }),
   openSettings: (settingsPage) => set({ settingsPage, settingsOpen: true }),
@@ -125,7 +146,14 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     set({ leftOpen })
     saveRemembered({ leftOpen })
   },
-  toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
+  toggleRight: () => {
+    const rightOpen = !get().rightOpen
+    set({ rightOpen })
+    // Over the conversation it is a drawer: closing that says nothing about the next time.
+    if (isCompact()) return
+    set({ panelOff: !rightOpen })
+    saveRemembered({ panelOff: !rightOpen })
+  },
   setRightOpen: (rightOpen) => set({ rightOpen }),
 }))
 
@@ -147,22 +175,25 @@ export function startCameraSettingSync(): () => void {
 /**
  * Whether the live panel opens by itself. Not on a screen where it floats over the conversation:
  * there it would cover the steps and the message box, which is where the drone is stopped from.
+ * Nor once it was closed by hand, so the page stays where it was put.
  */
 export function panelOpensItself(): boolean {
-  return !isCompact()
+  return !isCompact() && !useLayoutStore.getState().panelOff
 }
 
 /** What a request to the flight server says about its model: only what was chosen in the message box. */
 export function modelChoice(): { model?: { id: string }; thinking?: ThinkingEffort } {
-  const { model, thinking } = useLayoutStore.getState()
+  const layout = useLayoutStore.getState()
+  // A model turned off since, or a level the model does not have, is left out: the server's own then applies.
+  const { model, thinking } = keepOffered(useModelsStore.getState().setup, layout.model, layout.thinking)
   return { ...(model !== null && { model: { id: model } }), ...(thinking !== null && { thinking }) }
 }
 
 /**
  * Opens the live session panel once a run is initialized (see panelOpensItself): the plan
  * is written and, if it needed approval, approved, so the drone is about to move. While the agent
- * is still planning the panel stays shut and the thread shows the thinking dots. Closing the
- * panel by hand sticks until the next run is initialized. Returns an unsubscribe function.
+ * is still planning the panel stays shut and the thread shows the thinking dots. Returns an
+ * unsubscribe function.
  */
 export function startAutoOpenLiveSession(): () => void {
   const initialized = (mission: MissionState) =>

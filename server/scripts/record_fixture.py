@@ -7,7 +7,7 @@
 The first argument is a preset name (hop, forward_back, square) or an instruction; without
 an LLM key only presets and /dsl plans fly. The simulator runs in real time with a fixed
 seed, so the replay keeps the real pacing. No network and no drone, except that `recovery`
-(a turn cut short twice on purpose, then replanned) asks the model set in .env.
+(a turn cut short twice on purpose, then replanned) asks the default model of Settings, Models.
 """
 from __future__ import annotations
 
@@ -29,13 +29,12 @@ def record(request: str, out: Path, *, timeout_s: float = 120.0) -> int:
     drone.connect()
     planner = None
     if request == "recovery":
-        from dotenv import load_dotenv
-        from drone_harness.planner import create_planner
+        from drone_harness.flight.dsl import Envelope
+        from drone_harness.planner import providers
 
-        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-        planner = create_planner()
+        planner = providers.Providers(providers.FILE).planner(Envelope())
         if planner is None:
-            print("A recovery needs a model: set DEEPSEEK_API_KEY or an ollama/ model in .env", file=sys.stderr)
+            print("A recovery needs a model: add one in the web UI, Settings, Models", file=sys.stderr)
             return 1
         drone.tello.inject(Fault("short", TURNS, times=2))
     session = FlightSession(drone, planner=planner)

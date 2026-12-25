@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import queue
 import shutil
 import signal
@@ -10,17 +9,12 @@ import sys
 import threading
 from typing import TYPE_CHECKING
 
+from drone_harness.paths import ROOT
+
 if TYPE_CHECKING:
     from drone_harness.drone.faults import ShortTurns
 
 
-def _project_dir() -> Path:
-    """server/ when run from a source checkout (holds .env and runtime/), else the current folder."""
-    candidate = Path(__file__).resolve().parents[2]
-    return candidate if (candidate / "pyproject.toml").is_file() else Path.cwd()
-
-
-ROOT = _project_dir()
 RECOVERY = {"open_loop": "nothing is checked", "rule_based": "the rules correct it, then the plan stops",
             "llm_replan": "the rules correct it once, then the LLM plans the rest"}
 
@@ -121,10 +115,7 @@ def _named_for(args: argparse.Namespace, kind: str) -> tuple[bool | None, str | 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
 
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env")
-    from drone_harness.planner import create_planner
+    from drone_harness.planner import providers as setup
     from drone_harness.drone import DroneError, TelloDriver
     from drone_harness.drone.connection import DRONE_IP, on_drone_wifi
     from drone_harness.flight import Envelope
@@ -151,9 +142,13 @@ def main(argv: list[str] | None = None) -> int:
           f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
     terminal = Terminal()
-    planner = create_planner(envelope)
-    if planner is None:
-        print("No DEEPSEEK_API_KEY in .env, nor a local model: presets and /dsl plans work; natural language is off.")
+    try:
+        providers = setup.Providers(setup.FILE)
+    except ValueError as exc:
+        print(f"{exc}. Fix it, or delete it to set the models up again.", file=sys.stderr)
+        return 1
+    if providers.default_model() is None:
+        print("No model is set up: presets and /dsl plans work; for plain language, add one in Settings, Models.")
 
     def open_drone(drone_kind: str) -> TelloDriver:
         # The envelope's speed, which Settings may have changed since the server started.
@@ -167,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def new_session(drone: TelloDriver) -> FlightSession:
         approve, strategy, drone.short_turns = _named_for(args, drone.kind)
-        session = FlightSession(drone, planner=planner, envelope=envelope, require_approval=approve,
+        session = FlightSession(drone, planner=providers.planner(envelope), envelope=envelope, require_approval=approve,
                                 strategy=strategy, runtime_dir=ROOT / "runtime")
         terminal.follow(session)
         return session
@@ -203,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = ChatStore(ROOT / "runtime" / "chats.sqlite3")
         app = WebApp(session, port=args.port, store=store, name_missions=True, new_session=switch_to,
-                     nearby=drone_nearby, save_limits=lambda limits: save_limits(limits_file, limits))
+                     nearby=drone_nearby, save_limits=lambda limits: save_limits(limits_file, limits),
+                     providers=providers)
     except OSError as exc:
         session.close()
         print(f"Port {args.port} is unavailable ({exc}). Stop the other session or pass --port.", file=sys.stderr)

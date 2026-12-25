@@ -115,8 +115,8 @@ cd web/app && pnpm install && pnpm dev
 
 Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land).
 
-For plain-English commands, run `cp server/.env.example server/.env`, add your
-`DEEPSEEK_API_KEY` to it, and restart the server. A local model needs no key: see
+For plain-English commands, open **Settings, Models** and add a provider with its API key. A local
+model needs no key: see
 [server/README.md](server/README.md#quick-start).
 
 ## Test
@@ -131,7 +131,7 @@ For plain-English commands, run `cp server/.env.example server/.env`, add your
 Flies 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
 (simple, compound, complex) in the simulator and grades each flight, and compares how strategies
 cope with simulated faults. It runs from the terminal, with no server or web UI. DeepSeek models
-need `DEEPSEEK_API_KEY` in `server/.env`; local models need [Ollama](https://ollama.com) running.
+need the key saved in **Settings, Models**; local models need [Ollama](https://ollama.com) running.
 
 ```bash
 cd server
@@ -148,7 +148,7 @@ add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 ## Rules
 
 - Use the simulator. Fly the real drone only when you've both agreed to.
-- Don't commit `.env` or API keys.
+- Don't commit `providers.json` or API keys.
 - Work on a branch and open a PR to `main`.
 
 ## More

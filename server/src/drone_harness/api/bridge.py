@@ -40,7 +40,7 @@ from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, com
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.flight.limits import ui_limits
 from drone_harness.mission import MAX_RECOVERIES, PRESETS, Busy, FlightSession
-from drone_harness.planner.llm import EFFORTS
+from drone_harness.planner.thinking import LEVELS
 
 SCHEMA_VERSION = 1
 SAMPLE_PERIOD_S = 0.2
@@ -227,11 +227,9 @@ class ContractBridge:
         with self._cond:
             return self._log[-1]["seq"] if self._log else 0
 
-    @property
-    def thinking(self) -> str | None:
-        """The thinking level a request gets when it names none. None without an LLM."""
-        planner = self.session.planner
-        return planner.effort if planner is not None else None
+    def planner_changed(self):
+        """The models were changed in Settings: there may be one now, or none any more."""
+        self._emit("link.status", link="pi_llm", state="ok" if self.session.planner else "down")
 
     def events_after(self, seq: int) -> list[dict]:
         with self._cond:
@@ -747,7 +745,7 @@ class ContractBridge:
         s = self.session
         kind = message.get("type")
         thinking = message.get("thinking")
-        if thinking is not None and thinking not in EFFORTS:
+        if thinking is not None and thinking not in LEVELS:
             return False, "Unknown thinking level."
         model = message.get("model")
         if model is not None:

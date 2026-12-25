@@ -18,7 +18,7 @@ from drone_harness.eval.runner import BaselineRunner
 from drone_harness.eval.scenarios import CATEGORIES, load_scenarios, quick_scenarios
 from drone_harness.eval.stats import p_value, paired, rates, scenario_interval
 from drone_harness.flight.dsl import Envelope
-from drone_harness.planner import OllamaClient, OllamaError, create_planner, is_local
+from drone_harness.planner import OllamaClient, OllamaError, create_planner, is_local, local_client
 from drone_harness.planner.ollama import OPTIONS, PREFIX
 
 # In the order they fly: the main local model first, so its result can be sent while the rest go on.
@@ -50,7 +50,7 @@ def _provider(model: str, client: OllamaClient | None, digests: dict[str, str]) 
 def _planner(model: str):
     planner = create_planner(Envelope(**ENVELOPE), model=model)
     if planner is None:
-        raise ValueError(f"{model} needs DEEPSEEK_API_KEY in server/.env.")
+        raise ValueError(f"{model} needs a DeepSeek key. Add it in the web UI: Settings, Models.")
     return planner.with_effort("instant")
 
 
@@ -148,7 +148,7 @@ def run_models(models: list[str], out: Path, *, repetitions: int = REPETITIONS, 
     local = [m for m in models if is_local(m)]
     client, digests = None, {}
     if local:
-        client = OllamaClient()
+        client = local_client()
         try:
             digests = prepare(local, client)
         except (OllamaError, OSError) as exc:

@@ -155,7 +155,7 @@ export function NewMissionPage() {
   const ready = useMissionStore((state) => !PREFLIGHT_REQUIRED || isPreflightReady(state.mission))
 
   return (
-    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto min-[1100px]:[scrollbar-gutter:stable_both-edges]">
+    <div className="scrollbar-quiet min-h-0 flex-1 overflow-y-auto sm:pointer-fine:[scrollbar-gutter:stable_both-edges]">
       <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-center gap-8 px-4 py-12 sm:px-6">
         {ready ? <Start /> : <PreflightChecklist />}
       </div>

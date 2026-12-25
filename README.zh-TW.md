@@ -105,8 +105,7 @@ cd web/app && pnpm install && pnpm dev
 
 開啟 <http://localhost:5173>，輸入 `/dsl tk(1);sq(1);ld;`（起飛、飛正方形、降落）。
 
-要用自然語言下指令，請執行 `cp server/.env.example server/.env`，
-在檔案中填入 `DEEPSEEK_API_KEY`，然後重新啟動伺服器。本機模型不需要金鑰：請見
+要用自然語言下指令，請開啟 **Settings, Models**，新增模型供應商並輸入 API 金鑰。本機模型不需要金鑰：請見
 [server/README.md](server/README.md#quick-start)（英文）。
 
 ## 測試
@@ -120,7 +119,7 @@ cd web/app && pnpm install && pnpm dev
 
 在模擬器中執行 75 個 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 情境
 （簡單、複合、複雜）並為每次飛行評分，另外比較各策略在模擬故障下的表現。全部從終端機執行，
-不需要啟動伺服器或網頁介面。DeepSeek 模型需要在 `server/.env` 設定 `DEEPSEEK_API_KEY`；
+不需要啟動伺服器或網頁介面。DeepSeek 模型需要先在 **Settings, Models** 儲存 API 金鑰；
 本機模型需要先啟動 [Ollama](https://ollama.com)。
 
 ```bash
@@ -138,7 +137,7 @@ cd server
 ## 規則
 
 - 請使用模擬器。只有在雙方都同意時才飛實體無人機。
-- 不要 commit `.env` 或 API 金鑰。
+- 不要 commit `providers.json` 或 API 金鑰。
 - 在分支上開發，再開 PR 合併到 `main`。
 
 ## 更多文件（英文）
