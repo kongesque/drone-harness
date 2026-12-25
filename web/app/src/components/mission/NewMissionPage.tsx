@@ -64,11 +64,20 @@ const QUICK_FLIGHTS = [
   },
 ] as const
 
-/** The clear hairline puts its text exactly under the message box's, which has a visible one. */
-const CARD = cn(
-  'group flex h-full w-full flex-col gap-1 rounded-dialog border-[0.5px] border-transparent py-3 pr-3 pl-4 text-left hover:bg-accent disabled:pointer-events-none',
+/**
+ * One flight in the card. Its highlight sits 4 px inside the card, so their corners run parallel,
+ * and the clear hairline puts its text exactly under the message box's, which has a visible one.
+ */
+const ROW = cn(
+  'group flex w-full items-center gap-4 rounded-row border-[0.5px] border-transparent px-3 py-2.5 text-left hover:bg-accent disabled:pointer-events-none',
   HOVER_TRANSITION,
   FOCUS_RING,
+)
+
+/** A line between the rows, as wide as their text. It steps aside for a highlighted row. */
+const LINES = cn(
+  "[&>*+*]:relative [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-3 [&>*+*]:before:-top-px [&>*+*]:before:h-[0.5px] [&>*+*]:before:bg-border [&>*+*]:before:transition-opacity [&>*+*]:before:duration-[120ms] [&>*+*]:before:content-['']",
+  '[&>:has(:hover,:focus-visible)]:before:opacity-0 [&>:has(:hover,:focus-visible)+*]:before:opacity-0',
 )
 
 function QuickFlights() {
@@ -79,24 +88,23 @@ function QuickFlights() {
   // The same request the message box sends for a typed instruction.
   const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
-    <section aria-labelledby="quick-heading" className="@container space-y-2">
+    <section aria-labelledby="quick-heading" className="space-y-2">
       <h2 id="quick-heading" className="border-[0.5px] border-transparent px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
-      {/* Side by side once every title fits on one line, stacked below that. */}
-      <ul className="grid gap-2 @min-[39rem]:grid-cols-3">
+      <ul className={cn('space-y-0.5 rounded-dialog bg-card p-1', LINES)}>
         {QUICK_FLIGHTS.map((flight) => (
-          <li key={flight.id} className="rounded-dialog bg-card">
-            <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={CARD}>
-              <span className="flex w-full items-center justify-between gap-2 font-medium">
-                {flight.title}
-                <ChevronRight
-                  className={cn('size-4 shrink-0 text-muted-foreground group-hover:text-foreground', HOVER_TRANSITION)}
-                  aria-hidden
-                />
+          <li key={flight.id}>
+            <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
+              <span className="min-w-0 flex-1 space-y-0.5">
+                <span className="block font-medium">{flight.title}</span>
+                {/* The prompt itself, word for word: what the LLM will be asked. */}
+                <span className="block text-xs text-pretty text-muted-foreground">{flight.prompt}</span>
               </span>
-              {/* The prompt itself, word for word: what the LLM will be asked. */}
-              <span className="text-xs text-pretty text-muted-foreground">{flight.prompt}</span>
+              <ChevronRight
+                className={cn('size-4 shrink-0 text-muted-foreground group-hover:text-foreground', HOVER_TRANSITION)}
+                aria-hidden
+              />
             </button>
           </li>
         ))}
