@@ -54,12 +54,13 @@ To plan without the internet, use [Ollama](https://ollama.com). Gemma 4 E4B is o
 
 ```bash
 ollama pull gemma4:e4b-it-qat   # once, 6 GB
-ollama serve                    # leave it open
 ```
 
-The first answer takes longer, while the model loads. Other models installed in Ollama are in Settings,
-Models too, turned off. Add Ollama as itself, not under Other: only then does the server set the
-context size, and a prompt that does not fit is cut short without a word.
+The server starts Ollama on this computer by itself, when a mission or Settings, Models needs it. (If
+`ollama pull` finds no Ollama running, open that page first.) The first answer takes longer, while the
+model loads. Other models installed in Ollama are in Settings, Models too, turned off. Add Ollama as
+itself, not under Other: only then does the server set the context size, and a prompt that does not fit
+is cut short without a word.
 
 ## Flying the real drone
 

@@ -40,9 +40,10 @@ class FakeLLM:
 
 @pytest.fixture(autouse=True)
 def own_providers(monkeypatch, tmp_path_factory):
-    """No test sees the models and API keys of whoever runs it."""
+    """No test sees the models and API keys of whoever runs it, or starts their Ollama."""
     path = tmp_path_factory.mktemp("setup") / "providers.json"
     monkeypatch.setattr("drone_harness.planner.providers.FILE", path)
+    monkeypatch.setattr("drone_harness.planner.ollama.shutil.which", lambda name: None)
     return path
 
 

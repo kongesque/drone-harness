@@ -75,9 +75,9 @@ def test_a_provider_that_cannot_be_reached_is_not_added(providers, service):
         providers.reach(preset="other", name="x", url="127.0.0.1:9")
     with pytest.raises(ProviderError, match="Enter an API key"):
         providers.reach(preset="openai")
-    with pytest.raises(ProviderError, match="ollama serve"):
+    with pytest.raises(ProviderError, match="Install it from ollama.com"):
         providers.reach(id="ollama", url="http://127.0.0.1:9")
-    assert "ollama serve" in providers.view()["providers"][0]["problem"]
+    assert "Install it" in providers.view()["providers"][0]["problem"]
     assert providers.offered() == [GEMMA] and not providers.path.exists()
 
 

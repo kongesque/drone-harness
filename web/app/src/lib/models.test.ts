@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelInfo, ModelSetup } from '@/events/types'
-import { keepOffered, levelLabel, nextModel, offered, shortName } from './models'
+import { keepOffered, levelLabel, nextModel, offered } from './models'
 
 const model = (id: string, more: Partial<ModelInfo> = {}): ModelInfo => ({
   id, name: id, detail: '', thinking: ['instant'], usual: 'instant', on: true, ...more,
@@ -38,12 +38,4 @@ describe('the model for the next request', () => {
 it('names levels as the model has them', () => {
   expect(levelLabel('instant', ['instant', 'on'])).toBe('Off')
   expect(levelLabel('instant', ['instant', 'low'])).toBe('Instant')
-})
-
-it('shortens names for the button', () => {
-  const short = (name: string) => shortName({ id: name, name })
-  expect(short('deepseek-flash')).toBe('Flash')
-  expect(short('OpenAI: GPT-5.6')).toBe('GPT-5.6')
-  expect(short('meta-llama/llama-4')).toBe('llama-4')
-  expect(short('qwen3.5:9b-q4_K_M')).toBe('qwen3.5:9b')
 })

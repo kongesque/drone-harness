@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { ThinkingEffort } from '@/events/types'
 import { requestHoldIfPossible } from '@/hooks/useEscapeHold'
-import { levelLabel, nextModel, offered, shortName } from '@/lib/models'
+import { levelLabel, nextModel, offered } from '@/lib/models'
 import { cn } from '@/lib/utils'
 import { usePhone } from '@/lib/viewport'
 import { FOCUS_RING, HOVER_TRANSITION } from '@/components/ui/surface'
@@ -33,7 +33,7 @@ function holdOnEscape(event: KeyboardEvent) {
 }
 
 const BUTTON = cn(
-  'group flex h-8 min-w-0 items-center gap-1 rounded-full pr-2 pl-3 text-xs whitespace-nowrap text-text-secondary hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
+  'group flex h-8 max-w-full min-w-0 items-center gap-1 rounded-full pr-2 pl-3 text-xs whitespace-nowrap text-text-secondary hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground',
   HOVER_TRANSITION,
   FOCUS_RING,
 )
@@ -78,7 +78,7 @@ export function ModelPicker() {
   return (
     <DropdownMenu onOpenChange={(open) => open && void load()}>
       <DropdownMenuTrigger aria-label={`Model: ${model.name}`} title={model.name} className={BUTTON}>
-        <span className="max-w-24 truncate sm:max-w-44">{shortName(model)}</span>
+        <span className="truncate">{model.name}</span>
         <ChevronDown
           className="size-3.5 shrink-0 transition-transform duration-200 ease-soft motion-reduce:transition-none group-data-[state=open]:rotate-180"
           aria-hidden

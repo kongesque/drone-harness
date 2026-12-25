@@ -111,7 +111,7 @@ def tidy_url(url: str, *, ollama: bool = False) -> str:
 
 
 def _ollama_models(url: str, key: str | None) -> list[Model]:
-    client = OllamaClient(url, key=key, timeout=LIST_TIMEOUT_S)
+    client = OllamaClient(url, key=key, timeout=LIST_TIMEOUT_S, starts=True)
     models = []
     try:
         for entry in client.json("/api/tags").get("models", []):
@@ -126,8 +126,8 @@ def _ollama_models(url: str, key: str | None) -> list[Model]:
             levels = [words[v] if isinstance(v, bool) else v for v in values]
             models.append(Model(entry["name"], entry["name"].removesuffix(":latest"), _known(levels) or ["instant"],
                                 _size((shown.get("details") or {}).get("parameter_size"))))
-    except OllamaUnreachable:
-        raise ProviderError(f"Ollama does not answer at {url}. Start it with `ollama serve`.") from None
+    except OllamaUnreachable as exc:
+        raise ProviderError(str(exc)) from None
     except (OllamaError, KeyError, TypeError, AttributeError) as exc:
         raise ProviderError(f"Could not list the models: {exc}") from exc
     return models
@@ -278,7 +278,7 @@ class Providers:
         key = provider.key
         if provider.id == "ollama":
             named = {m.id for m in provider.models if set(m.thinking) & {"low", "medium", "high", "max"}}
-            return OllamaClient(provider.url, key=key, named_levels=named)
+            return OllamaClient(provider.url, key=key, named_levels=named, starts=True)
         if provider.id == "deepseek":
             return llm.create_client(key, provider.url)
         return OpenAIClient(provider.url, key, provider.prefix, openrouter=provider.id == "openrouter")

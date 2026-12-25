@@ -1,6 +1,8 @@
 """Local models: Ollama's API behind the calls the planner makes. No Ollama needed: a stub server answers."""
 
 import json
+import socket
+import sys
 import time
 
 import pytest
@@ -38,7 +40,7 @@ def test_an_empty_reply_is_the_models_fault_and_a_refused_request_the_servers(ol
     ollama.status = 404
     with pytest.raises(OllamaError, match="404: model not found"):
         planner.plan("go", {}, [])
-    with pytest.raises(OllamaError, match="No answer from Ollama"):
+    with pytest.raises(OllamaError, match="does not answer at .* Start it with"):
         Planner(OllamaClient("http://127.0.0.1:9", timeout=2), model="ollama/x").plan("go", {}, [])
 
 
@@ -76,7 +78,7 @@ def test_a_mission_can_switch_to_gemma_and_back(ollama, own_providers):
         gemma.with_model("deepseek-flash")
 
 
-def test_a_mission_says_how_to_start_ollama(sim_drone, monkeypatch):
+def test_a_mission_says_what_to_do_without_ollama(sim_drone, monkeypatch):
     monkeypatch.setattr(ollama_api, "DEFAULT_URL", "http://127.0.0.1:9")
     session = FlightSession(sim_drone, planner=Planner(object(), model="deepseek-flash", thinking=False,
                                                         providers=Providers()))
@@ -86,7 +88,7 @@ def test_a_mission_says_how_to_start_ollama(sim_drone, monkeypatch):
         while session.busy and time.monotonic() < deadline:
             time.sleep(0.02)
         finished = [e for e in session.events.after(0) if e["type"] == "run.finished"][-1]
-        assert "start it with `ollama serve`" in finished["summary"]
+        assert "Install it from ollama.com" in finished["summary"]
         assert not sim_drone.flying
     finally:
         session.close()
@@ -105,3 +107,50 @@ def test_setup_calls(ollama):
     assert ollama.requests[-1][1]["options"]["num_ctx"] == 8192  # or it would load again for the first reply
     client.pull("ollama/new:1b", lambda done, total: seen.append((done, total)))
     assert ollama.requests[-1] == ("/api/pull", {"model": "new:1b"}) and seen[-1] == (100, 200)
+
+
+FAKE_OLLAMA = """#!{python}
+import http.server, os
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{{"version": "1"}}')
+host, port = os.environ["OLLAMA_HOST"].split(":")
+server = http.server.HTTPServer((host, int(port)), Handler)
+open(os.environ["STARTS"], "a").write("started\\n")
+server.timeout = 20
+for _ in range({answers}):
+    server.handle_request()
+"""
+
+
+def fake_ollama(monkeypatch, tmp_path, *, answers):
+    """An `ollama` that ends by itself after so many answers. Returns its address and the file it writes on starting."""
+    program, starts = tmp_path / "ollama", tmp_path / "starts"
+    program.write_text(FAKE_OLLAMA.format(python=sys.executable, answers=answers))
+    program.chmod(0o755)
+    monkeypatch.setenv("STARTS", str(starts))
+    monkeypatch.setattr(ollama_api.shutil, "which", lambda name: str(program))
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{free.getsockname()[1]}", starts
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in program is a script")
+def test_ollama_is_started_when_a_request_needs_it(monkeypatch, tmp_path):
+    url, starts = fake_ollama(monkeypatch, tmp_path, answers=3)
+    client = OllamaClient(url, starts=True)
+    assert client.version() == "1"  # asked, started, asked again
+    assert client.version() == "1"
+    assert starts.read_text() == "started\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in program is a script")
+def test_an_ollama_that_cannot_start_says_so_at_once(monkeypatch, tmp_path):
+    url, _ = fake_ollama(monkeypatch, tmp_path, answers=0)
+    with pytest.raises(OllamaError, match="could not be started. Run `ollama serve`"):
+        OllamaClient(url, starts=True).version()
+
+
+def test_ollama_on_another_computer_is_not_started_here(monkeypatch):
+    monkeypatch.setattr(ollama_api.subprocess, "Popen", lambda *a, **k: pytest.fail("started"))
+    assert "that computer" in ollama_api.start("http://192.168.1.9:11434")

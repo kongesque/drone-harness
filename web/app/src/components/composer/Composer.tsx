@@ -242,8 +242,14 @@ export function Composer({
     />
   )
 
+  // A model's full name can be long: it takes the room that is left, and ends in dots.
   const model = (
-    <div className={cn(stacked ? 'col-start-3 row-start-2' : 'col-start-3 row-start-1')}>
+    <div
+      className={cn(
+        'min-w-0 sm:max-w-64',
+        tall ? 'ml-auto' : stacked ? 'col-start-3 row-start-2 max-w-56' : 'col-start-3 row-start-1 max-w-24',
+      )}
+    >
       <ModelPicker />
     </div>
   )
@@ -287,8 +293,7 @@ export function Composer({
           <div className="flex items-center gap-1 sm:gap-2">
             {plus}
             {/* 4 px taller than the round buttons; its pill is their height, so the row stays theirs. */}
-            <FlightModeSwitch className="-my-0.5" />
-            <div className="min-w-0 flex-1" />
+            <FlightModeSwitch className="-my-0.5 shrink-0" />
             {model}
             {send}
           </div>

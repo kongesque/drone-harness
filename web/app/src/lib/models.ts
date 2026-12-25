@@ -1,17 +1,5 @@
 import type { ModelInfo, ModelSetup, ThinkingEffort } from '@/events/types'
 
-/** One word each for the models this project flies most: the menu's button shares the message box. */
-const SHORT: Record<string, string> = {
-  'deepseek-flash': 'Flash',
-  'deepseek-v4-pro': 'Pro',
-  'ollama/gemma4:e4b-it-qat': 'Gemma',
-}
-
-/** A model's name for a small space: no maker in front, and no build after a local model's size. */
-export function shortName({ id, name }: Pick<ModelInfo, 'id' | 'name'>): string {
-  return SHORT[id] ?? name.replace(/^.*\//, '').replace(/^[^:]+: /, '').replace(/^([^:]+:[^-]+)-.*$/, '$1')
-}
-
 const LEVEL: Record<ThinkingEffort, string> = {
   instant: 'Instant',
   auto: 'Auto',
