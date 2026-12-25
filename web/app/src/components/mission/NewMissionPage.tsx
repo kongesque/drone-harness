@@ -65,19 +65,11 @@ const QUICK_FLIGHTS = [
 ] as const
 
 /** The clear hairline puts its text exactly under the message box's, which has a visible one. */
-const ROW = cn(
-  'group flex min-h-14 w-full items-center gap-4 border-[0.5px] border-transparent px-4 py-2.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none',
+const CARD = cn(
+  'group flex h-full w-full flex-col gap-1 rounded-dialog border-[0.5px] border-transparent py-3 pr-3 pl-4 text-left hover:bg-accent disabled:pointer-events-none',
   HOVER_TRANSITION,
+  FOCUS_RING,
 )
-
-function Chevron() {
-  return (
-    <ChevronRight
-      className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
-      aria-hidden
-    />
-  )
-}
 
 function QuickFlights() {
   const [reason, setReason] = useReason()
@@ -87,20 +79,24 @@ function QuickFlights() {
   // The same request the message box sends for a typed instruction.
   const fly = async (prompt: string) => setReason(await startRun(prompt))
   return (
-    <section aria-labelledby="quick-heading" className="space-y-2">
+    <section aria-labelledby="quick-heading" className="@container space-y-2">
       <h2 id="quick-heading" className="border-[0.5px] border-transparent px-4 text-xs text-muted-foreground">
         Quick flights
       </h2>
-      <ul className="divide-y-[0.5px] divide-border overflow-hidden rounded-dialog bg-card">
+      {/* Side by side once every title fits on one line, stacked below that. */}
+      <ul className="grid gap-2 @min-[39rem]:grid-cols-3">
         {QUICK_FLIGHTS.map((flight) => (
-          <li key={flight.id}>
-            <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={ROW}>
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">{flight.title}</span>
-                {/* The prompt itself, word for word: what the LLM will be asked. */}
-                <span className="line-clamp-2 text-xs text-muted-foreground">{flight.prompt}</span>
+          <li key={flight.id} className="rounded-dialog bg-card">
+            <button type="button" disabled={!live} onClick={() => void fly(flight.prompt)} className={CARD}>
+              <span className="flex w-full items-center justify-between gap-2 font-medium">
+                {flight.title}
+                <ChevronRight
+                  className={cn('size-4 shrink-0 text-muted-foreground group-hover:text-foreground', HOVER_TRANSITION)}
+                  aria-hidden
+                />
               </span>
-              <Chevron />
+              {/* The prompt itself, word for word: what the LLM will be asked. */}
+              <span className="text-xs text-pretty text-muted-foreground">{flight.prompt}</span>
             </button>
           </li>
         ))}
@@ -125,7 +121,7 @@ function Start() {
 
       {/* The line under the box keeps its height when empty, so choosing Drone moves nothing;
           the negative margin takes that height back out of the gap below. */}
-      <div className="-mb-4 space-y-1">
+      <div className="-mb-6 space-y-1">
         <Composer mode="start" placeholder="Take off, go up 50 cm, rotate right 90°, then land" autoFocus />
         <div className="flex min-h-7 items-center justify-center gap-1 text-center text-xs text-muted-foreground">
           {offline ? (
