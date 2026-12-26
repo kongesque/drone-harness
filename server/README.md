@@ -560,6 +560,7 @@ server/
     start-drone.command        Start with the real drone
     record_fixture.py          Record a simulator flight as a UI replay fixture
     tune-planning.py           Planning accuracy on the commands in tuning/
+    eval-find.py               How well `find` and `near` do, on tuning/find-development and find-blind
     check-drone.py             Check the Wi-Fi link to a grounded drone (Linux)
     check-pad.py               Check mission pads with a grounded drone
     check-grading.py           Fly every reference plan through the grading

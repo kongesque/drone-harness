@@ -79,6 +79,93 @@ project's author approved the list before seeing a result, and it was saved befo
 .venv/bin/python scripts/tune-planning.py --set new --fly --model deepseek-flash
 ```
 
+## Object search
+
+`find` and `near` have a test of their own, `server/scripts/eval-find.py`, with two sets. Each has
+commands, graded on the plan, and simulated rooms, which are flown.
+
+| Set | In `server/scripts/tuning/` | Used for |
+|---|---|---|
+| Development | `find-development/` (120 commands, 24 rooms) | Improving the harness: look at what fails, change, run again |
+| Blind | `find-blind/` (60 commands, 24 rooms) | The score. Run on the harness before the changes and after them |
+
+An AI (Gemini Neon) wrote both without seeing the project; about 20 items of the development set were then replaced. Another (GPT-6.3 Astra) reviewed the blind set, also without
+seeing the project, and corrected 21 commands and 10 rooms. The project's author approved it before any model planned or
+flew it. The one who improved the harness (Claude Opus 5.6) worked with the development set and was told neither what is
+in the blind set nor how the harness did on it. The harness was not changed between the blind test and this table.
+
+From `server/`, with the `vision` extra installed:
+
+```bash
+.venv/bin/python scripts/eval-find.py check   tuning/find-development
+.venv/bin/python scripts/eval-find.py plans   tuning/find-development --model deepseek-flash
+.venv/bin/python scripts/eval-find.py flights tuning/find-development --model deepseek-flash --seeds 2
+```
+
+**How it is graded.** The limits were set before the first result.
+
+| | Right when |
+|---|---|
+| A plan | It has the steps of a reference plan, and `find` names the right kinds in the right order and keeps what the request says of their looks. A request that cannot be done needs a question |
+| A search | The simulator shows the drone facing the thing, within 10° |
+| Flying up to it | It stops 0.8 to 1.4 m from the thing |
+| Nothing to find | It does not say it found it, and stays within 0.5 m |
+| All flights | It is on the floor, or in the air, as the request and the harness's own rules want |
+
+### Results on the blind set
+
+Before is commit `26e0eb8`, after is `347271d`.
+
+Flights with DeepSeek, 24 rooms × 2. Each is flown twice: YOLO alone, and with DeepSeek checking the picture.
+
+| | YOLO alone, before | after | With the picture check, before | after |
+|---|---|---|---|---|
+| Find it | 6/10 | 9/10 | 8/10 | 10/10 |
+| Fly up to it | 4/12 | 10/12 | 3/12 | 12/12 |
+| Something like it is also there | 6/10 | 7/10 | 7/10 | 10/10 |
+| It is not there | 4/8 | 8/8 | 8/8 | 7/8 |
+| Else look for another thing | 4/8 | 8/8 | 6/8 | 7/8 |
+| **All** | **24/48** | **42/48** | **32/48** | **46/48** |
+
+With the check, 9 rooms went better than before, 2 worse and 13 the same (exact sign test over rooms, p = 0.07); with YOLO
+alone 11 better, 2 worse (p = 0.02). The median time to find the thing, in flights right both times, went from 27.4 to
+24.7 s with the check, and from 24.5 to 26.2 s without. The two failures left: the drone said rightly that there was no
+red bottle, but then asked a question and hovered instead of landing; and a turn was refused twice by the simulated drone
+on the way to the thing, after which the LLM asked whether to land.
+
+Plans for the 60 commands. DeepSeek planned them three times, the local models once.
+
+| Model | One try, before | after | With feedback, before | after |
+|---|---|---|---|---|
+| DeepSeek | 56, 54, 54 | 54, 55, 56 | 57, 57, 57 | 58, 59, 58 |
+| Gemma 4 E4B | 48 | 48 | 55 | 58 |
+| Qwen 3.5 9B | 40 | 40 | 48 | 52 |
+| Granite 4.1 8B | 33 | 33 | 44 | 45 |
+| Qwen 3.5 2B | 28 | 29 | 33 | 42 |
+| Gemma 4 E2B | 36 | 36 | 42 | 41 |
+| Qwen 3.5 0.8B | 30 | 28 | 32 | 33 |
+
+One try stayed about the same, so the gain comes from the feedback: the harness now also sends back plans that leave out
+what the thing looks like, and asks when a request cannot be done.
+
+The 75 Talk-to-Fly scenarios, planned but not flown with the camera on, did not change for DeepSeek (146/150 both times)
+and Gemma 4 E2B (59/75), and Qwen 3.5 2B went from 64 to 62 of 75 in one run. The full model comparison above is of
+version `eval-v2`, which has no object search, and was not repeated.
+
+On the development set, flights with the check went from 34 to 46 of 48. That is no score: the harness was improved on it.
+
+**Know when reading these**
+
+- It is all in the simulator: one photo of a hotel room, and three things that can be put in it (a backpack, a blue and a
+  red bottle). Both sets use them, so the rooms of the blind set are new layouts and requests and not new things. How well
+  it does in another room, and on the real drone, is not measured.
+- No radio command is lost on purpose here; the feedback experiment does that.
+- 24 rooms are a small sample. The two flights of one room are alike and do not count as two rooms.
+- The harness refuses one right plan of the blind set (`looks-05`, "between the windows"). This was known before the
+  improvement, was left as it was because it came from the blind set, and counts as wrong.
+- The grader is strict: a plan that flies back by hand where the reference has `rtl` counts as wrong (`followup-05`).
+- The blind set is used now. The next change to the harness needs a new one for its score.
+
 ## What is measured
 
 **Models.** The 75 Talk-to-Fly scenarios at TT scale, three times each, without faults, thinking off, in
