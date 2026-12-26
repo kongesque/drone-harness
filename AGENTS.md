@@ -26,7 +26,9 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
   `api/` (HTTP server and React event bridge),
   `cli.py` (entry point), `eval/` (the evaluation, run from the terminal:
   `python -m drone_harness.eval models|feedback|regrade`; results in `server/runtime/`,
-  tables in `summary.md`; see [docs/evaluation.md](docs/evaluation.md)).
+  tables in `summary.md`; see [docs/evaluation.md](docs/evaluation.md)), `realsim/` (a TT simulator
+  fitted to the real flight logs: `python -m drone_harness.realsim fit|fly|check|serve|scenes`,
+  `--scene` presets in `realsim/scenes/`; see [docs/real-tt-simulator.md](docs/real-tt-simulator.md)).
 - Setup and tests, from `server/`:
 
   ```bash

@@ -149,6 +149,7 @@ The flight language, the planner design and the 75 evaluation scenarios are base
 - [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
 - [web/app/README.md](web/app/README.md): UI code structure
 - [docs/real-drone-tests.md](docs/real-drone-tests.md): test guide for the real drone
+- [docs/real-tt-simulator.md](docs/real-tt-simulator.md): a simulator fitted to the real TT's flight logs
 - [docs/real-drone-flights.csv](docs/real-drone-flights.csv): the 30 recorded flights
 - [docs/fair-baseline.md](docs/fair-baseline.md): the LLM reading a request once, against replanning
 - [docs/proposal.md](docs/proposal.md): what the project is trying to prove

@@ -1,0 +1,8 @@
+{
+  "about": "Pads laid with a 60 cm gap while Settings says 50 cm: the 70 cm moves end about 10 cm short of each pad, where the server expects it over the pad. The mechanics only; not flown for real.",
+  "plan": "tk(0.8);mf(0.7);mr(0.7);mb(0.7);ml(0.7);ld;",
+  "speed_cm_s": 30,
+  "pads": true,
+  "pad_gap_m": 0.6,
+  "settings_pad_gap_m": 0.5
+}

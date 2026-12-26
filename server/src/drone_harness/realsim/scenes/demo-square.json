@@ -1,0 +1,10 @@
+{
+  "about": "The demo square over pads 1-4 (50 cm gap, 80 cm high) with live video off. Video off uses the best measured day's pad-stall rate: an assumption, see scenes.py.",
+  "plan": "tk(0.8);mf(0.7);mr(0.7);mb(0.7);ml(0.7);ld;",
+  "speed_cm_s": 30,
+  "battery": 90,
+  "pads": true,
+  "pad_gap_m": 0.5,
+  "video": false,
+  "link": "20261225"
+}

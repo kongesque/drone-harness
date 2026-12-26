@@ -1,0 +1,7 @@
+{
+  "about": "The conditions of the December 25 tests: that day's rates of lost commands (lowest of the three days) and of pad stalls (highest).",
+  "speed_cm_s": 30,
+  "pad_gap_m": 0.5,
+  "link": "20261225",
+  "pad_stalls": "20261225"
+}
