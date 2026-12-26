@@ -181,7 +181,8 @@ class Approach(Search):
         """Climb `by` metres, or go down, as far as the limits let it. False if they do not."""
         drone, left = self.drone, LEVEL_M - self.levelled
         if by > 0 and drone.max_height_m is not None:
-            left = min(left, drone.max_height_m - drone.heights().highest)
+            highest = drone.heights().highest
+            left = min(left, drone.max_height_m - highest) if highest is not None else 0.0
         if by < 0:
             left = min(left, (drone.height() or 0.0) - LOW_M)
         if left < MIN_MOVE_M or self.levels == LEVELS:

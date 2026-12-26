@@ -9,7 +9,7 @@ import pytest
 
 from conftest import FakeLLM
 from drone_harness.api.bridge import ContractBridge, describe_step
-from drone_harness.drone.driver import DroneError, LowBattery, NoReply
+from drone_harness.drone.driver import DroneError, Heights, LowBattery, NoReply
 from drone_harness.flight import Envelope
 from drone_harness.flight.approach import REACH_M, STEP_M
 from drone_harness.flight.dsl import NEAR_REACH_M, PlanError, PoseState, check_plan, compile_plan
@@ -341,6 +341,13 @@ def test_it_climbs_no_higher_than_the_limits_let_it(world):
     room = world(up=0.9, tall=1.2, away=2.2)  # nor for ever
     result, _ = near(room)
     assert not result.ok and "cuts off" in result.reason and sum(m for _, m in room.levels) <= 0.6 and not room.moves
+
+
+def test_it_does_not_climb_without_a_height_to_hold_against_the_limit(world):
+    room = world(up=1.05, away=2.2)
+    room.drone.max_height_m, room.drone.heights = 3.0, lambda: Heights(None, None, None)
+    near(room)
+    assert not [way for way, _ in room.levels if way == "up"]
 
 
 def test_it_goes_down_to_see_the_foot_of_a_thing_it_never_saw_in_full(world):
