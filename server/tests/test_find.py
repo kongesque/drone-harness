@@ -19,16 +19,17 @@ from drone_harness.planner import Planner
 from drone_harness.planner.doubts import doubt
 from drone_harness.planner.llm import _prompt, parse_draft
 from drone_harness.vision import eyes as eyes_module
+from drone_harness.vision.colour import other_colour
 from drone_harness.vision.eyes import VIEW_DEG, Eyes, Look, Sight
-from drone_harness.vision.judge import Judge, Verdict, Viewer, part_around, read_answer
+from drone_harness.vision.judge import Glance, Judge, Verdict, Viewer, part_around, read_answer, read_glance
 from drone_harness.vision.things import THINGS, names_for, thing_in, thing_named, wanted_thing
 
 
-def picture(shade: int = 90) -> bytes:
+def picture(shade: int | tuple = 90) -> bytes:
     from PIL import Image
 
     with BytesIO() as out:
-        Image.new("RGB", (640, 480), (shade, shade, shade)).save(out, format="JPEG")
+        Image.new("RGB", (640, 480), shade if isinstance(shade, tuple) else (shade,) * 3).save(out, format="JPEG")
         return out.getvalue()
 
 
@@ -76,7 +77,7 @@ class RoomEyes:
                 n = self.seen[name] = self.seen.get(name, 0) + 1
                 confidence = sure[min(n, len(sure)) - 1] if isinstance(sure, tuple) else sure
                 middle = 0.5 + off / VIEW_DEG  # near enough to the true projection
-                if confidence >= eyes_module.SEEN:
+                if confidence >= eyes_module.FAINT:
                     sights.append(Sight(name, confidence, (middle - 0.05, 0.4, middle + 0.05, 0.6)))
         return Look(JPEG, sights, time.monotonic())
 
@@ -367,6 +368,143 @@ def test_a_checked_bag_is_the_backpack_and_not_most_likely(looking):
     assert result.reason == "Found a backpack (70%), facing it, about 2.8 m away. DeepSeek sees: grey backpack"
 
 
+# ---- what is seen only faintly ---------------------------------------------------------------------
+@pytest.mark.parametrize("says, found", [(True, True), (False, False), (None, False)])
+def test_a_faint_sight_counts_only_by_the_word_of_an_llm(looking, says, found):
+    drone = looking(things={"tv": (100, 0.3)})
+    result, verdicts = judged(drone, "find(tv)", {100: (says, "black tv on the wall")})
+    assert result.ok == found and [v["fits"] for v in verdicts] == [says]
+    assert drone.eyes.facing[8:] and not found or off(drone, 100) < 6  # after the whole circle
+
+
+@pytest.mark.parametrize("again, found", [(0.6, True), (0.45, False)])
+def test_without_an_llm_a_faint_sight_has_to_be_seen_well_the_second_time(looking, again, found):
+    drone = looking(things={"tv": (90, (0.3, again))})
+    assert search(drone, "find(tv)")[0].ok == found
+
+
+def test_the_first_choice_seen_faintly_comes_before_the_second_seen_well(looking):
+    drone = looking(things={"backpack": (200, 0.3), "bottle": (45, 0.9)})
+    result, _ = judged(drone, "find(backpack,bottle)", {200: (True, "grey backpack"), 45: (True, "bottle")})
+    assert result.observed["found"] == "backpack" and off(drone, 200) < 6
+
+
+def test_only_a_few_faint_sights_are_looked_at_again(sim_drone):
+    sim_drone.eyes = RoomEyes(sim_drone, things={name: (at, 0.3) for name, at in (("backpack", 0), ("handbag", 90), ("suitcase", 180))})
+    sim_drone.eyes.things |= {"tv": (270, 0.3)}
+    result, verdicts = judged(sim_drone, "find(backpack,tv)", {0: (False, "a")})
+    assert result.found_nothing and len(verdicts) == 3
+
+
+# ---- the LLM looks at the whole pictures too ---------------------------------------------------
+class Watcher(Opinion):
+    """Sees things in whole pictures as well: {wanted: (bearing, how often)}. Its answers come at once, or with the next look."""
+
+    def __init__(self, drone, sees, says=None, late=False):
+        super().__init__(drone, says or {0: (True, "")})
+        self.sees, self.late, self.open = dict(sees), late, []
+
+    def glance(self, jpeg, wanted):
+        glance = Glance("DeepSeek", "deepseek-flash")
+        bearing, times = self.sees.get(wanted, (0, 0))
+        ahead = (bearing - self.drone.yaw() + 180) % 360 - 180
+        if times and abs(ahead) < VIEW_DEG / 2:
+            self.sees[wanted] = (bearing, times - 1)
+            glance.at = (0.5 + ahead / VIEW_DEG, 0.6)
+        for one in self.open:
+            one.done.set()
+        self.open = [glance]
+        if not self.late or abs(ahead) < 6:
+            glance.done.set()
+        return glance
+
+
+def watched(drone, dsl, sees, **kw):
+    drone.eyes.judge = Watcher(drone, sees, **kw)
+    events = []
+    assert run_step(drone, compile_plan("tk(1)")[0], threading.Event(), lambda *a, **k: None).ok
+    result = run_step(drone, compile_plan(dsl)[0], threading.Event(), lambda kind, **data: events.append({"type": kind, **data}))
+    return result, [e for e in events if e["type"] == "find.verdict"]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_what_only_the_llm_sees_is_found_if_it_sees_it_twice(looking, late):
+    drone = looking()
+    result, (verdict,) = watched(drone, "find(blue bottle)", {"blue bottle": (100, 9)}, late=late)
+    assert result.ok and off(drone, 100) < 6 and len(drone.eyes.facing) < 8, result.reason  # no whole circle
+    assert result.reason == "Found a blue bottle, facing it. DeepSeek sees it there, YOLO does not"
+    assert result.observed["checked_by"] == "deepseek-flash" and drone.found.wanted == "blue bottle"
+    assert (verdict["fits"], verdict["wanted"], verdict["heading"]) == (True, "blue bottle", round(drone.found.heading))
+
+
+def test_what_the_llm_does_not_see_again_is_not_found(looking):
+    drone = looking()
+    result, verdicts = watched(drone, "find(blue bottle)", {"blue bottle": (100, 1)})
+    assert result.found_nothing and not verdicts and len(drone.eyes.facing) == 9
+
+
+def test_yolo_finds_what_the_llm_pointed_at_and_the_part_of_the_picture_is_judged(looking):
+    drone = looking(things={"bottle": (100, (0.0, 0.9))})
+    result, (verdict,) = watched(drone, "find(blue bottle)", {"blue bottle": (100, 9)}, says={100: (False, "red bottle")})
+    assert result.found_nothing and verdict["what"] == "red bottle"
+
+
+def test_a_second_choice_that_the_llm_sees_waits_for_the_end_of_the_circle(looking):
+    drone = looking(things={"backpack": (300, 0.9)})
+    assert watched(drone, "find(backpack,bottle)", {"bottle": (45, 9)})[0].observed["found"] == "backpack"
+    drone = looking()
+    assert watched(drone, "find(backpack,bottle)", {"bottle": (45, 9)})[0].observed["found"] == "bottle"
+
+
+def test_the_first_model_alone_looks_at_whole_pictures_and_may_fail():
+    seers = [Seer("yes 25 60"), Seer("yes 1 1")]
+    judge = Judge([Viewer(f"V{n}", f"m{n}", seer) for n, seer in enumerate(seers)])
+    glance = judge.glance(JPEG, "blue bottle")
+    assert glance.done.wait(2) and (glance.at, glance.by, glance.model, glance.problem) == ((0.25, 0.6), "V0", "m0", "")
+    text, image = seers[0].requests[0]["messages"][0]["content"]
+    assert "to find: blue bottle" in text["text"] and image["image_url"]["url"].startswith("data:image/jpeg") and not seers[1].requests
+    failing = Judge([Viewer("V", "m", Seer(RuntimeError("offline")))]).glance(JPEG, "blue bottle")
+    assert failing.done.wait(2) and failing.at is None and "offline" in failing.problem
+    assert Judge([]).glance(JPEG, "blue bottle") is None
+
+
+def test_where_the_llm_points_is_read_and_anything_else_is_no_answer():
+    assert read_glance("yes 35 60") == (0.35, 0.6) and read_glance("`Yes, 0, 100`") == (0.0, 1.0)
+    assert read_glance("no") is None and read_glance("No.") is None
+    for text in ("yes", "yes 350 60", "maybe", ""):
+        with pytest.raises(ValueError):
+            read_glance(text)
+
+
+def test_a_thing_seen_under_two_names_is_seen_more_surely():
+    box, near_it = (0.4, 0.4, 0.5, 0.6), (0.41, 0.4, 0.5, 0.61)
+    look = Look(JPEG, [Sight("handbag", 0.4, box), Sight("backpack", 0.3, near_it), Sight("suitcase", 0.45, (0.8, 0.4, 0.9, 0.6))])
+    bag, other = sorted(look.named(("backpack", "handbag", "suitcase")), key=lambda s: s.box)
+    assert (bag.name, round(bag.confidence, 2)) == ("handbag", 0.58) and other.confidence == 0.45
+    assert look.named(("backpack",)) == []  # alone, neither is sure enough
+
+
+# ---- the colour, without an LLM ----------------------------------------------------------------------
+RED, BLUE, GREY = (200, 30, 30), (20, 60, 200), (90, 90, 90)
+
+
+@pytest.mark.parametrize("shade, wanted, other", [
+    (RED, "blue bottle", "blue"), (BLUE, "red bottle", "red"), (BLUE, "blue bottle", ""), (RED, "dark red bottle", ""),
+    (GREY, "blue bottle", ""), (RED, "bottle", ""), (RED, "old bottle", ""), (RED, "bottle next to the blue chair", "")])
+def test_a_plain_colour_tells_what_is_not_the_thing(shade, wanted, other):
+    assert other_colour(picture(shade), (0.4, 0.4, 0.5, 0.6), wanted) == other
+
+
+def test_without_an_llm_the_wrong_colour_is_passed_by(looking, monkeypatch):
+    drone = looking(things={"bottle": (100, 0.9)})
+    monkeypatch.setitem(globals(), "JPEG", picture(RED))
+    result, _ = search(drone, "find(blue bottle)")
+    assert result.found_nothing and result.reason.endswith("Not what was asked for: a bottle that is not blue")
+    assert search(drone, "find(red bottle)")[0].ok
+    result, verdicts = judged(drone, "find(blue bottle)", {100: (None, "")})  # nor with one that does not answer
+    assert result.found_nothing and verdicts[0]["by"] == "Its colour"
+
+
 class Seer:
     """A model that takes pictures: answers with `says` (an exception is raised) after `after` seconds."""
 
@@ -449,7 +587,7 @@ def test_a_mission_asks_the_viewers_and_the_page_hears_the_verdict(looking, tmp_
     assert (verdict["wanted"], verdict["fits"], verdict["what"], verdict["by"]) == ("blue bottle", True, "blue bottle on a desk", "DeepSeek")
     (saved,) = session.folder.glob("run_*.json")
     calls = json.loads(saved.read_text())["llm_calls"]
-    assert [c["purpose"] for c in calls] == ["plan", "look"] and calls[1]["outcome"] == "ok"
+    assert {c["purpose"] for c in calls} == {"plan", "look"} and "ok" in [c["outcome"] for c in calls[1:]]
     session.close()
 
 
@@ -524,10 +662,10 @@ def test_a_look_is_judged_on_a_picture_from_after_the_drone_stopped(watch):
     assert eyes.showing() is None
 
 
-def test_a_look_is_the_best_of_three_pictures(watch):
+def test_a_look_is_the_best_of_a_few_pictures(watch):
     from itertools import cycle
 
-    sure = cycle([0.1, 0.5, 0.9])  # any three in a row have the best one
+    sure = cycle([0.1, 0.5, 0.9])  # any few in a row have the best one
     eyes = watch(lambda image: [Sight("cup", next(sure), (0.4, 0.4, 0.6, 0.6))])
     rank = lambda look: look.sights[0].confidence  # noqa: E731
     assert eyes.wait_ready(threading.Event(), 2) is None
@@ -555,6 +693,24 @@ def test_a_view_that_still_moves_is_waited_out_but_not_for_ever(watch):
         waited = time.monotonic() - asked
     stop.set()
     assert moving is not None and waited < 0.5
+
+
+def test_a_turn_that_the_video_showed_to_the_end_is_not_waited_for(watch, monkeypatch):
+    monkeypatch.setattr(eyes_module, "SETTLE_S", 5.0)
+    monkeypatch.setattr(eyes_module, "LOOK_S", 5.0)
+    monkeypatch.setattr(eyes_module, "QUIET_S", 0.05)
+    video = Video()
+    eyes = watch(video=video)
+    assert eyes.wait_ready(threading.Event(), 2) is None
+    with eyes.hunting():
+        for shade in (200, 90):
+            time.sleep(0.05)
+            video.shade = shade  # as if it turned
+            time.sleep(0.05)
+            asked = time.monotonic()
+            assert look(eyes) is not None and time.monotonic() - asked < 0.4
+        video.fps = 30
+        assert look(eyes) is None  # nothing moved since, so only the clock can tell
 
 
 def test_video_that_stops_is_no_picture_and_comes_back(watch):

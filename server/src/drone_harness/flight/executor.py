@@ -384,7 +384,10 @@ def _find(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, f
         return StepResult(step, "failed", reason, expected, {
             "found": None, "looks": search.looks, **({"rejected": search.rejected} if others else {})})
     sight, verdict, name = found.sight, found.verdict, search.things[found.wanted]
-    drone.found = Target(found.wanted, found.heading)
+    drone.found = Target(found.wanted, found.heading, down=found.down)
+    if sight is None:
+        return StepResult(step, "verified", f"Found {a_thing(found.wanted)}, facing it. {verdict.by} sees it there, YOLO does not", expected,
+                          {"found": found.wanted, "heading_deg": round(_yaw(drone), 1), "looks": search.looks, "checked_by": verdict.model})
     away = search.away(found.wanted, sight)
     facing = "facing it" + (f", about {away:.1f} m away" if away else "")
     observed = {"found": found.wanted, "seen_as": sight.name, "confidence": round(sight.confidence, 2),

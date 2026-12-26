@@ -334,14 +334,22 @@ camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) 
 - **One circle for everything named**, up to three things, the one wanted most first. The first wins as soon as
   it is seen. The others are remembered, and the drone turns back to one if the circle ends without the first.
 - **Nothing is found on one picture.** The drone turns to face what it saw and has to see it again (50% sure).
-- **Each look is the best of up to three pictures** taken at least 0.5 s after the turn, as the video is late.
+- **What YOLO saw only faintly (20 to 40% sure) is looked at again** after the circle, up to three such places, and counts only
+  if it is seen well then, or if the LLM says that it is the thing.
+- **Each look is the best of up to four pictures** taken after the turn: once the video has shown the turn's end, or 0.5 s
+  after it, as the video is late. They go through YOLO at two sizes in turn, as each size misses things that the other sees.
 - **An LLM checks what was found.** YOLO knows "bottle", not "blue". Once the drone faces a thing, DeepSeek gets
-  the part of the picture around it and your words, and says if it is what you asked for and what it sees.
+  the part of the picture around it and your words, and says if it is what you asked for and what it sees. Shades do not
+  count: in a room's light it cannot tell a dark blue bottle from a light blue one.
   `find(blue bottle)` so passes a red one by and goes on. "Something to drink" becomes `find(bottle to drink
   from,cup to drink from)`. It takes about 0.7 s, while the drone hovers. If DeepSeek has not answered after 2.5 s, Qwen
   3.5 2B on this computer is asked too (`ollama pull qwen3.5:2b-q4_K_M`, then reload the provider in Settings, Models). Neither needs to be turned
-  on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked.
-- **The LLM never steers.** It only says yes or no. YOLO says where the thing is, and the turns are checked as any other.
+  on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked. Only a plainly wrong colour
+  is still passed by then: a red bottle is not the blue one (`vision/colour.py`).
+- **DeepSeek also looks at each whole picture**, while the drone turns on, as YOLO misses things that are plain to see. Where it sees what you asked for, the
+  drone turns back. If YOLO still does not see it then, DeepSeek has to see it once more, in the middle of a new picture. The result says that only
+  DeepSeek saw it, without a distance.
+- **All that follows from the LLM's word is a turn on the spot**, checked as any other. How far the drone flies towards a thing always comes from YOLO.
 - **It only turns.** Flying to the thing is `near`, below, and only when you ask. The way it then faces is not known beforehand, so a plan
   with a move sideways after `find` is refused unless `o` (face the takeoff heading) comes first.
 - **It can recognise 80 things** (COCO: `vision/things.py`), also by other words: a rucksack is a backpack.

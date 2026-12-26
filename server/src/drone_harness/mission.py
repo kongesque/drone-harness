@@ -976,6 +976,7 @@ class FlightSession:
         def ask(*about):
             with self.drone.real_time():
                 return judge(*about)
+        ask.glance = judge.glance
         return ask
 
     def _carry_out(self, run: Run, text: str, source: str, dsl: str | None) -> list:

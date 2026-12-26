@@ -42,7 +42,7 @@ _PLURAL = ("skis", "scissors")
 
 
 # What follows one of these describes the thing before it: "a chair with a laptop on it" is a chair.
-_AFTER = re.compile(r"\s(?:with|without|on|in|at|to|for|from|of|by|near|next|beside|behind|under|that|which|who|i|you)\s")
+AFTER = re.compile(r"\s(?:with|without|on|in|at|to|for|from|of|by|near|next|beside|behind|under|that|which|who|i|you)\s")
 
 
 def _tidy(words: str) -> str:
@@ -60,7 +60,7 @@ def wanted_thing(words: str) -> str | None:
 
 def thing_in(words: str) -> str | None:
     """The thing a description is about, as the model calls it: "blue water bottle" is "bottle"."""
-    named = _AFTER.split(_tidy(words), maxsplit=1)[0].split()
+    named = AFTER.split(_tidy(words), maxsplit=1)[0].split()
     return next((name for i in range(len(named)) if (name := thing_named(" ".join(named[i:])))), None)
 
 
