@@ -98,6 +98,8 @@ class Draft:
 _QUESTION = re.compile(r"""^l\(\s*(['"])(.*)\1\s*\)\s*;?$""", re.S)
 
 
+_TAKEOFF = re.compile(r"^tk(?:\([\d.\s]*\))?\s*;\s*")  # before a question it is one all the same: nothing flies until it is answered
+
 MAX_OPTIONS = 4
 OPTION_LENGTH = 60
 
@@ -129,7 +131,7 @@ def parse_draft(raw: str) -> Draft:
         line = f"{line.rstrip(';')};{more}"
     if line.lower().startswith("advice:"):
         return _question(line.split(":", 1)[1].strip())
-    question = _QUESTION.match(line)
+    question = _QUESTION.match(_TAKEOFF.sub("", line) if "|" in line else line)
     if question:
         return _question(question.group(2).strip())
     return Draft("plan", line)

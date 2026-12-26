@@ -280,10 +280,11 @@ class Providers:
         return self._clients[provider.id]
 
     def viewers(self) -> list[Viewer]:
-        """The models to show pictures to, the one to ask first in front. They need not be turned on: that is for
+        """The models to show pictures to, the one to ask first in front. Qwen saw things in whole pictures that were not
+        there (6 of 122), and it needs the graphics card that YOLO runs on, so it only judges what YOLO found. They need not be turned on: that is for
         the models that plan."""
         with self._lock:
-            return [Viewer(name, model, self._client_of(p)) for provider, model, name in VIEWERS
+            return [Viewer(name, model, self._client_of(p), scans=provider != "ollama") for provider, model, name in VIEWERS
                     for p in self.providers if p.id == provider and p.ready and any(m.id == model for m in p.models)]
 
     def _connect(self, provider: Provider):

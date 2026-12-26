@@ -49,7 +49,10 @@ function evidenceFor(task: TaskState): string | null {
   }
   if (task.looks?.length) {
     const found = task.status === 'verified' && foundLook(task.looks)
-    if (found) return `${found.verdict?.fits ? found.verdict.wanted : found.seen} ${Math.round((found.confidence ?? 0) * 100)}%`
+    if (found) {
+      const name = found.verdict?.fits ? found.verdict.wanted : found.seen
+      return found.confidence ? `${name} ${Math.round(found.confidence * 100)}%` : `${name}`
+    }
     const circle = task.looks.filter((look) => look.look !== null)
     return task.status === 'running' ? `look ${circle.length} of ${task.looks[0].of}` : null
   }

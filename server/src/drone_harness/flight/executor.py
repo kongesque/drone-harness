@@ -384,7 +384,10 @@ def _find(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, f
         return StepResult(step, "failed", reason, expected, {
             "found": None, "looks": search.looks, **({"rejected": search.rejected} if others else {})})
     sight, verdict, name = found.sight, found.verdict, search.things[found.wanted]
-    drone.found = Target(found.wanted, found.heading)
+    drone.found = Target(found.wanted, found.heading, down=found.down)
+    if sight is None:
+        return StepResult(step, "verified", f"Found {a_thing(found.wanted)}, facing it. {verdict.by} sees it there, YOLO does not", expected,
+                          {"found": found.wanted, "heading_deg": round(_yaw(drone), 1), "looks": search.looks, "checked_by": verdict.model})
     away = search.away(found.wanted, sight)
     facing = "facing it" + (f", about {away:.1f} m away" if away else "")
     observed = {"found": found.wanted, "seen_as": sight.name, "confidence": round(sight.confidence, 2),
@@ -433,7 +436,7 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
                  "area": ". The flight area ends here"}[end.ended]
     else:
         said = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
-        said += {"near": "", "picture": ", as near as the camera sees all of it",
+        said += {"near": "", "picture": ", as near as the camera sees it",
                  "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
     if approach.resized:
         said += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"
@@ -759,15 +762,17 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
             # Held while taking off (the TT cannot abort a takeoff) or while waiting for the ToF:
             # nothing more is flown, not even the climb to the asked height.
             return _held(drone, step, "Took off, then stopped" if took_off else "Stopped before the climb")
-        _climb(drone, a[0] - before.best)  # the TT takes off to about 0.8 m; it climbs 0.2 m or more
+        climb, said, again = a[0] - before.best, "", 0  # the TT takes off to about 0.8 m; it climbs 0.2 m or more
+        if abs(climb) >= MIN_MOVE_M:
+            said, again = _climb_once(drone, climb, before, cancel, fixes)
         # With mission pads, the first reading anchors the heading on them for the flight (PadTracker),
         # and the drone is centred over the pad, at the height asked, before the height is judged.
         fix = drone.pad_fix(wait_s=PAD_WAIT_S, cancel=cancel) if took_off else None
         centred = _centre(drone, fix, a[0], cancel) if fix is not None and not cancel.is_set() else ""
         result = _check_height(drone, step, a[0], before, cancel, fixes)
         result.reason = ((RESENT if resent else "") + ("Took off. " if took_off else "Already flying. ")
-                         + result.reason + centred)
-        result.resent = int(resent)
+                         + said + result.reason + centred)
+        result.resent = int(resent) + again
         if cancel.is_set() and result.status != "cancelled":
             return StepResult(step, "cancelled", f"Stopped by the operator. {result.reason}", result.expected,
                               result.observed, result.corrected, result.resent)

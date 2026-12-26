@@ -37,6 +37,14 @@ def test_a_command_lost_once_is_sent_again(drone, plan, commands):
     assert drone.tello.fault_log and "never reached the drone" in drone.tello.fault_log[0]
 
 
+@pytest.mark.parametrize("kind", ["lost_command", "lost_reply"])
+def test_the_climb_after_a_takeoff_may_be_lost_too(drone, kind):
+    fly(drone, "ld;")
+    result = fly(drone, "tk(1.5);", Fault(kind, CLIMBS)).results[0]
+    assert result.status == "verified" and "Took off" in result.reason and bool(result.resent) == (kind == "lost_command")
+    assert drone.tello.truth()["z"] == pytest.approx(1.5, abs=0.1)
+
+
 @pytest.mark.parametrize("plan, commands", [("tcw(90);", TURNS), ("mu(1);", CLIMBS)])
 def test_a_command_lost_twice_fails_the_step_and_the_drone_hovers(drone, plan, commands):
     report = fly(drone, plan + "ld;", Fault("lost_command", commands, times=2))

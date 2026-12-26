@@ -15,6 +15,7 @@ import re
 from drone_harness.flight.describe import CIRCLE_SIDES, SHAPES, home_offset, number, polygons, short_dsl
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, Step, check_plan
 from drone_harness.planner.situation import Command, earlier_commands
+from drone_harness.vision.things import a_thing, thing_in, thing_named
 
 NEAR_M = 0.3                 # as near to a spot counts as over it, the tolerance flights are judged by
 MOVES = ("mf", "mb", "ml", "mr", "go")
@@ -61,7 +62,11 @@ _GO_TO = re.compile(r"""\b(?: closer | nearer | approach(?:es|ing)? | reach(?:es
         \s(?: there\b | (?:near|close\sto|by|beside|next\sto|in\sfront\sof)\b | up\sto\b | to\b(?!\s(?:an?\s|the\s|its\s|my\s)?
         (?:height|altitude|heading|left|right|ground|floor|start|takeoff|take-off|home|side|front|back|land|find|look|see|check|search|
            \d+|half|one|two|three)\b)) |
-    (?:take|bring|guide|lead)\s(?:it|me|us|the\sdrone|yourself)\sto\b )""", _flags)
+    (?:take|bring|guide|lead)\s(?:it|me|us|the\sdrone|yourself)(?:\s(?:right|straight|back|over|up|out|down)){0,3}\sto\b )""", _flags)
+_FLY_TO = re.compile(r"""\b(?: go|fly|move|come|get|head|travel | (?:take|bring|guide|lead)\s(?:it|me|us|the\sdrone|yourself) )
+    (?:\s(?:right|straight|back|over|up|out|down)){0,3} \s(?:to|towards?)\s (?P<where>[^,.;:?!]+)""", _flags)
+_CLEAR_OF = re.compile(r"\s?(?:away|off|from|before|short|in\sfront|of\s(?:it|the|my))\b", _flags)  # "40 cm from it"
+NEAR_STOPS_M = 1.0           # as flight/approach.py does
 _EITHER_WAY = re.compile(r"""\bside(?:ways|step)\b | \bto\s(?:the|one)\sside\b |
     \b(?:turn|rotate|yaw|spin)\s(?:by\s)?(?!180|360)\d+\s?deg""", _flags)
 _HOW = {"right": "mr flies right; tcw, sq and crc turn right", "left": "ml flies left; tccw, sqccw and crcccw turn left",
@@ -74,6 +79,16 @@ _REVERSED = re.compile(r"\b(?:never\smind|forget|undo|cancel|mirror|opposite|rev
 _SHAPE = re.compile(r"\b(square|rectangle|circle|triangle|pentagon|hexagon|octagon)s?\b", re.I)
 _PART = re.compile(r"\b(?:sides?\sof|half|rest|remaining|missing|last|finish|complete|continue|other|part|first)\b", re.I)
 _EACH = re.compile(r"\b(?:each|every)\b", re.I)
+# What stands before a thing's name: "the digital clock", "my old red backpack"; and after it: "the cup on the shelf".
+_OWNER = ("the", "a", "an", "my", "your", "our", "his", "her", "their", "some", "any", "this", "that")
+_NO_LOOK = ("of", "other", "same", "nearest", "closest", "first", "next", "own", "favourite", "favorite", "missing", "lost", "one", "to",
+            "and", "or", "for", "in", "on", "at", "with", "there", "is", "are", "pair")
+_PLACE = re.compile(r"""\s(?:on|under|behind|beside|near|by|with|next\sto|in\sfront\sof)\s(?:the|an?|my|some)\s
+    (?!(?:camera|drone|room|way|left|right|ground|other|same)\b)([\w-]+)""", _flags)
+_UNKNOWN = re.compile(r"""\b(?:can't|cannot|can\snot|don't|do\snot|unable\sto|not\sable\sto)\s(?:\w+\s)?
+    (?:recogni[sz]e|detect|identify|see|find|look\sfor|spot)\s(?P<what>[^.?!,;]+)""", _flags)
+_SEEKS = re.compile(r"^\W*(?:where|have\syou\sseen|did\syou\ssee|(?:is|are|do|can)\s\w+)\b", _flags)
+_ASKING = (*_OWNER, "where", "is", "are", "was", "did", "do", "does", "have", "has", "you", "me", "i", "it", "find", "see", "seen", "s", "there")
 _WAIT = re.compile(r"\b(?:wait|hover|pause|stop|stay|hold)(?:s|ing)?\b", re.I)
 
 
@@ -176,13 +191,64 @@ def asks_to_go(request: str) -> bool:
 
 
 def _towards(request: str, steps: list[Step]) -> str | None:
-    """A drone that only had to find something must not fly at it."""
+    """A drone that only had to find something must not fly at it, and one that had to go there must."""
     if any(step.name == "near" for step in steps):
+        for size in _SIZE.finditer(request):
+            if size["m"] or size["cm"]:
+                (metres, _, words), *_ = sizes(size.group())
+                if abs(metres - NEAR_STOPS_M) > 0.2 and _CLEAR_OF.match(request, size.end()):
+                    return f"near always stops about 1 m before the thing, and the request says {words}: ask what to do instead"
         return None if asks_to_go(request) else (
             "near flies towards the thing, and the request does not ask for that: leave near out")
-    if _CLOSER.search(_RULED_OUT.sub("", request)) and not any(step.name in MOVES for step in steps):
+    request = _RULED_OUT.sub("", request)
+    if any(step.name in MOVES for step in steps):
+        return None
+    found = {thing_in(each) for step in steps if step.name == "find" for each in step.args}
+    if _CLOSER.search(request):
         return "the request asks to get closer, and nothing in it does: near flies up to what a find has faced"
+    for there in _FLY_TO.finditer(request):
+        if (thing := thing_in(re.split(r"\s(?:and|then|but|or|if)\b", there["where"])[0])) in found - {None}:
+            return f"the request asks to fly to {a_thing(thing)}, and nothing in it does: put near after the find"
     return None
+
+
+def _looks(request: str, steps: list[Step]) -> str | None:
+    """What the request says of a thing's looks, kind or place has to be in its name: the picture is checked for it."""
+    said: dict[str, str] = {}
+    for step in steps:
+        for each in step.args if step.name == "find" else ():
+            said[thing_in(each)] = f"{said.get(thing_in(each), '')} {each}"
+    request = _RULED_OUT.sub("", request.lower())
+    for clause in re.split(r"[,.;:?!]", request) if said else ():
+        words = clause.replace("-", " ").split()
+        for i in (i for i, word in enumerate(words) if word in _OWNER):
+            for end in range(i + 2, min(i + 6, len(words)) + 1):
+                kind = next(((k, thing) for k in range(i + 1, end)
+                             if words[k] not in _OWNER and (thing := thing_named(" ".join(words[k:end])))), None)
+                if kind is None or thing_named(" ".join(words[i + 1:end + 1])) and end < len(words):
+                    continue
+                before, thing = words[i + 1:kind[0]], kind[1]
+                if thing not in said or any(word in _NO_LOOK or word in _OWNER for word in before):
+                    break
+                place = _PLACE.match(" " + " ".join(words[end:]))
+                missing = [word for word in (*before, *([place[1]] if place else ())) if word[:4] not in said[thing]]
+                if missing:
+                    whole = " ".join(words[i + 1:end]) + (place[0] if place else "")
+                    return (f'the request says "{whole}", and the find leaves out "{" ".join(missing)}": put what it says of '
+                            "the looks, kind or place with the name")
+                break
+    return None
+
+
+def doubt_question(question: str, request: str = "") -> str | None:
+    """Why a question may not be needed: it says that the camera does not know a thing that it does know, or it only asks the
+    operator's own question back."""
+    ours, theirs = ({word for word in re.findall(r"[\w-]+", text.lower()) if word not in _ASKING} for text in (question, request))
+    if ours and ours <= theirs and _SEEKS.search(request):
+        return "that only asks the operator's own question back: they want the drone to look for it, with a find"
+    unknown = _UNKNOWN.search(question.replace("\u2019", "'"))
+    thing = unknown and thing_in(re.sub("['\"]", "", unknown["what"]))
+    return f"the camera does recognise {a_thing(thing)}, as find({thing})" if thing else None
 
 
 def _side(request: str, steps: list[Step], earlier: list[Command]) -> str | None:
@@ -228,7 +294,7 @@ def _size(request: str, steps: list[Step], start: PoseState, poses: list[PoseSta
     request = _RULED_OUT.sub("", request)
     flown = {"deg": _amounts(steps, _TURNS), "s": _amounts(steps, ("hv",)),
              "m": _amounts(steps, ("mf", "mb", "ml", "mr", "mu", "md"))}
-    flown["m"] |= {tall for s in steps if s.name == "near" for tall in s.args}
+    flown["m"] |= {size for s in steps if s.name == "near" for size in (*s.args, NEAR_STOPS_M)}
     flown["m"] |= {abs(v) for s in steps if s.name == "go" for v in (*s.args, math.hypot(*s.args))}
     flown["m"] |= {start.z} | {pose.z for pose in poses} | {abs(pose.z - start.z) for pose in poses}
     flown["m"] |= {math.dist((pose.x, pose.y), spot) for pose in poses for spot in ((0.0, 0.0), (start.x, start.y))}
@@ -277,7 +343,8 @@ def doubt(task: str, steps: list[Step], start: PoseState, history: list[dict], e
         return None
     poses = _poses(steps, start, envelope)
     found = (_landing(request, steps, start, poses, earlier), _return(request, steps, start, poses),
-             _direction(request, steps, start, poses), _towards(request, steps), _side(request, steps, earlier), _shape(request, steps),
+             _direction(request, steps, start, poses), _towards(request, steps), _looks(request, steps),
+             _side(request, steps, earlier), _shape(request, steps),
              _each(request, steps), _size(request, steps, start, poses, earlier))
     return "; ".join(filter(None, found)) or None
 

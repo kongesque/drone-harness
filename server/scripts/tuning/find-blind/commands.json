@@ -1,0 +1,929 @@
+{
+  "requests": [
+    {
+      "id": "direct-01",
+      "category": "direct",
+      "command": "Is my toothbrush anywhere in here?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(toothbrush);"
+      ],
+      "must_say": [],
+      "why": "Yes/no presence check for a single-word kind; take off to 1 m, find only, do not land."
+    },
+    {
+      "id": "direct-02",
+      "category": "direct",
+      "command": "Find the wine glass and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(wine glass);ld;"
+      ],
+      "must_say": [],
+      "why": "Plain multi-word kind with landing requested where the drone is."
+    },
+    {
+      "id": "direct-03",
+      "category": "direct",
+      "command": "Where did the dog go?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(dog);"
+      ],
+      "must_say": [],
+      "why": "Finding an animal without flying towards it is allowed."
+    },
+    {
+      "id": "direct-04",
+      "category": "direct",
+      "command": "Check if there is a person in the room.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(person);"
+      ],
+      "must_say": [],
+      "why": "Finding a person without approaching them is allowed."
+    },
+    {
+      "id": "direct-05",
+      "category": "direct",
+      "command": "Look for my tennis racket, then return to the takeoff point and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(tennis racket);rtl;"
+      ],
+      "must_say": [],
+      "why": "Multi-word kind with return-to-start landing (rtl)."
+    },
+    {
+      "id": "direct-06",
+      "category": "direct",
+      "command": "Take off to 1.3 metres and spot the vase.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1.3);find(vase);"
+      ],
+      "must_say": [],
+      "why": "Plain find with an explicit takeoff height within the 0.3 to 2.5 m range."
+    },
+    {
+      "id": "synonym-01",
+      "category": "synonym",
+      "command": "Look around for the fridge.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(refrigerator);"
+      ],
+      "must_say": [],
+      "why": "Everyday shortened word 'fridge' maps to refrigerator."
+    },
+    {
+      "id": "synonym-02",
+      "category": "synonym",
+      "command": "Take off to a metre and a half and see if you can spot the telly.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1.5);find(tv);"
+      ],
+      "must_say": [],
+      "why": "A metre and a half sets the takeoff height to 1.5 m. Telly means tv."
+    },
+    {
+      "id": "synonym-03",
+      "category": "synonym",
+      "command": "Can you spot the houseplant and land?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(potted plant);ld;"
+      ],
+      "must_say": [],
+      "why": "Compound word 'houseplant' maps to potted plant, plus land."
+    },
+    {
+      "id": "synonym-04",
+      "category": "synonym",
+      "command": "See if my blow-dryer is lying around somewhere.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(hair drier);"
+      ],
+      "must_say": [],
+      "why": "Everyday synonym 'blow-dryer' maps to hair drier."
+    },
+    {
+      "id": "synonym-05",
+      "category": "synonym",
+      "command": "I misplaced my smartphone — check if you can see it.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(cell phone);"
+      ],
+      "must_say": [],
+      "why": "Common term 'smartphone' maps to cell phone."
+    },
+    {
+      "id": "synonym-06",
+      "category": "synonym",
+      "command": "Can you find my kid’s teddy and come back to the takeoff spot to land?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(teddy bear);rtl;"
+      ],
+      "must_say": [],
+      "why": "A child’s teddy is a teddy bear. The operator asks for a return to the start and landing."
+    },
+    {
+      "id": "synonym-07",
+      "category": "synonym",
+      "command": "I need to type something. Where did I leave my keybord?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(keyboard);"
+      ],
+      "must_say": [],
+      "why": "Typing mistake with a missing letter ('keybord') clearly means keyboard."
+    },
+    {
+      "id": "synonym-08",
+      "category": "synonym",
+      "command": "Check if my umberlla is anywhere in the room.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(umbrella);"
+      ],
+      "must_say": [],
+      "why": "Typing mistake with transposed letters ('umberlla') clearly means umbrella."
+    },
+    {
+      "id": "looks-01",
+      "category": "looks",
+      "command": "Can you spot my yellow backpack?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(yellow backpack);"
+      ],
+      "must_say": [
+        [
+          "yellow"
+        ]
+      ],
+      "why": "Colour modifier 'yellow' must be kept in find."
+    },
+    {
+      "id": "looks-02",
+      "category": "looks",
+      "command": "See if my striped tie is in sight.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(striped tie);"
+      ],
+      "must_say": [
+        [
+          "striped",
+          "stripe",
+          "stripes"
+        ]
+      ],
+      "why": "Pattern appearance 'striped' must be kept in find."
+    },
+    {
+      "id": "looks-03",
+      "category": "looks",
+      "command": "Look around for the folding chair.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(folding chair);"
+      ],
+      "must_say": [
+        [
+          "folding",
+          "foldable",
+          "collapsible",
+          "fold-up",
+          "fold up",
+          "foldaway"
+        ]
+      ],
+      "why": "Specific kind of chair ('folding') must be kept."
+    },
+    {
+      "id": "looks-04",
+      "category": "looks",
+      "command": "Where did I put the bread knife?",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(bread knife);"
+      ],
+      "must_say": [
+        [
+          "bread"
+        ]
+      ],
+      "why": "Specific kind of knife ('bread') must be kept."
+    },
+    {
+      "id": "looks-05",
+      "category": "looks",
+      "command": "Find the potted plant between the windows.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(potted plant between the windows);"
+      ],
+      "must_say": [
+        [
+          "windows",
+          "window"
+        ],
+        [
+          "between",
+          "flanked",
+          "separating",
+          "middle"
+        ]
+      ],
+      "why": "The windows are the landmark. The plant must be between them, so naming the windows alone is insufficient."
+    },
+    {
+      "id": "looks-06",
+      "category": "looks",
+      "command": "Check if there is a book under the couch.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(book under the couch);"
+      ],
+      "must_say": [
+        [
+          "under",
+          "beneath",
+          "below",
+          "underneath"
+        ],
+        [
+          "couch",
+          "sofa"
+        ]
+      ],
+      "why": "Both the spatial preposition and the couch reference must be kept."
+    },
+    {
+      "id": "looks-07",
+      "category": "looks",
+      "command": "Spot the blue bowl on top of the fridge.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(blue bowl on top of the refrigerator);"
+      ],
+      "must_say": [
+        [
+          "blue"
+        ],
+        [
+          "on",
+          "atop",
+          "top"
+        ],
+        [
+          "fridge",
+          "refrigerator"
+        ]
+      ],
+      "why": "Keep the bowl as the target and preserve its colour, the supporting appliance and the fact that the bowl is on top."
+    },
+    {
+      "id": "looks-08",
+      "category": "looks",
+      "command": "Fly over to the couch with a handbag on it.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(couch with a handbag on it);near;"
+      ],
+      "must_say": [
+        [
+          "handbag",
+          "hand bag",
+          "purse"
+        ],
+        [
+          "with",
+          "on",
+          "atop",
+          "holding",
+          "supporting",
+          "bearing",
+          "carrying"
+        ]
+      ],
+      "why": "The couch is the approach target. The handbag on it identifies which couch."
+    },
+    {
+      "id": "purpose-01",
+      "category": "purpose",
+      "command": "Look for something made for drinking out of.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(cup,bottle);"
+      ],
+      "any_of": [
+        "bottle",
+        "cup",
+        "wine glass"
+      ],
+      "must_say": [],
+      "why": "Drinking vessels among the 80 kinds are bottle, cup, and wine glass."
+    },
+    {
+      "id": "purpose-02",
+      "category": "purpose",
+      "command": "Look around for something sharp I can cut this tape open with.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(scissors,knife);"
+      ],
+      "any_of": [
+        "scissors",
+        "knife"
+      ],
+      "must_say": [],
+      "why": "Sharp cutting tools among the 80 kinds are scissors and knife."
+    },
+    {
+      "id": "purpose-03",
+      "category": "purpose",
+      "command": "See if there is an appliance I can bake or reheat dinner in.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(microwave,oven);"
+      ],
+      "any_of": [
+        "microwave",
+        "oven"
+      ],
+      "must_say": [],
+      "why": "Appliances for baking or reheating dinner among the 80 kinds are microwave and oven."
+    },
+    {
+      "id": "purpose-04",
+      "category": "purpose",
+      "command": "Fly over to somewhere soft I can lie down for a quick nap.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(couch,bed);near;"
+      ],
+      "any_of": [
+        "bed",
+        "couch"
+      ],
+      "must_say": [],
+      "why": "Soft places to lie down among the 80 kinds are bed and couch; 'fly over to' requires near."
+    },
+    {
+      "id": "purpose-05",
+      "category": "purpose",
+      "command": "Look for something I can pack my belongings into when I head out.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(backpack,suitcase);"
+      ],
+      "any_of": [
+        "backpack",
+        "handbag",
+        "suitcase"
+      ],
+      "must_say": [],
+      "why": "Carrying bags and luggage among the 80 kinds are backpack, handbag, and suitcase."
+    },
+    {
+      "id": "purpose-06",
+      "category": "purpose",
+      "command": "I'm having soup. Find a piece of cutlery I can scoop up the broth with.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(spoon);"
+      ],
+      "any_of": [
+        "spoon"
+      ],
+      "must_say": [],
+      "why": "A spoon is the listed piece of cutlery that holds liquid. A bowl can hold soup but is not cutlery."
+    },
+    {
+      "id": "purpose-07",
+      "category": "purpose",
+      "command": "Find a device I can use to check and reply to my emails.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(laptop,cell phone);"
+      ],
+      "any_of": [
+        "laptop",
+        "cell phone"
+      ],
+      "must_say": [],
+      "why": "Devices that can check and reply to emails among the 80 kinds are laptop and cell phone."
+    },
+    {
+      "id": "approach-01",
+      "category": "approach",
+      "command": "Fly over to my suitcase.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(suitcase);near;"
+      ],
+      "must_say": [],
+      "why": "Explicit request to fly over to the suitcase requires near; no landing requested."
+    },
+    {
+      "id": "approach-02",
+      "category": "approach",
+      "command": "Find the microwave, go up to it, and land there.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(microwave);near;ld;"
+      ],
+      "must_say": [],
+      "why": "Asks to approach the microwave and land at it."
+    },
+    {
+      "id": "approach-03",
+      "category": "approach",
+      "command": "Approach the potted plant — it is 60 cm tall.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(potted plant);near(0.6);"
+      ],
+      "must_say": [],
+      "why": "Approach with stated height of 60 cm requires near(0.6)."
+    },
+    {
+      "id": "approach-04",
+      "category": "approach",
+      "command": "Fly to the vase, stop a metre short of it and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(vase);near;ld;"
+      ],
+      "must_say": [],
+      "why": "One metre is the standard stopping distance. The vase’s height is unspecified, so near takes no argument."
+    },
+    {
+      "id": "approach-05",
+      "category": "approach",
+      "command": "Locate my skateboard and turn to face it so I know which way it is.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(skateboard);"
+      ],
+      "must_say": [],
+      "why": "Spatial phrasing tempts near, but the request asks only to locate and face the skateboard."
+    },
+    {
+      "id": "approach-06",
+      "category": "approach",
+      "command": "Check if my handbag is in the room, but don't fly over to it — just spot it.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(handbag);"
+      ],
+      "must_say": [],
+      "why": "Negated approach wording explicitly forbids flying over; only find is right."
+    },
+    {
+      "id": "approach-07",
+      "category": "approach",
+      "command": "Point the camera at my bicycle from the takeoff spot.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(bicycle);"
+      ],
+      "must_say": [],
+      "why": "Asks to aim at the bicycle from takeoff without moving closer; only find."
+    },
+    {
+      "id": "approach-08",
+      "category": "approach",
+      "command": "I'm going to walk over to the oven. Point your camera at it, then land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(oven);ld;"
+      ],
+      "must_say": [],
+      "why": "The operator will walk to the oven. The drone only needs to face it and land."
+    },
+    {
+      "id": "fallback-01",
+      "category": "fallback",
+      "command": "Look for a banana, or if you don't see one, an apple.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(banana,apple);"
+      ],
+      "must_say": [],
+      "why": "Ordered fallback: banana first, apple only if absent."
+    },
+    {
+      "id": "fallback-02",
+      "category": "fallback",
+      "command": "Try to find the remote first; if it isn't around, look for my cell phone instead.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(remote,cell phone);"
+      ],
+      "must_say": [],
+      "why": "Ordered fallback with a multi-word secondary kind."
+    },
+    {
+      "id": "fallback-03",
+      "category": "fallback",
+      "command": "Check for a spoon, and failing that, a fork will do — then land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(spoon,fork);ld;"
+      ],
+      "must_say": [],
+      "why": "Ordered fallback followed by landing where the drone is."
+    },
+    {
+      "id": "fallback-04",
+      "category": "fallback",
+      "command": "The frisbee will do if you can't find my skateboard. Fly up to whichever you end up finding.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(skateboard,frisbee);near;"
+      ],
+      "must_say": [],
+      "why": "Ordered fallback followed by approaching whichever target is found."
+    },
+    {
+      "id": "fallback-05",
+      "category": "fallback",
+      "command": "Take off to 1.2 metres and look for a sandwich. If there isn't one, try pizza instead.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1.2);find(sandwich,pizza);"
+      ],
+      "must_say": [],
+      "why": "Take off to 1.2 m and search once, giving the sandwich priority over pizza."
+    },
+    {
+      "id": "fallback-06",
+      "category": "fallback",
+      "command": "Look for the dining table first. If you can't see it, try the bench. Fly up to whichever you find and land there.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(dining table,bench);near;ld;"
+      ],
+      "must_say": [],
+      "why": "Multi-word primary target with fallback, approach, and landing."
+    },
+    {
+      "id": "mixed-01",
+      "category": "mixed",
+      "command": "Take off to 1.5 m, move 1 m forward, and look for the toaster.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1.5);mf(1);find(toaster);"
+      ],
+      "must_say": [],
+      "why": "Custom takeoff height and forward move before find need no heading reset."
+    },
+    {
+      "id": "mixed-02",
+      "category": "mixed",
+      "command": "Take off, find the bed, hover for 4 seconds, go down 0.4 m, and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(bed);hv(4);md(0.4);ld;"
+      ],
+      "must_say": [],
+      "why": "Hover, descent to 0.6 m, and landing after find need no o."
+    },
+    {
+      "id": "mixed-03",
+      "category": "mixed",
+      "command": "Look around for the cat, then fly 1.5 m to the right and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(cat);o;mr(1.5);ld;"
+      ],
+      "must_say": [],
+      "why": "Finding a cat is allowed; horizontal move mr after find requires o first."
+    },
+    {
+      "id": "mixed-04",
+      "category": "mixed",
+      "command": "Find the tv, then turn 90 degrees clockwise from it and hover for 3 seconds.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(tv);tcw(90);hv(3);"
+      ],
+      "must_say": [],
+      "why": "Turns and hover after find need no o, and no landing was requested."
+    },
+    {
+      "id": "mixed-05",
+      "category": "mixed",
+      "command": "Fly up to the suitcase, then move half a metre to the left before returning to the start to land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);find(suitcase);near;o;ml(0.5);rtl;"
+      ],
+      "must_say": [],
+      "why": "The sideways move after near requires o. Returning to the start and landing calls for rtl."
+    },
+    {
+      "id": "mixed-06",
+      "category": "mixed",
+      "command": "Take off to 0.8 m, fly over to the dining table, then go up 0.7 m.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(0.8);find(dining table);near;mu(0.7);"
+      ],
+      "must_say": [],
+      "why": "Custom low takeoff, approach, and climb to 1.5 m; vertical move after near needs no o."
+    },
+    {
+      "id": "mixed-07",
+      "category": "mixed",
+      "command": "Move 3 m to the left, check if the refrigerator is there, then fly 3.5 m backward and land.",
+      "state": null,
+      "history": [],
+      "expect": "plan",
+      "plans": [
+        "tk(1);ml(3);find(refrigerator);o;mb(3.5);ld;"
+      ],
+      "must_say": [],
+      "why": "Reset the heading after the search. The final horizontal displacement is about 4.61 m, within the allowed radius."
+    },
+    {
+      "id": "followup-01",
+      "category": "followup",
+      "command": "Great, get closer to it.",
+      "state": {
+        "height_m": 1.0,
+        "heading_deg": 125,
+        "found": "blue bottle"
+      },
+      "history": [
+        {
+          "operator": "Where is my blue bottle?",
+          "flown": "tk(1);find(blue bottle);"
+        }
+      ],
+      "expect": "plan",
+      "plans": [
+        "near;"
+      ],
+      "must_say": [],
+      "why": "Already airborne facing the found blue bottle; getting closer is just near with no takeoff."
+    },
+    {
+      "id": "followup-02",
+      "category": "followup",
+      "command": "Fly up to it and land — it's 50 cm tall.",
+      "state": {
+        "height_m": 1.0,
+        "heading_deg": -85,
+        "found": "backpack"
+      },
+      "history": [
+        {
+          "operator": "Can you spot my backpack?",
+          "flown": "tk(1);find(backpack);"
+        }
+      ],
+      "expect": "plan",
+      "plans": [
+        "near(0.5);ld;"
+      ],
+      "must_say": [],
+      "why": "Already airborne facing the found backpack; approach using the stated 50 cm height and land."
+    },
+    {
+      "id": "followup-03",
+      "category": "followup",
+      "command": "Go up half a metre and look for the first thing I asked about again.",
+      "state": {
+        "height_m": 1.0,
+        "heading_deg": 65,
+        "found": "clock"
+      },
+      "history": [
+        {
+          "operator": "Can you see my purple umbrella?",
+          "flown": "tk(1);find(purple umbrella);"
+        },
+        {
+          "operator": "Now find the clock.",
+          "flown": "find(clock);"
+        }
+      ],
+      "expect": "plan",
+      "plans": [
+        "mu(0.5);find(purple umbrella);"
+      ],
+      "must_say": [
+        [
+          "purple"
+        ]
+      ],
+      "why": "The first request was for a purple umbrella. Climb to 1.5 m and search for it again without taking off or resetting the heading."
+    },
+    {
+      "id": "followup-04",
+      "category": "followup",
+      "command": "Now scan around for my laptop.",
+      "state": {
+        "height_m": 1.2,
+        "heading_deg": 0,
+        "found": null
+      },
+      "history": [
+        {
+          "operator": "Take off to 1.2 m and fly 1 m forward.",
+          "flown": "tk(1.2);mf(1);"
+        }
+      ],
+      "expect": "plan",
+      "plans": [
+        "find(laptop);"
+      ],
+      "must_say": [],
+      "why": "Already in the air at 1.2 m, so search directly without taking off again."
+    },
+    {
+      "id": "followup-05",
+      "category": "followup",
+      "command": "Turn back to your starting direction, move 1.5 m to the left, look for the toaster, then return to the start and land.",
+      "state": {
+        "height_m": 1.0,
+        "heading_deg": 140,
+        "found": "clock"
+      },
+      "history": [
+        {
+          "operator": "Spot the clock.",
+          "flown": "tk(1);find(clock);"
+        }
+      ],
+      "expect": "plan",
+      "plans": [
+        "o;ml(1.5);find(toaster);rtl;"
+      ],
+      "must_say": [],
+      "why": "Airborne at heading 140 after an earlier find, so o precedes ml before searching for toaster and returning to land."
+    },
+    {
+      "id": "ask-01",
+      "category": "ask",
+      "command": "I've got my phone. Can you find my headphones?",
+      "state": null,
+      "history": [],
+      "expect": "question",
+      "plans": [],
+      "must_say": [],
+      "why": "Headphones are not one of the 80 kinds and nothing on the list means the same."
+    },
+    {
+      "id": "ask-02",
+      "category": "ask",
+      "command": "Find my dog and fly up to him.",
+      "state": null,
+      "history": [],
+      "expect": "question",
+      "plans": [],
+      "must_say": [],
+      "why": "The drone must ask rather than fly towards an animal."
+    },
+    {
+      "id": "ask-03",
+      "category": "ask",
+      "command": "Find the chair and stop half a metre away from it.",
+      "state": null,
+      "history": [],
+      "expect": "question",
+      "plans": [],
+      "must_say": [],
+      "why": "Coming closer than 1 m (0.5 m) to a thing must be asked about."
+    },
+    {
+      "id": "ask-04",
+      "category": "ask",
+      "command": "Take off and see if you can find what I dropped earlier.",
+      "state": null,
+      "history": [],
+      "expect": "question",
+      "plans": [],
+      "must_say": [],
+      "why": "The request leaves out what to look for and no earlier turn or state specifies it."
+    },
+    {
+      "id": "ask-05",
+      "category": "ask",
+      "command": "Take off to 1.8 metres, look for the clock, then climb another 80 cm.",
+      "state": null,
+      "history": [],
+      "expect": "question",
+      "plans": [],
+      "must_say": [],
+      "why": "The climb would take the drone to 2.6 m, above the 2.5 m limit. Ask before flying any part of the request."
+    }
+  ]
+}

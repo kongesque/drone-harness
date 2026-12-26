@@ -409,11 +409,32 @@ def test_the_summary_says_why_moves_were_not_measured(sim_drone, monkeypatch, pa
         session.close()
 
 
+@pytest.mark.parametrize("plans", [["tk(9);", "tk(9);"], ["tk(9);", "mf(1);", "tk(8);", "tk(9);"]])
+def test_what_no_plan_can_do_is_asked_about_and_the_answer_is_planned(sim_drone, plans):
+    llm = FakeLLM(*plans, "tk(2);", "tk(2);")
+    session = FlightSession(sim_drone, planner=Planner(llm, model="m"))
+    session.submit("Take off to 9 metres")
+    asked = _wait_prompt(session, "question")
+    assert asked["text"] == "I cannot fly that: tk(9) needs a height between 0.3 and 2.5 m. What should I do instead?"
+    session.reply(asked["id"], text="2 metres then")
+    wait_idle(session)
+    assert session.run.result == "completed" and session.run.plan == "tk(2);"
+    session.close()
+
+
+def test_a_plan_that_is_only_written_wrong_is_not_asked_about(sim_drone):
+    session = FlightSession(sim_drone, planner=Planner(FakeLLM("mf(1);", "mf(1);"), model="m"))
+    session.submit("Go forward a metre")
+    wait_idle(session)
+    assert session.prompt is None and session.run.summary.startswith("No valid plan after several attempts")
+    session.close()
+
+
 @pytest.mark.parametrize("ending", ["not approved", "skipped", "refused"])
 def test_a_request_that_flew_nothing_is_remembered_as_such(sim_drone, ending):
     """The next request must not take it for a flown one, nor for a question that is still open."""
     replies = {"not approved": ["tk(1);"], "skipped": ['l("How high?");', 'l("How high is low?");'],
-               "refused": ['l("How high?");', "tk(9);", "tk(8);", "tk(7);"]}[ending]
+               "refused": ['l("How high?");', "mf(1);", "mb(1);", "ml(1);", "mr(1);"]}[ending]
     llm = FakeLLM(*replies, "tk(1.5);")
     session = FlightSession(sim_drone, planner=Planner(llm, model="m"), require_approval=True)
     session.submit("Take off")

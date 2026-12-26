@@ -208,13 +208,14 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 2. **Check.** The plan is parsed and dry-run from the current state. Plans that
    leave the area (height, distance from takeoff, 0.2–5 m move sizes), take off in the
    air, or have a question between the commands are sent back to the planner with the
-   reason, up to three times. The same plan twice ends the request.
+   reason, up to three times, and often with the plan corrected. The same plan twice ends the request. If only you can
+   change it (over a limit, towards a person, a thing the camera does not know), the harness then asks you what to do instead.
 
    A plan that can be flown is then compared with the words of the request
    (`planner/doubts.py`). Code flies it on paper and looks for plain differences: a landing
    asked for and left out, or added; a way back that does not get back; the wrong direction;
    a shape that is not whole; a height or size that is nowhere in the plan, or that nobody
-   gave. Only then does it go back to the planner, with the difference and how the DSL says it.
+   gave; a thing's colour or place that the search leaves out. Only then does it go back to the planner, with the difference and how the DSL says it.
    This is a question, not a refusal: a plan the model writes again is flown. A plan without a
    difference costs no extra time. The words are English; other requests skip this.
 3. **Approve.** Required on the real drone unless Settings, Safety turns Approve
@@ -334,14 +335,23 @@ camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) 
 - **One circle for everything named**, up to three things, the one wanted most first. The first wins as soon as
   it is seen. The others are remembered, and the drone turns back to one if the circle ends without the first.
 - **Nothing is found on one picture.** The drone turns to face what it saw and has to see it again (50% sure).
-- **Each look is the best of up to three pictures** taken at least 0.5 s after the turn, as the video is late.
+- **What YOLO saw only faintly (20 to 40% sure) is looked at again** after the circle, up to three such places, and counts only
+  if it is seen well then, or if the LLM says that it is the thing.
+- **Each look is the best of up to four pictures**, two if DeepSeek is shown them as well, taken after the turn: once the video has shown the turn's end, or 0.5 s
+  after it, as the video is late. They go through YOLO at two sizes in turn, as each size misses things that the other sees.
 - **An LLM checks what was found.** YOLO knows "bottle", not "blue". Once the drone faces a thing, DeepSeek gets
-  the part of the picture around it and your words, and says if it is what you asked for and what it sees.
+  the part of the picture around it and your words, and says if it is what you asked for and what it sees. Shades do not
+  count: in a room's light it cannot tell a dark blue bottle from a light blue one.
   `find(blue bottle)` so passes a red one by and goes on. "Something to drink" becomes `find(bottle to drink
   from,cup to drink from)`. It takes about 0.7 s, while the drone hovers. If DeepSeek has not answered after 2.5 s, Qwen
   3.5 2B on this computer is asked too (`ollama pull qwen3.5:2b-q4_K_M`, then reload the provider in Settings, Models). Neither needs to be turned
-  on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked.
-- **The LLM never steers.** It only says yes or no. YOLO says where the thing is, and the turns are checked as any other.
+  on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked. Only a plainly wrong colour
+  is still passed by then: a red bottle is not the blue one (`vision/colour.py`).
+- **DeepSeek also looks at each whole picture**, while the drone turns on, as YOLO misses things that are plain to see. Where it sees what you asked for, the
+  drone turns back. If YOLO still does not see it then, DeepSeek has to see it once more, in the middle of a new picture. The result says that only
+  DeepSeek saw it, without a distance. Qwen is not asked for this: it saw things that were not there.
+- **A "yes" that its own words contradict counts as no**: "yes, a red bottle" is not the yellow one. That happens with Qwen.
+- **All that follows from the LLM's word is a turn on the spot**, checked as any other. How far the drone flies towards a thing always comes from YOLO.
 - **It only turns.** Flying to the thing is `near`, below, and only when you ask. The way it then faces is not known beforehand, so a plan
   with a move sideways after `find` is refused unless `o` (face the takeoff heading) comes first.
 - **It can recognise 80 things** (COCO: `vision/things.py`), also by other words: a rucksack is a backpack.
@@ -370,8 +380,11 @@ never flies there: a plan that does is sent back to the LLM once.
 - **It stops and hovers** when it no longer sees the thing, when two moves bring it no nearer, or when the vision LLM says from
   near by that it is something else. Out of sight, the LLM may plan to look for it again.
 - **Another move forgets it.** After `mf`, `ml` or the like the thing is in another direction, so `near` needs a new `find`.
-- **It stops early** where the picture would cut the thing off. The camera hardly looks down: from 1 m high, a backpack
-  on the floor is seen whole only from about 1.7 m away. Put the thing on a table, near the drone's height.
+- **It may climb or go down a little**, up to 60 cm in all and within the flight limits. The camera hardly looks up, so it climbs if the
+  picture cuts off the thing's top, or would before the drone is there. It goes down, never below 60 cm, only if it cannot see the foot of the
+  thing from the start. It stays at that height afterwards.
+- **Near by it goes on without the foot of the thing.** From 1 m high, a backpack on the floor is seen whole only from about
+  1.7 m away. From there on, its width and its top say how far it is, compared with when it was seen whole.
 - **It does not see anything else in the way.** Keep the way clear and a finger on Esc.
 
 Check the distance with the motors off before the first flight: stop the flight server, join the drone's Wi-Fi, hold the drone 1 m and
@@ -547,6 +560,7 @@ server/
     start-drone.command        Start with the real drone
     record_fixture.py          Record a simulator flight as a UI replay fixture
     tune-planning.py           Planning accuracy on the commands in tuning/
+    eval-find.py               How well `find` and `near` do, on tuning/find-development and find-blind
     check-drone.py             Check the Wi-Fi link to a grounded drone (Linux)
     check-pad.py               Check mission pads with a grounded drone
     check-grading.py           Fly every reference plan through the grading

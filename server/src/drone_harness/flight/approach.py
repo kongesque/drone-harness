@@ -4,6 +4,9 @@ There is no sensor that looks ahead, so the pictures say how far it still is (vi
 fly the distance it is told: moves of 1 m were taped at 0.19 to 0.89 m. So no move is trusted. Each is at most half of what
 is left, and only a new picture says how far the next may go. A move of twice its length still ends before the thing.
 
+The camera hardly looks up and does not see what is right below. A thing whose top leaves the picture is climbed to. One whose
+foot leaves it is measured on by what is left of it, and the drone goes down only if it never saw all of it.
+
 It sees only the thing. Something else in the way, below the picture or made of glass, it does not see.
 """
 from __future__ import annotations
@@ -16,8 +19,8 @@ from typing import Callable
 
 from drone_harness.drone.driver import MIN_MOVE_M, DroneError, LowBattery, NoReply, TelloDriver
 from drone_harness.flight.dsl import NEAR_REACH_M
-from drone_harness.flight.search import CENTRE_DEG, FACING_DEG, TURNS, Search, Stopped, Target
-from drone_harness.vision.distance import ALIVE, USUAL_M, cut_off, distance_m, nearest_seen_m
+from drone_harness.flight.search import FACING_DEG, TURNS, Search, Stopped, Target
+from drone_harness.vision.distance import ALIVE, EDGE, HIGHEST, USUAL_M, Whole, cut_off, distance_m, top_seen_m
 from drone_harness.vision.eyes import CLOSE_SEEN, SEEN, SURE, VIEW_DEG, Look, Sight
 from drone_harness.vision.judge import Verdict
 from drone_harness.vision.things import CLOSE_ALIKE, a_thing
@@ -25,7 +28,15 @@ from drone_harness.vision.things import CLOSE_ALIKE, a_thing
 STOP_M = 1.0             # as near as it goes
 REACH_M = NEAR_REACH_M   # as far as it flies for one request
 STEP_M = 0.5             # the longest move
+AIM_DEG = 6.0            # it turns towards a thing further from the middle than this. The next picture shows what is left
+LEVEL_M = 0.6            # as far up or down as it goes to see all of the thing
+LEVELS = 3               # in as many moves
+CUT_M = 0.3              # one of them, with no telling how much of the thing is cut off
+SUNK_M = 0.3             # this near to STOP_M, a thing whose foot was out of the picture already has gone below it, and is not lost
+SPARE_M = 0.05           # more than is needed to see its top from STOP_M
+LOW_M = 0.6              # not down to less than this above what is under the drone
 ASIDE_DEG = 15.0         # further than this from where it should be, it is another thing
+FURTHER = 1.15           # as many times as far as it was, it is another thing: a box is not measured better than this
 MEASURED = 3             # pictures that a distance is taken from: the middle one
 PICTURES = 7             # to get them from
 MOVED_PART = 0.2         # two moves in a row that brought it nearer by less than this part of them: something is wrong
@@ -74,6 +85,10 @@ class Approach(Search):
         self.first: float | None = None                 # how far it was at first
         self.stops: list[tuple[float, float]] = []      # at each stop: metres flown so far as asked, and how far it is
         self.flown, self.moves = 0.0, 0
+        self.whole: Whole | None = None                 # as it was last seen in full
+        self.clear: Place | None = None                 # and that picture, which the LLM is asked about
+        self.last: Place | None = None                  # where it was at the last stop
+        self.levelled, self.levels = 0.0, 0             # metres and moves up or down
         self.resized = False                            # it turned out smaller than it was taken for
         self.unsure = 0.0                               # metres of a move that got no reply, until the next picture
         self.toward = target.heading                    # where it was seen last
@@ -93,8 +108,15 @@ class Approach(Search):
         place, silent, turns = self._locate(), 0, 0
         while True:
             if isinstance(place, Arrival):
+                if place.ended == LOST and not self.stops and not self.levels and self._raise(
+                        CUT_M if self.target.down < 0.5 else -CUT_M):  # from another height it may stand out better
+                    place = self._locate()
+                    continue
                 return place
             wanted = a_thing(self.target.wanted)
+            if place.away is None and self._level(place):
+                place = self._locate()
+                continue
             if place.away is None:
                 return self._end(VIEW, place) if self.stops else Arrival(
                     UNKNOWN, f"the picture cuts off {wanted}, so its distance cannot be told")
@@ -106,10 +128,13 @@ class Approach(Search):
                 return self._end(NEAR, place)
             if self._stuck():
                 return Arrival(STUCK, f"two moves did not bring it nearer to {wanted}, still about {place.away:.1f} m away", place.away)
+            if self._level(place):
+                place = self._locate()
+                continue
             step, ended = self._step(place, left)
             if step is None:
                 return self._end(ended, place)
-            if abs(place.sight.bearing) > (FACING_DEG if turns else CENTRE_DEG):
+            if abs(place.sight.bearing) > (FACING_DEG if turns else AIM_DEG):
                 if turns == TURNS:
                     return Arrival(LOST, f"it could not keep {wanted} in the middle of the picture")
                 self._face(place.heading)
@@ -126,7 +151,7 @@ class Approach(Search):
 
     def _step(self, place: Place, left: float) -> tuple[float | None, str]:
         """How far to fly next, in metres, or None and why no further."""
-        room = {VIEW: place.away - nearest_seen_m(place.sight.box, place.away), REACH: REACH_M - self.drone.near_flown_m}
+        room = {VIEW: place.away - top_seen_m(place.sight.box, place.away), REACH: REACH_M - self.drone.near_flown_m}
         for ended, most in room.items():
             if most < MIN_MOVE_M - 1e-6:
                 return None, ended
@@ -138,13 +163,54 @@ class Approach(Search):
             step = MIN_MOVE_M
         return step, ""
 
+    def _level(self, place: Place) -> bool:
+        """Climb if the picture cuts off the thing's top, or will before the drone is there, and go down if its foot was
+        never seen. Whether it moved, or tried to: then only a new picture says more."""
+        box = place.sight.box
+        if place.away is not None:
+            by = -Whole.of(box, place.away).drop - HIGHEST * STOP_M + SPARE_M
+            if by <= SPARE_M:
+                return False
+        elif box[1] < EDGE and box[3] > 1 - EDGE:
+            return False
+        else:
+            by = CUT_M if box[1] < EDGE else -CUT_M
+        return self._raise(by)
+
+    def _raise(self, by: float) -> bool:
+        """Climb `by` metres, or go down, as far as the limits let it. False if they do not."""
+        drone, left = self.drone, LEVEL_M - self.levelled
+        if by > 0 and drone.max_height_m is not None:
+            highest = drone.heights().highest
+            left = min(left, drone.max_height_m - highest) if highest is not None else 0.0
+        if by < 0:
+            left = min(left, (drone.height() or 0.0) - LOW_M)
+        if left < MIN_MOVE_M or self.levels == LEVELS:
+            return False
+        metres = math.floor(min(max(abs(by), MIN_MOVE_M), left) * 100) / 100
+        self.levels += 1
+        flew = self._send("up" if by > 0 else "down", metres)
+        if flew is not False:
+            self.levelled += metres
+            self.whole = replace(self.whole, drop=self.whole.drop + math.copysign(metres, by)) if flew and self.whole else None
+        return True
+
     def _move(self, step: float) -> bool:
         """Fly forward. False if the drone gave no answer or refused: the next picture shows whether it flew, so the
         move is never just sent again."""
+        flew = self._send("forward", step)
+        if flew is not False:
+            self._count(step)
+        if flew is None:
+            self.unsure = step
+        return bool(flew)
+
+    def _send(self, direction: str, metres: float) -> bool | None:
+        """Whether the drone flew it: False if it refused, None if it gave no answer."""
         if self.cancel.is_set():
             raise Stopped
         try:
-            self.drone.move("forward", step)
+            self.drone.move(direction, metres)
         except LowBattery:
             raise
         except DroneError as exc:
@@ -154,14 +220,11 @@ class Approach(Search):
                 raise
             self.drone.stay_awake()
             if isinstance(exc, NoReply):  # it may have flown
-                self._count(step)
-                self.unsure = step
-            else:
-                self.cancel.wait(self.pause)
+                return None
+            self.cancel.wait(self.pause)
             return False
         if self.cancel.is_set():  # held: the driver came back from a move that was cut short
             raise Stopped
-        self._count(step)
         return True
 
     def _count(self, step: float):
@@ -204,6 +267,8 @@ class Approach(Search):
             self._show(looks[-1], None)
             if self._person_ahead(looks, self._across(self.toward - here)):  # who may stand before it
                 return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}")
+            if (last := self.last) and last.away and last.sight.box[3] > 1 - EDGE and last.away - step <= STOP_M + SUNK_M:
+                return self._end(VIEW, replace(last, away=last.away - step))
             return Arrival(LOST, f"it no longer sees {a_thing(self.target.wanted)}")
         whole = [place for place in places if place.away is not None]
         if len(whole) * 2 >= len(places):
@@ -212,26 +277,30 @@ class Approach(Search):
         else:
             place = next(place for place in places if place.away is None)
         place = self._resize(place)
+        if place.away is not None and not cut_off(place.sight.box):
+            self.whole, self.clear = Whole.of(place.sight.box, place.away), place
         self.first = place.away if self.first is None else self.first
-        self.toward = place.heading
+        self.toward, self.last = place.heading, place
         self._show(place.look, place)
         if self._person_ahead(looks, (place.sight.box[0] + place.sight.box[2]) / 2):
             return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}", place.away)
         return place
 
     def _place(self, look: Look, here: float, step: float) -> Place | None:
-        """The thing in one picture: of what has a name it may have, what is nearest to where it should be, and is
-        about as far away as it should be."""
+        """The thing in one picture: of what is about as far away as it should be, and never further than before, what has its
+        own name rather than one it is taken for near by, and then what is nearest to where it should be."""
         expected = self.stops[-1][1] if self.stops else None
         names = self.names if expected is None else (*self.names, *CLOSE_ALIKE.get(self.thing, ()))
         found = []
         for sight in look.named(names, SEEN if expected is None else CLOSE_SEEN):
             aside = abs((here + sight.bearing - self.toward + 180) % 360 - 180)
             away = distance_m(sight.box, self.tall)
-            fits = expected is None or away is None or 0.8 * (expected - 2 * step) <= away <= 1.25 * expected
+            if away is None and self.whole is not None:
+                away = self.whole.distance_m(sight.box)
+            fits = expected is None or away is None or 0.8 * (expected - 2 * step) <= away <= FURTHER * expected
             if aside <= ASIDE_DEG and fits:
-                found.append((aside, Place(look, sight, here + sight.bearing, away)))
-        return min(found, key=lambda each: each[0])[1] if found else None
+                found.append((sight.name not in self.names, aside, Place(look, sight, here + sight.bearing, away)))
+        return min(found, key=lambda each: each[:2])[2] if found else None
 
     def _resize(self, place: Place) -> Place:
         """With a height that is too large, the thing seems too far, and to come nearer faster than the drone flies.
@@ -246,6 +315,7 @@ class Approach(Search):
         self.tall, self.resized = self.tall * by, True
         self.stops = [(at, away * by) for at, away in self.stops]
         self.first = self.first and self.first * by
+        self.whole = self.whole and replace(self.whole, away=self.whole.away * by, drop=self.whole.drop * by)
         return replace(place, away=place.away * by)
 
     @staticmethod
@@ -285,9 +355,10 @@ class Approach(Search):
             return Arrival(UNKNOWN, f"it flies no more than {REACH_M:g} m for one request, and {wanted} is still about {away:.1f} m away", away)
         if not self.moves and ended == AREA:
             return Arrival(UNKNOWN, f"the flight area ends here, and {wanted} is still about {away:.1f} m away", away)
-        if abs(place.sight.bearing) > FACING_DEG and place.away is not None:
+        if abs(place.sight.bearing) > AIM_DEG and place.away is not None:
             self._face(place.heading)
-        verdict = self._ask(self.target.wanted, place.look, place.sight, place.heading) if self.moves else None
+        shown = self.clear if self.clear and cut_off(place.sight.box) else place  # of a part, the LLM may not see what it is
+        verdict = self._ask(self.target.wanted, shown.look, shown.sight, shown.heading) if self.moves else None
         if verdict is not None and verdict.fits is False:
             seen = f": it sees {verdict.what}" if verdict.what else ""
             return Arrival(WRONG, f"from near by, {verdict.by} says this is not {wanted}{seen}", away, verdict)

@@ -8,7 +8,7 @@ import threading
 
 from drone_harness.paths import ROOT
 
-from .eyes import CLOSE_SEEN, SEEN, Sight
+from .eyes import CLOSE_SEEN, FAINT, Sight
 
 # Medium: the largest that is still far faster than the drone's 8 pictures a second on a small graphics card.
 MODEL = os.getenv("DRONE_HARNESS_YOLO", "yolo26m.pt")
@@ -16,6 +16,7 @@ MODEL = os.getenv("DRONE_HARNESS_YOLO", "yolo26m.pt")
 # way (best of 3 pictures) and in 95% at half the size, and twice the time (44 ms) still keeps up with the video.
 WIDTH = 960
 # Near by, a smaller picture is better: of 24 simulated views of a bottle 1 m away it saw 20 this way and 10 at 960.
+# Further off, each size misses some things that the other sees, so a search takes them in turn.
 CLOSE_WIDTH = 640
 FOLDER = ROOT / "runtime" / "vision"
 
@@ -31,6 +32,8 @@ class Yolo:
         self._name = model
         self._model = None
         self._lock = threading.Lock()
+        self._wide = True     # the size of the last picture
+        self._saw = False     # what is flown to, in the last picture
 
     def load(self):
         with self._lock:
@@ -48,10 +51,13 @@ class Yolo:
                     model.predict(Image.new("RGB", (960, 720)), imgsz=width, verbose=False)
                 self._model = model
 
-    def __call__(self, picture, close: bool = False) -> list[Sight]:
+    def __call__(self, picture, close: tuple[str, ...] = ()) -> list[Sight]:
+        """`close`: the names of the thing that is flown to. The size that shows it is kept until it does not."""
         self.load()
         with self._lock:
-            result = self._model.predict(picture, conf=CLOSE_SEEN if close else SEEN,
-                                         imgsz=CLOSE_WIDTH if close else WIDTH, verbose=False)[0]
+            self._wide = self._wide if close and self._saw else not self._wide
+            result = self._model.predict(picture, conf=CLOSE_SEEN if close else FAINT,
+                                         imgsz=WIDTH if self._wide else CLOSE_WIDTH, verbose=False)[0]
+            self._saw = any(result.names[int(box.cls)] in close for box in result.boxes)
         return [Sight(result.names[int(box.cls)], float(box.conf), tuple(float(v) for v in box.xyxyn[0]))
                 for box in result.boxes]

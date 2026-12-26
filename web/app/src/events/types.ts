@@ -481,7 +481,7 @@ export interface FindLookEvent extends Base {
 
 /**
  * What a vision LLM says of the thing in the newest `find.look`, which the drone then faces: whether it is what was
- * asked for. One that is not is passed by, and the search goes on.
+ * asked for. One that is not is passed by, and the search goes on. If that look has nothing `seen`, only the LLM saw the thing.
  */
 export interface FindVerdictEvent extends Base {
   type: 'find.verdict'

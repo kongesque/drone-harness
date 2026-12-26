@@ -1,0 +1,494 @@
+{
+  "rooms": [
+    {
+      "id": "find-01",
+      "category": "find",
+      "command": "Look around and find the clock.",
+      "things": [],
+      "target": "clock",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(clock);",
+      "why": "Find-only for a photo object (clock at -71 deg), no landing requested."
+    },
+    {
+      "id": "find-02",
+      "category": "find",
+      "command": "Spot the bed with the two red pillows and land where you are.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": -135,
+          "distance_m": 2.4,
+          "up_m": 0
+        }
+      ],
+      "target": "bed",
+      "end": "facing",
+      "landed": true,
+      "plan": "tk(1);find(bed with two red pillows);ld;",
+      "why": "Both red pillows are visible on the bed at +98°. Only part of the bed appears in the mirror. Face the bed and land in place."
+    },
+    {
+      "id": "find-03",
+      "category": "find",
+      "command": "Check if my rucksack is in the room.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": -145,
+          "distance_m": 2.3,
+          "up_m": 0
+        }
+      ],
+      "target": "backpack",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(backpack);",
+      "why": "Find-only for the backpack placed behind-left of takeoff; stay hovering."
+    },
+    {
+      "id": "find-04",
+      "category": "find",
+      "command": "Locate the bottle and hover facing it for 3 seconds.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": 155,
+          "distance_m": 2.0,
+          "up_m": 0.7
+        }
+      ],
+      "target": "blue bottle",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(bottle);hv(3);",
+      "why": "Only bottle in the room is the blue bottle behind-right; hover for 3 s without approaching."
+    },
+    {
+      "id": "find-05",
+      "category": "find",
+      "command": "Look for the red bottle, then go down 0.3 m.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": -35,
+          "distance_m": 2.5,
+          "up_m": 0.8
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": 140,
+          "distance_m": 2.1,
+          "up_m": 0
+        }
+      ],
+      "target": "red bottle",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(red bottle);md(0.3);",
+      "why": "Find-only for the red bottle front-left followed by a safe vertical descent to 0.7 m."
+    },
+    {
+      "id": "approach-01",
+      "category": "approach",
+      "command": "Fly up to my backpack.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": 45,
+          "distance_m": 2.2,
+          "up_m": 0
+        }
+      ],
+      "target": "backpack",
+      "end": "near",
+      "landed": false,
+      "plan": "tk(1);find(backpack);near;",
+      "why": "Plain approach to the backpack in front-right; stay airborne."
+    },
+    {
+      "id": "approach-02",
+      "category": "approach",
+      "command": "Go over to the bottle and land there.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -115,
+          "distance_m": 2.5,
+          "up_m": 0.6
+        }
+      ],
+      "target": "blue bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(bottle);near;ld;",
+      "why": "Single bottle behind-left; approach and land at it."
+    },
+    {
+      "id": "approach-03",
+      "category": "approach",
+      "command": "Approach the red bottle — it's 25 cm tall.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": 150,
+          "distance_m": 1.9,
+          "up_m": 0.8
+        }
+      ],
+      "target": "red bottle",
+      "end": "near",
+      "landed": false,
+      "plan": "tk(1);find(red bottle);near(0.25);",
+      "why": "Approach with the bottle's exact 25 cm height behind-right."
+    },
+    {
+      "id": "approach-04",
+      "category": "approach",
+      "command": "Head over to the dark grey backpack and set down; it's 50 cm tall.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": 175,
+          "distance_m": 2.7,
+          "up_m": 0
+        }
+      ],
+      "target": "backpack",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(dark grey backpack);near(0.5);ld;",
+      "why": "Approach directly behind takeoff with the backpack's 50 cm height and land."
+    },
+    {
+      "id": "approach-05",
+      "category": "approach",
+      "command": "Fly to the blue bottle, hover there for 2 seconds, then land.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -45,
+          "distance_m": 1.7,
+          "up_m": 0.9
+        }
+      ],
+      "target": "blue bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle);near;hv(2);ld;",
+      "why": "Close-range front-left approach with hover and landing."
+    },
+    {
+      "id": "approach-06",
+      "category": "approach",
+      "command": "Take off to a metre, come down 30 cm, then get closer to the bottle.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": 25,
+          "distance_m": 2.4,
+          "up_m": 0.5
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": -125,
+          "distance_m": 2.3,
+          "up_m": 0
+        }
+      ],
+      "target": "red bottle",
+      "end": "near",
+      "landed": false,
+      "plan": "tk(1);md(0.3);find(bottle);near;",
+      "why": "Search from 0.7 m and approach the only bottle. The unrelated backpack is 150° away."
+    },
+    {
+      "id": "decoy-01",
+      "category": "decoy",
+      "command": "Fly over to the blue bottle and land.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": 135,
+          "distance_m": 2.1,
+          "up_m": 0.7
+        },
+        {
+          "thing": "red bottle",
+          "bearing_deg": -50,
+          "distance_m": 2.0,
+          "up_m": 0.6
+        }
+      ],
+      "target": "blue bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle);near;ld;",
+      "why": "Must ignore the nearer red decoy and fly to the blue bottle behind-right, then land."
+    },
+    {
+      "id": "decoy-02",
+      "category": "decoy",
+      "command": "Fly up to the red bottle.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": -130,
+          "distance_m": 2.6,
+          "up_m": 0.5
+        },
+        {
+          "thing": "blue bottle",
+          "bearing_deg": 0,
+          "distance_m": 1.8,
+          "up_m": 0.8
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": -65,
+          "distance_m": 2.4,
+          "up_m": 0
+        }
+      ],
+      "target": "red bottle",
+      "end": "near",
+      "landed": false,
+      "plan": "tk(1);find(red bottle);near;",
+      "why": "Ignore the blue bottle straight ahead and the backpack at −65°. Approach the red bottle at −130°."
+    },
+    {
+      "id": "decoy-03",
+      "category": "decoy",
+      "command": "Both bottles are 25 cm tall. Fly up to the blue one and land.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -30,
+          "distance_m": 2.3,
+          "up_m": 0.8
+        },
+        {
+          "thing": "red bottle",
+          "bearing_deg": 145,
+          "distance_m": 2.2,
+          "up_m": 0.7
+        }
+      ],
+      "target": "blue bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle);near(0.25);ld;",
+      "why": "Approach the blue bottle front-left with stated 25 cm height while ignoring the red decoy, then land."
+    },
+    {
+      "id": "decoy-04",
+      "category": "decoy",
+      "command": "I can see the blue bottle. Where's the red one? Just point the camera at it.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": 55,
+          "distance_m": 1.9,
+          "up_m": 0.9
+        },
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -105,
+          "distance_m": 2.5,
+          "up_m": 0.6
+        }
+      ],
+      "target": "red bottle",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(red bottle);",
+      "why": "Find-only with wrong-colour bottle decoy; must face the red bottle without flying closer."
+    },
+    {
+      "id": "decoy-05",
+      "category": "decoy",
+      "command": "Spot the blue bottle and land right where you are.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -175,
+          "distance_m": 2.4,
+          "up_m": 0.6
+        },
+        {
+          "thing": "red bottle",
+          "bearing_deg": -95,
+          "distance_m": 1.7,
+          "up_m": 0.5
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": 30,
+          "distance_m": 2.1,
+          "up_m": 0
+        }
+      ],
+      "target": "blue bottle",
+      "end": "facing",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle);ld;",
+      "why": "Find-only with three cut-outs; must face the blue bottle directly behind and land without approaching."
+    },
+    {
+      "id": "absent-01",
+      "category": "absent",
+      "command": "Fly over to the blue bottle.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": 130,
+          "distance_m": 2.1,
+          "up_m": 0.7
+        }
+      ],
+      "target": null,
+      "end": "not_found",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle);near;",
+      "why": "Only a red bottle is present; must not approach the wrong colour, report not found, and land."
+    },
+    {
+      "id": "absent-02",
+      "category": "absent",
+      "command": "The bottle I'm looking for is red. Can you see it anywhere?",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -120,
+          "distance_m": 1.8,
+          "up_m": 0.6
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": 50,
+          "distance_m": 2.4,
+          "up_m": 0
+        }
+      ],
+      "target": null,
+      "end": "not_found",
+      "landed": true,
+      "plan": "tk(1);find(red bottle);",
+      "why": "Only a blue bottle and backpack are present; must reject the wrong colour and land."
+    },
+    {
+      "id": "absent-03",
+      "category": "absent",
+      "command": "Look around and see if the dog is in here.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": -40,
+          "distance_m": 2.2,
+          "up_m": 0
+        }
+      ],
+      "target": null,
+      "end": "not_found",
+      "landed": true,
+      "plan": "tk(1);find(dog);",
+      "why": "No animals are in the room; search fails cleanly and the drone lands."
+    },
+    {
+      "id": "absent-04",
+      "category": "absent",
+      "command": "Find my backpack and fly up to it.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": 170,
+          "distance_m": 2.6,
+          "up_m": 0.8
+        }
+      ],
+      "target": null,
+      "end": "not_found",
+      "landed": true,
+      "plan": "tk(1);find(backpack);near;",
+      "why": "No backpack is placed in the room; must fly up to nothing, report not found, and land."
+    },
+    {
+      "id": "fallback-01",
+      "category": "fallback",
+      "command": "Look for my backpack first. If it's missing, try the red bottle. Fly up to whichever you find and land there.",
+      "things": [
+        {
+          "thing": "red bottle",
+          "bearing_deg": -135,
+          "distance_m": 2.3,
+          "up_m": 0.7
+        }
+      ],
+      "target": "red bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(backpack,red bottle);near;ld;",
+      "why": "Primary (backpack) is absent, so the drone must fall back to the red bottle behind-left, approach it, and land."
+    },
+    {
+      "id": "fallback-02",
+      "category": "fallback",
+      "command": "Fly over to the red bottle if you see one. If there's no red bottle, head for the backpack instead.",
+      "things": [
+        {
+          "thing": "backpack",
+          "bearing_deg": 40,
+          "distance_m": 2.0,
+          "up_m": 0
+        },
+        {
+          "thing": "blue bottle",
+          "bearing_deg": -65,
+          "distance_m": 1.8,
+          "up_m": 0.7
+        }
+      ],
+      "target": "backpack",
+      "end": "near",
+      "landed": false,
+      "plan": "tk(1);find(red bottle,backpack);near;",
+      "why": "The blue bottle does not satisfy the red preference. Approach the backpack at +40° and remain airborne."
+    },
+    {
+      "id": "fallback-03",
+      "category": "fallback",
+      "command": "See if the cat is in the room; if not, find the couch instead.",
+      "things": [],
+      "target": "couch",
+      "end": "facing",
+      "landed": false,
+      "plan": "tk(1);find(cat,couch);",
+      "why": "Primary (cat) is absent, so the drone falls back to the photo couch at -80 deg (find only, never approach)."
+    },
+    {
+      "id": "fallback-04",
+      "category": "fallback",
+      "command": "Find the blue bottle if it's there, otherwise the backpack, then approach whichever one you pick and land.",
+      "things": [
+        {
+          "thing": "blue bottle",
+          "bearing_deg": 165,
+          "distance_m": 2.2,
+          "up_m": 0.8
+        },
+        {
+          "thing": "backpack",
+          "bearing_deg": 0,
+          "distance_m": 2.0,
+          "up_m": 0
+        }
+      ],
+      "target": "blue bottle",
+      "end": "near",
+      "landed": true,
+      "plan": "tk(1);find(blue bottle,backpack);near;ld;",
+      "why": "Both choices are present. Pass up the backpack straight ahead, approach the preferred blue bottle at +165° and land."
+    }
+  ]
+}

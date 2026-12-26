@@ -4,6 +4,7 @@ No model is loaded here: a plan is checked, and a prompt written, without one.
 """
 from __future__ import annotations
 
+import difflib
 import re
 
 THINGS = (
@@ -25,24 +26,36 @@ CLOSE_ALIKE = {"bottle": ("vase", "cup", "wine glass"), "cup": ("bowl", "vase", 
                "couch": ("chair", "bed"), "chair": ("couch",), "tv": ("laptop",), "laptop": ("tv",)}
 
 _SAME = {
-    "backpack": "rucksack|knapsack|schoolbag|school bag|bookbag|book bag|bag pack",
-    "bottle": "water bottle|plastic bottle|drink bottle|flask", "person": "human|man|woman|boy|girl|child|people|someone",
-    "cell phone": "phone|mobile|mobile phone|smartphone|cellphone|telephone", "cup": "mug|coffee cup|coffee mug|teacup",
-    "couch": "sofa|settee", "tv": "television|monitor|screen|tv monitor", "potted plant": "plant|house plant|houseplant",
-    "dining table": "table|desk", "laptop": "computer|notebook computer", "sports ball": "ball|football|basketball",
-    "handbag": "purse", "suitcase": "luggage", "bicycle": "bike", "motorcycle": "motorbike", "airplane": "plane",
-    "refrigerator": "fridge", "remote": "remote control", "teddy bear": "teddy", "hair drier": "hair dryer|hairdryer",
-    "donut": "doughnut", "mouse": "computer mouse", "book": "textbook"}
+    "backpack": "rucksack|knapsack|schoolbag|school bag|bookbag|book bag|bag pack|back pack|satchel",
+    "bottle": "water bottle|plastic bottle|drink bottle|flask|thermos|thermos flask|canteen",
+    "person": "human|man|woman|boy|girl|child|people|someone|men|women|children|kid|baby|toddler|guy|lady|adult",
+    "cell phone": "phone|mobile|mobile phone|smartphone|cellphone|telephone|smart phone|handphone",
+    "cup": "mug|coffee cup|coffee mug|teacup|tumbler|beaker|drinking glass", "wine glass": "wineglass|goblet|champagne glass",
+    "couch": "sofa|settee|loveseat|futon", "tv": "television|monitor|screen|tv monitor|television set|tv set|telly",
+    "potted plant": "plant|house plant|houseplant|pot plant|plant pot|flowerpot|flower pot|fern|cactus",
+    "dining table": "table|desk|dinner table|kitchen table", "laptop": "computer|notebook computer|chromebook",
+    "sports ball": "ball|football|basketball|soccer ball|tennis ball|volleyball|baseball", "chair": "armchair|stool|seat",
+    "handbag": "purse|tote|tote bag|shoulder bag|clutch bag", "suitcase": "luggage|briefcase|travel case|trolley case",
+    "bicycle": "bike|pushbike|cycle", "motorcycle": "motorbike|scooter|moped", "airplane": "plane|aeroplane|aircraft",
+    "refrigerator": "fridge|freezer", "remote": "remote control|remote controller", "oven": "stove|cooker",
+    "teddy bear": "teddy|stuffed bear|plush bear|toy bear", "hair drier": "hair dryer|hairdryer|blow dryer",
+    "donut": "doughnut", "mouse": "computer mouse", "book": "textbook|paperback", "clock": "alarm clock|wall clock|timepiece",
+    "sink": "washbasin|basin|wash basin", "knife": "knives", "umbrella": "parasol|brolly", "tie": "necktie", "car": "automobile",
+    "truck": "lorry", "boat": "ship", "bus": "coach", "cat": "kitten|pussycat", "dog": "puppy|doggy", "tennis racket": "racquet",
+    "vase": "flower vase", "bed": "mattress|bunk", "scissors": "shears", "keyboard": "computer keyboard",
+    "toilet": "loo", "frisbee": "flying disc"}
 _NAMES = {name: name for name in THINGS}
 for _name, _words in _SAME.items():
     for _word in _words.split("|"):
         _NAMES[_word] = _name
 
+ALMOST = 0.84   # of the letters: "coaster" is still near "toaster", so it is only asked about, never assumed
+
 _PLURAL = ("skis", "scissors")
 
 
 # What follows one of these describes the thing before it: "a chair with a laptop on it" is a chair.
-_AFTER = re.compile(r"\s(?:with|without|on|in|at|to|for|from|of|by|near|next|beside|behind|under|that|which|who|i|you)\s")
+AFTER = re.compile(r"\s(?:with|without|on|in|at|to|for|from|of|by|near|next|beside|behind|under|that|which|who|i|you)\s")
 
 
 def _tidy(words: str) -> str:
@@ -60,17 +73,39 @@ def wanted_thing(words: str) -> str | None:
 
 def thing_in(words: str) -> str | None:
     """The thing a description is about, as the model calls it: "blue water bottle" is "bottle"."""
-    named = _AFTER.split(_tidy(words), maxsplit=1)[0].split()
+    named = AFTER.split(_tidy(words), maxsplit=1)[0].split()
     return next((name for i in range(len(named)) if (name := thing_named(" ".join(named[i:])))), None)
 
 
 def thing_named(words: str) -> str | None:
     """The thing these words name, as the model calls it: "Water bottles" is "bottle". None if it knows none."""
     text = _tidy(words)
-    for form in (text, text.removesuffix("s"), text.removesuffix("es")):
+    for form in (text, text.removesuffix("s"), text.removesuffix("es"), f"{text}s"):
         if form in _NAMES:
             return _NAMES[form]
     return None
+
+
+def all_named_in(text: str) -> list[str]:
+    """The things that a text names, in order, as the model calls them."""
+    words, names, i = re.findall(r"[\w'-]+", text), [], 0
+    while i < len(words):
+        end = next((end for end in range(min(len(words), i + 3), i, -1) if thing_named(" ".join(words[i:end]))), None)
+        if end and not (end < len(words) and thing_named(words[end])):  # not the "orange" of "orange cup"
+            names.append(thing_named(" ".join(words[i:end])))
+        i = end or i + 1
+    return names
+
+
+def named_in(text: str) -> str | None:
+    """The first thing that a request names, people aside: they are who speaks, mostly."""
+    return next((name for name in all_named_in(text) if name != "person"), None)
+
+
+def nearest_name(word: str) -> str | None:
+    """A thing whose name is written almost like this word, which may be a slip: "botle" is near "bottle"."""
+    near = difflib.get_close_matches(_tidy(word), [name for name in _NAMES if len(name) > 4], 1, ALMOST)
+    return _NAMES[near[0]] if near else None
 
 
 def names_for(name: str, wanted: tuple[str, ...]) -> tuple[str, ...]:
