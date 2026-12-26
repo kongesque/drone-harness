@@ -16,7 +16,8 @@ from drone_harness.flight.dsl import PlanError, PoseState, check_plan, compile_p
 from drone_harness.flight.executor import run_step
 from drone_harness.mission import FlightSession
 from drone_harness.planner import Planner
-from drone_harness.planner.llm import _prompt
+from drone_harness.planner.doubts import doubt
+from drone_harness.planner.llm import _prompt, parse_draft
 from drone_harness.vision import eyes as eyes_module
 from drone_harness.vision.eyes import VIEW_DEG, Eyes, Look, Sight
 from drone_harness.vision.judge import Judge, Verdict, Viewer, part_around, read_answer
@@ -810,6 +811,37 @@ def test_the_simulated_video_arrives_as_the_drones_does():
     finally:
         camera.close()
         video.stop()
+
+
+@pytest.mark.parametrize("request_, dsl, left_out", [
+    ("Find the striped umbrella", "find(umbrella);", "striped"), ("Find the striped umbrella", "find(striped umbrella);", None),
+    ("Is there a cup on the shelf?", "find(cup);", "shelf"), ("Is there a cup on the shelf?", "find(cup on the shelf);", None),
+    ("Find my old leather suitcase", "find(leather suitcase);", "old"), ("Find a wooden chair", "find(wood chair);", None),
+    ("Find my water bottle", "find(bottle);", None), ("Point the camera at the tv", "find(tv);", None), ("Find a cup in the room", "find(cup);", None),
+    ("Find the red cup, or else a blue cup", "find(red cup,blue cup);", None), ("Find a cup, not the red cup", "find(cup);", None),
+    ("Find the other cup", "find(cup);", None), ("Find my phone and take a look at the clock", "find(cell phone);find(clock);", None)])
+def test_what_the_request_says_of_its_looks_has_to_be_looked_for(request_, dsl, left_out):
+    why = doubt(request_, compile_plan(dsl), PoseState(True, 0, 0, 1.0), [], Envelope(can_find=True))
+    assert (f'leaves out "{left_out}"' in why) if left_out else why is None
+
+
+@pytest.mark.parametrize("question, known", [
+    ("I can't recognise a skateboard. What else should I look for?", True), ("I cannot detect the 'wine glass'. What now?", True),
+    ("I can't recognise a stapler. What else should I look for?", False), ("I don't fly towards a person. What should I do?", False),
+    ("Which bottle do you mean?", False)])
+def test_a_question_about_a_thing_it_does_know_is_sent_back(looking, question, known):
+    limits = Envelope()
+    llm = FakeLLM(f'l("{question}|Book|Chair");', "tk(1);find(skateboard);")
+    session = FlightSession(looking(), planner=Planner(llm, model="m", envelope=limits), envelope=limits, interactive=False)
+    fly(session, "Find my skatebord")
+    assert (len(llm.requests) > 1) == known
+    assert not known or "does recognise" in llm.requests[1]["messages"][-1]["content"]
+    session.close()
+
+
+def test_a_question_after_a_takeoff_is_a_question():
+    assert parse_draft('tk(1);l("What should I look for?|A book|A cup");').options == ["A book", "A cup"]
+    assert parse_draft('tk(1);l("Hello");').kind == "plan"
 
 
 # ---- the live view -----------------------------------------------------------------------------

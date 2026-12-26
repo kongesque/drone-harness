@@ -632,6 +632,11 @@ def test_a_history_with_it_is_read_back():
     ("Go to the backpack", "tk(1);find(backpack);near;", False), ("Find the clock and fly over to it", "tk(1);find(clock);near;", False),
     ("Take me to my bottle", "tk(1);find(bottle);near;", False), ("Find my bottle and hover near it", "tk(1);find(bottle);near;", False),
     ("Fly to something I can drink", "tk(1);find(bottle to drink from);near;", False),
+    ("Bring me back over to the bench", "tk(1);find(bench);", True), ("Bring me back over to the bench", "tk(1);find(bench);near;", False),
+    ("Go to the bench or, without one, a chair", "tk(1);find(bench,chair);", True), ("Look over to the bench", "tk(1);find(bench);", False),
+    ("Fly to 2 m and find the bench", "tk(2);find(bench);", False), ("Go to the left by 1 m and find the bench", "tk(1);ml(1);find(bench);", False),
+    ("Go to the bench and stop 30 cm before it", "tk(1);find(bench);near;", True), ("Stop 1 m away from the bench", "tk(1);find(bench);near;", True),
+    ("Go to the bench and stop 1 m from it", "tk(1);find(bench);near;", False),
 ])
 def test_it_flies_there_only_when_asked(request_, dsl, doubted):
     assert bool(doubt(request_, compile_plan(dsl), PoseState(), [], FOUND)) == doubted

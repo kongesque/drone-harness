@@ -27,7 +27,7 @@ from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
-from drone_harness.planner.doubts import MOVES, asks_to_go, doubt, strays
+from drone_harness.planner.doubts import MOVES, asks_to_go, doubt, doubt_question, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 from drone_harness.vision.judge import Judge
@@ -709,6 +709,12 @@ class FlightSession:
                 self.history.append({"role": "user", "content": task})
                 return draft.text
             question, options = draft.text, draft.options
+            why = doubt_question(question) if self.envelope.can_find and self.plan_attempts > 1 else None
+            if why and not doubted and left:
+                self.events.emit("plan.doubted", runId=run.id, dsl=question, reason=why,
+                                 summary=f"Question sent back: {why}")
+                refused, doubted = None, (f'l("{question}");', why)
+                continue
             if not self.interactive:
                 self.events.emit("message.agent", runId=run.id, text=question, summary=f"Question: {question}")
                 self._finish(run, "failed", f"Asked for clarification with no operator present: {question}")
