@@ -411,6 +411,7 @@ def test_the_question_has_the_operators_words_and_the_part_of_the_picture():
         assert part.size == (240, 240)  # 2.5 times its height of 96 pixels
     with Image.open(BytesIO(part_around(JPEG, (0.98, 0.0, 1.0, 0.9)))) as part:
         assert part.size == (480, 480)  # no larger than the picture
+        assert part.getpixel((235, 240))[0] < 100 and part.getpixel((400, 240))[0] > 120  # the thing stays in the middle
 
 
 def test_a_failing_a_silent_and_a_slow_model_give_way_to_the_next(monkeypatch):

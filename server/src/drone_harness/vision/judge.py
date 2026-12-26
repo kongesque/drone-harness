@@ -27,10 +27,12 @@ WHAT_LENGTH = 100
 LOGGER = logging.getLogger(__name__)
 
 # "In the middle" and a crop, not the whole picture: with that, both models also judged a red pillow or the wrong one
-# of two things. A frame drawn round the thing would add a colour to what is asked about.
+# of two things. A frame drawn round the thing would add a colour to what is asked about. Shades do not count: DeepSeek called
+# the same blue bottle dark when a light blue one was asked for, and bright when it was a dark one.
 QUESTION = """A small drone took this picture in a room. In the middle of it is what may be {thing}.
 The operator asked the drone to find: {wanted}
-Is the thing in the middle what the operator asked for? Say no if its colour, kind or place is not the one asked for.
+Is the thing in the middle what the operator asked for? Say no if its kind, colour or place is plainly another one. \
+Ignore whether it is light, dark or bright, and what it is made of: the picture does not tell.
 Answer with two lines:
 1: yes or no
 2: what the thing in the middle is, with its colour and what it stands on or next to, in at most 12 words"""
@@ -56,7 +58,7 @@ class Verdict:
 
 
 def part_around(jpeg: bytes, box: tuple[float, float, float, float]) -> bytes:
-    """The square of a picture with the thing in `box` in its middle, or as near as the edges allow."""
+    """The square of a picture with the thing in `box` in its middle. What is beyond the picture's edges is grey."""
     from PIL import Image
 
     with Image.open(BytesIO(jpeg)) as opened:
@@ -64,9 +66,9 @@ def part_around(jpeg: bytes, box: tuple[float, float, float, float]) -> bytes:
     wide, high = picture.size
     left, top, right, bottom = box[0] * wide, box[1] * high, box[2] * wide, box[3] * high
     side = min(max(AROUND * max(right - left, bottom - top), LEAST * high), wide, high)
-    x = min(max((left + right - side) / 2, 0), wide - side)
-    y = min(max((top + bottom - side) / 2, 0), high - side)
-    part = picture.crop((round(x), round(y), round(x + side), round(y + side)))
+    x, y = (left + right - side) / 2, (top + bottom - side) / 2
+    part = Image.new("RGB", (round(side), round(side)), (128, 128, 128))
+    part.paste(picture, (-round(x), -round(y)))
     part.thumbnail((SIDE, SIDE))
     with BytesIO() as out:
         part.save(out, format="JPEG", quality=88)
