@@ -1,4 +1,4 @@
-import type { MissionState, Phase, QuestionState, RunState, TaskState } from './reducer.ts'
+import type { LookState, MissionState, Phase, QuestionState, RunState, TaskState } from './reducer.ts'
 import type { Metric, PreflightCheckId } from './types.ts'
 
 /** Normalizes an angle into (-180, 180]. */
@@ -106,4 +106,15 @@ export function isPreflightReady(state: MissionState): boolean {
 /** The question the run is waiting on, if any: what to ask, and the suggested answers. */
 export function selectOpenQuestion(run: RunState): QuestionState | undefined {
   return run.phase === 'awaiting_reply' ? run.questions.at(-1) : undefined
+}
+
+/** Whether a picture was taken on the way to a thing (`near`), not in a search. */
+export const onTheWay = (look: LookState) => look.of === 0
+
+/**
+ * The picture that settled a search: the last second look that saw the thing, unless that was something else. On the
+ * way to a thing, the last one that saw it.
+ */
+export function foundLook(looks: LookState[] | undefined): LookState | undefined {
+  return looks?.findLast((look) => (look.check || onTheWay(look)) && look.seen && look.verdict?.fits !== false)
 }

@@ -25,7 +25,8 @@ FIELDS = {
     "padGapCm": ("pad_gap_m", 100, 10, 280),         # from edge to edge, as a tape measures it
 }
 # UI field: Envelope field, for limits that are on or off.
-SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans", "missionPads": "mission_pads"}
+SWITCHES = {"allowFlips": "allow_flips", "approvePlans": "approve_plans", "approveReplans": "approve_replans",
+            "missionPads": "mission_pads"}
 
 
 def check_limits(envelope: Envelope):

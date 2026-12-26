@@ -124,13 +124,22 @@ class OllamaClient:
             except (ValueError, OSError) as exc:
                 raise OllamaError(f"Ollama's answer could not be read ({exc})") from exc
 
+    @staticmethod
+    def _with_pictures(message: dict) -> dict:
+        """A message whose content comes in parts, some of them pictures, as Ollama takes it."""
+        parts = message["content"]
+        if isinstance(parts, str):
+            return message
+        return {"role": message["role"], "content": "\n".join(p["text"] for p in parts if p["type"] == "text"),
+                "images": [p["image_url"]["url"].split(",", 1)[1] for p in parts if p["type"] == "image_url"]}
+
     def _create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float = 0,
                 reasoning_effort: str | None = None, stop: list[str] | None = None, **ignored):
         # `response_format` is among the ignored: with it, some local models return nothing useful.
         name = model.removeprefix(PREFIX)
         think = reasoning_effort if name in self.named_levels and reasoning_effort != "on" else True
         reply = self.json("/api/chat", {
-            "model": name, "messages": messages, "stream": False,
+            "model": name, "messages": [self._with_pictures(m) for m in messages], "stream": False,
             "think": think if reasoning_effort else False, "keep_alive": "30m",
             "options": {**OPTIONS, "temperature": temperature, "num_predict": max_tokens,
                         **({"stop": stop} if stop else {})}})

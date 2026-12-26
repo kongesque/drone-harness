@@ -1,6 +1,7 @@
 """LLM replanning: a step fails in flight, the LLM hears what the sensors saw, and its plan goes on."""
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -225,28 +226,27 @@ def test_the_strategy_depends_on_the_drone(drone, monkeypatch):
     assert fixes(strategy="rule_based") == 1 + MAX_RECOVERIES
     assert fixes() == fixes(one_shot=True) == fixes(strategy="llm_replan") == 1
     monkeypatch.setattr(drone, "kind", "tt")
-    assert start(drone)[0].strategy == "rule_based"
+    assert start(drone)[0].strategy == "llm_replan"
+    assert start(drone, one_shot=True)[0].strategy == "rule_based"
     assert fixes() == fixes(strategy="rule_based") == 1
     with pytest.raises(ValueError, match="simulator only"):
         start(drone, strategy="open_loop")
 
 
-@pytest.mark.parametrize("approve", [True, False])
-def test_on_the_real_drone_a_recovery_always_waits_for_the_operator(drone, monkeypatch, tmp_path, approve):
-    """Even with plan approval off."""
+def test_a_recovery_never_starts_the_real_drones_motors(drone, monkeypatch):
+    session, llm = start(drone, "ld;tk(1);mf(1);ld;", "tcw(90);mf(1);ld;", strategy="llm_replan")
     monkeypatch.setattr(drone, "kind", "tt")
-    session, _ = start(drone, "tcw(90);mf(1);ld;", strategy="llm_replan", require_approval=False)
+    session.envelope.approve_replans = False
     drone.tello.inject(LOST_TURN)
     session.submit_plan("Take off, turn right, go forward 1 m and land", PLAN)
-    deadline = time.monotonic() + 5
-    while not session.prompt and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert session.prompt["kind"] == "approval" and session.prompt["plan"] == "tcw(90);mf(1);ld;"
-    assert drone.flying and drone.tello.truth()["yaw"] == pytest.approx(0, abs=1)
-    session.reply(session.prompt["id"], approve=approve)
     wait_idle(session)
-    assert session.run.result == ("completed" if approve else "failed")
-    assert drone.flying != approve
+    assert session.run.recoveries[0]["plan"] == "tcw(90);mf(1);ld;" and drone.tello.log.count("takeoff") == 1
+    assert "must not take off" in llm.requests[1]["messages"][1]["content"]
+
+    failed = SimpleNamespace(step=SimpleNamespace(name="tk"), status="failed", blocked=None, not_approached=False)
+    assert not drone.flying and not session._may_recover(session.run, failed)
+    monkeypatch.setattr(drone, "kind", "sim")
+    assert session._may_recover(session.run, failed)
     session.close()
 
 

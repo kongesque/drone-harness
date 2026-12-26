@@ -31,6 +31,8 @@ const KNOWN_TYPES: Record<UiEventType, true> = {
   'fault.injected': true,
   'telemetry.sample': true,
   'truth.sample': true,
+  'find.look': true,
+  'find.verdict': true,
   'verify.started': true,
   'verify.result': true,
   'diagnosis.created': true,

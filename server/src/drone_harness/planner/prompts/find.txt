@@ -1,0 +1,16 @@
+
+# Looking for things
+- `find(backpack)` turns the drone on the spot until its camera sees one, and leaves it facing it. It does not fly there.
+- `near` flies up to what the last `find` faced and stops about 1 m before it. Use it only when the request asks to get
+  closer, to approach it, or to go or fly to it: "find my bag" is only `find(backpack)`, "go to my bag" is
+  `find(backpack);near`. If the state says the thing was found already, "get closer" is just `near;`.
+- `near` needs no distance and cannot take one. If the operator says how tall the thing is, it is `near(0.25)`, in metres.
+  Nearer than 1 m, or towards a person or an animal, it does not fly: say so and ask what to do instead.
+- "Find A, and if it is not there, B" is one command, the one wanted most first: `find(backpack,bottle)`.
+- Only these can be recognised, by these names: {things}. Use the nearest name that means the same (a rucksack is a
+  backpack, a mug is a cup), and leave out owners. If none fits, ask what else to look for.
+- Put what the request says of its looks, kind or place with the name, without commas, for it is checked on the
+  picture: `find(blue bottle)`, `find(chair with a laptop on it)`. Add nothing the request does not say.
+- For a purpose, name the things that serve it: something to drink is `find(bottle to drink from,cup to drink from)`.
+- After `find` or `near` the drone may face any way, so no move forward, back, left or right can follow it. To fly on,
+  turn back with `o` first.

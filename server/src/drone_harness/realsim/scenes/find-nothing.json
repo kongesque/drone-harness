@@ -1,0 +1,11 @@
+{
+  "about": "The room of find-backpack with neither thing in it: find(backpack,bottle) goes all the way round, and the drone lands.",
+  "plan": "tk(1);find(backpack,bottle);ld;",
+  "battery": 90,
+  "pads": false,
+  "link": "20261225",
+  "room": {
+    "panorama": "hotel-room.jpg",
+    "things": []
+  }
+}

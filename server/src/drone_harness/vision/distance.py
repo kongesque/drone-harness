@@ -1,0 +1,54 @@
+"""How far away a thing is, from how tall it looks: the TT has one camera and no sensor for it.
+
+The camera gives two angles, to the thing's top and to its foot. With its real height, they give the level distance:
+tall / (tan(top) - tan(foot)). So the distance is as right as the height it is given: a bottle of half the height
+counted on is half as far away. That height is a usual one for its kind, or the one the operator tells.
+"""
+from __future__ import annotations
+
+import math
+
+from .eyes import VIEW_DEG
+
+# Assumed as VIEW_DEG is, from published calibrations and pictures, not measured on ours.
+TILT_DEG = 10.0          # the camera looks this far down
+HIGH_PER_WIDE = 0.75
+EDGE = 0.012             # a box this near the top or the bottom of the picture is cut off there
+_STEEP = math.tan(math.radians(VIEW_DEG / 2)) * HIGH_PER_WIDE  # from the middle of the picture to its top edge
+
+# How tall things usually are, in metres, standing as they usually do. Only those that have a usual height. When in doubt a
+# lower one: then the drone counts a taller thing nearer than it is, and stops early.
+USUAL_M = {
+    "backpack": 0.45, "handbag": 0.3, "suitcase": 0.6, "bottle": 0.22, "wine glass": 0.2, "cup": 0.1, "bowl": 0.08,
+    "chair": 0.85, "couch": 0.8, "potted plant": 0.4, "bed": 0.55, "dining table": 0.73, "toilet": 0.7, "tv": 0.4,
+    "laptop": 0.22, "microwave": 0.28, "oven": 0.8, "toaster": 0.19, "refrigerator": 1.5, "clock": 0.25, "vase": 0.25,
+    "teddy bear": 0.25, "sports ball": 0.22, "bench": 0.8,
+}
+# The drone never flies towards these.
+ALIVE = ("person", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe")
+
+
+def _slope(v: float) -> float:
+    """How far down a ray goes for each metre along the floor, at the height `v` of the picture (0 top, 1 bottom)."""
+    return math.tan(math.atan((2 * v - 1) * _STEEP) + math.radians(TILT_DEG))
+
+
+def cut_off(box: tuple[float, float, float, float]) -> bool:
+    """Whether the thing goes on beyond the top or the bottom of the picture, so that its height is not seen."""
+    return box[1] < EDGE or box[3] > 1 - EDGE
+
+
+def distance_m(box: tuple[float, float, float, float], tall: float | None) -> float | None:
+    """The level distance to what is in `box` and is `tall` metres high. None if that cannot be told."""
+    if not tall or cut_off(box):
+        return None
+    apart = _slope(box[3]) - _slope(box[1])
+    return tall / apart if apart > 1e-3 else None
+
+
+def nearest_seen_m(box: tuple[float, float, float, float], away: float) -> float:
+    """How near the drone may come, at this height, to a thing in `box` that is `away` metres off, before the
+    picture cuts it off at the top or the bottom."""
+    top, bottom = _slope(box[1]), _slope(box[3])
+    low, high = _slope(1 - 2 * EDGE), _slope(2 * EDGE)  # as steep as the camera sees, down and up
+    return max(0.0, away * bottom / low, away * top / high if top < 0 else 0.0)

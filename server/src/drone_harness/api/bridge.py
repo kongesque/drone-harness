@@ -40,6 +40,7 @@ from drone_harness.drone.driver import DroneError
 from drone_harness.flight.dsl import PlanError, PoseState, Step, check_plan, compile_plan
 from drone_harness.flight.executor import HEIGHT_TOLERANCE_M, YAW_TOLERANCE_DEG
 from drone_harness.flight.limits import ui_limits
+from drone_harness.vision.things import a_thing
 from drone_harness.mission import MAX_RECOVERIES, PRESETS, Busy, FlightSession
 from drone_harness.planner.thinking import LEVELS
 
@@ -88,6 +89,10 @@ def describe_step(step: Step) -> tuple[dict, str]:
         parts = [f"{label} {_num(v)} m" for label, v in zip(("forward", "right", "up"), a) if v]
         return {"kind": "go", "forwardCm": round(a[0] * 100), "rightCm": round(a[1] * 100),
                 "upCm": round(a[2] * 100)}, "Fly " + ", ".join(parts)
+    if n == "find":
+        return {"kind": "find", "things": list(a)}, "Find " + ", or else ".join(map(a_thing, a))
+    if n == "near":
+        return {"kind": "near", **({"tallCm": round(a[0] * 100)} if a else {})}, "Fly up to it"
     if n == "hv":
         return {"kind": "hover", "seconds": a[0]}, f"Hover {_num(a[0])} s"
     if n == "flip":
@@ -494,6 +499,11 @@ class ContractBridge:
                            by="user" if e.get("by") == "operator" else "auto")
         elif kind == "task.started":
             self._task_started(run, e)
+        elif kind == "find.look":
+            self._looked(run, e)
+        elif kind == "find.verdict" and run.current is not None:
+            self._emit("find.verdict", runId=run.id, taskId=run.tasks[run.current].id, wanted=e["wanted"], fits=e["fits"],
+                       what=e["what"], by=e["by"], latencyMs=e["latency_ms"], headingDeg=e["heading"])
         elif kind == "verify.result":
             self._task_finished(run, e)
         elif kind == "run.finished":
@@ -511,7 +521,8 @@ class ContractBridge:
         flying = self.drone.flying
         if flying:
             x, y = self.drone.position()
-            start = PoseState(True, x, y, self.drone.height() or 0.0, self.drone.yaw() or 0.0)
+            start = PoseState(True, x, y, self.drone.height() or 0.0, self.drone.yaw() or 0.0,
+                              found=(self.drone.found.wanted,) if self.drone.found else ())
         else:
             start = PoseState()
         run.start_pose = start
@@ -546,7 +557,7 @@ class ContractBridge:
             action, label = describe_step(task.step)
             step = task.step
             sideways = step.name in ("mf", "mb", "ml", "mr") or (step.name == "go" and step.args[:2] != (0, 0))
-            verifiable = step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o") or (
+            verifiable = step.name in ("tk", "ld", "rtl", "mu", "md", "tcw", "tccw", "o", "find", "near") or (
                 self.session.envelope.mission_pads and sideways)
             tasks.append({"id": task.id, "action": action, "label": label, "verifiable": verifiable})
         return {"id": run.plan_id, "version": run.version, "tasks": tasks, "requiresApproval": requires_approval,
@@ -581,6 +592,17 @@ class ContractBridge:
         task.command_id = f"{task.id}.{run.id}"
         self._emit("task.started", runId=run.id, taskId=task.id, attempt=task.attempt, expected=task.expected)
         self._emit("command.sent", runId=run.id, taskId=task.id, commandId=task.command_id, raw=task.step.rendered)
+
+    def _looked(self, run: _Run, e: dict):
+        """One picture of a search, with what it showed."""
+        if run.current is None:
+            return
+        sight = {} if e.get("seen") is None else {"seen": e["seen"], "confidence": e["confidence"], "box": e["box"]}
+        if sight and e["seen_as"] != e["seen"]:
+            sight["seenAs"] = e["seen_as"]
+        self._emit("find.look", runId=run.id, taskId=run.tasks[run.current].id, look=e["look"], of=e["of"],
+                   headingDeg=e["heading"], check=e["check"], image=e.get("image"), **sight,
+                   **({"distanceCm": round(e["distance_m"] * 100)} if e.get("distance_m") else {}))
 
     def _task_finished(self, run: _Run, e: dict):
         index = e.get("index")
@@ -641,7 +663,8 @@ class ContractBridge:
                    expected=expected, observed=observed, residual=residual)
         if verdict == "deviated":
             self._emit("diagnosis.created", runId=run.id, taskId=task.id,
-                       failure=_failure(status, reason, expected, observed),
+                       failure=("not_found" if observed_raw.get("found", "") is None or observed_raw.get("ended") == "lost" else
+                                _failure(status, reason, expected, observed)),
                        summary=f"{reason.rstrip('.')}. " + ("The drone holds its position." if self.drone.flying else
                                                              "The drone is on the ground."))
 

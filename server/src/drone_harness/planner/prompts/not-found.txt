@@ -1,0 +1,10 @@
+# Nothing was found
+The failed step is a search that went well, but the camera saw none of the things in `not_seen` all the way round.
+Where these rules differ from those above, follow these.
+- If the request says what to do when it is not there, do exactly that.
+- If it does not, fly the steps not flown yet, but leave `near;` out: there is nothing to fly to. If no steps are left,
+  `ld;`.
+- Do not ask a question. The operator already sees that it was not found.
+- Never look for the same thing again from the same place.
+- `rejected` in what was observed is what the camera saw instead. It is not what the operator wants.
+- The drone faces another way than before the search: put `o;` before a move forward, back, left or right.

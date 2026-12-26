@@ -221,6 +221,10 @@ class RealTello:
         self._height_tau = max(0.2, self._draw(hover["height_tau_s"], 0.6))
         self._emit_packet()
         self._deliver(force=True)
+        self.video = None
+        if self.scene.room is not None:
+            from drone_harness.realsim.room import RoomVideo
+            self.video = RoomVideo(self.scene.room, self.truth, seed=seed)
 
     # ---- djitellopy surface -----------------------------------------------------------------------
     def connect(self, wait_for_state: bool = True):
@@ -231,13 +235,16 @@ class RealTello:
                 time.sleep(0.05)
 
     def end(self):
-        pass  # the driver lands before it ends; a simulated drone needs no sockets closed
+        if self.video is not None:  # the driver lands before it ends; there are no other sockets to close
+            self.video.stop()
 
     def get_own_udp_object(self) -> dict:
         return self._own
 
     def get_udp_video_address(self) -> str:
-        return "udp://@0.0.0.0:11111"   # no video comes: the simulator has no camera
+        if self.video is not None:
+            return self.video.address
+        return "udp://@0.0.0.0:11111"   # no video comes: this scene has no room to see
 
     def send_command_with_return(self, command: str, timeout: int = 7) -> str:
         if not isinstance(command, str) or not isinstance(timeout, int):
@@ -411,6 +418,8 @@ class RealTello:
                 self._pad_detection = True
             elif name == "moff":
                 self._pad_detection = False
+            elif name in ("streamon", "streamoff") and self.video is not None:
+                self.video.start() if name == "streamon" else self.video.stop()
             return "ok"
         if name.endswith("?") and name != "ext":
             state = self._packet

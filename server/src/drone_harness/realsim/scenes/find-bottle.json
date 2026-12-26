@@ -1,0 +1,19 @@
+{
+  "about": "The room of find-backpack without the backpack: find(backpack,bottle) goes all the way round, then turns back to the bottle.",
+  "plan": "tk(1);find(backpack,bottle);ld;",
+  "battery": 90,
+  "pads": false,
+  "link": "20261225",
+  "room": {
+    "panorama": "hotel-room.jpg",
+    "things": [
+      {
+        "image": "bottle.png",
+        "x": 1.59,
+        "y": -0.59,
+        "up": 0.47,
+        "tall": 0.25
+      }
+    ]
+  }
+}

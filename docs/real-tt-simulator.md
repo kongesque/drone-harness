@@ -102,6 +102,10 @@ the floor, and the plan. List them with `scenes`:
 | `box-on-path` | a 40 cm box 0.5–1.0 m ahead | two December 21 flights |
 | `low-battery` | starts at 33% | measured drain |
 | `tired-battery` | refuses with "Low voltage land" below 58% | one real case: how often is unknown |
+| `find-backpack` | a furnished room seen by a simulated camera, a backpack behind the drone, a bottle on the desk ahead | a photo, and assumptions: see below |
+| `find-bottle` | the same without the backpack | as above |
+| `find-nothing` | the same with neither | as above |
+| `find-blue-bottle` | the same room with a red bottle on the desk ahead and a blue one on the bedside table behind | as above; the red one is the blue one's photo in another colour |
 
 A scene is a JSON file; every knob is optional, and anything left out stays as measured (all days pooled).
 The knobs are documented in `realsim/scenes.py`. Pass a preset name or a path:
@@ -116,6 +120,36 @@ The knobs are documented in `realsim/scenes.py`. Pass a preset name or a path:
 ```
 
 `pad_stalls` and `link` take `"measured"`, a day (`"20261222"`), or a number times the measured rate.
+
+## The simulated camera
+
+A scene with a `room` has a front camera (`realsim/room.py`): a 360° photo of a room with cut-out photos of things
+in it, drawn from the drone's true place, height and heading and sent as H.264 over UDP, as the TT sends it. The
+server decodes it and YOLO has to recognise the things: nothing tells it the answer. So `find` can be flown whole, with
+late pictures, a slow video start, turns that stop short and lost replies:
+
+```bash
+.venv/bin/python -m drone_harness.realsim fly --scene find-backpack --times 4 --jobs 4
+.venv/bin/python -m drone_harness.realsim serve --scene find-backpack   # with the web UI
+```
+
+Eight flights on December 26, 2026 with the measured link failures (`find-backpack` and `find-bottle`, 4 each): all found
+the right thing and faced it within 4° of its true direction. The backpack took 23–42 s in the air, the bottle, which
+needs the whole circle, 41–55 s. In 19 earlier ones, 2 stopped at the takeoff, whose climb is not sent again when the
+reply is lost.
+
+`fly` has no LLM, so it takes the first bottle for "blue bottle". `serve` asks DeepSeek, as with the drone. Six flights that
+way on December 27, 2026 (`find-blue-bottle` 4, `find-backpack` and `find-bottle` 1 each) all ended right: the red bottle was
+passed by for the blue one, the blue one for a red or green one, and each of the 10 yes-or-no answers was correct.
+
+`near` was flown there too on December 27, 2026. With the bottle's true height, the distance it told was within 8 cm of the
+true one at every stop, and it ended 1.0 to 1.2 m away. With the usual height, 22 cm for a bottle of 25, it says about 0.15 m
+less than it is, and so stops a little earlier. The simulated camera has just the view and tilt that the distance is worked out with, so on the drone it
+will be less exact: measure it with the motors off first ([server/README.md](../server/README.md)).
+
+These say that the software works, not how well YOLO sees in your room. The pictures are cleaner than the TT's: no
+blur, no noise, no lost packets. The 55° view and the 10° downward tilt are assumed from published figures for the Tello, and
+the 0.25 s delay is a guess.
 
 ## Does it behave like the real TT?
 

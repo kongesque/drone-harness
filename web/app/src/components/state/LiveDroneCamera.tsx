@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Placeholder } from './DroneCamera'
+import { SightBox, type Sight } from './SightBox'
 
 const CAMERA_PATH = '/api/ui/camera/frame'
 const FRAME_INTERVAL_MS = 125
@@ -14,6 +15,8 @@ const STALE_MS = 2500
 interface Feed {
   endpoint: string
   src?: string
+  /** What the vision model sees in this frame, while the drone looks for something. */
+  sights?: Sight[]
   /** Frames have stopped, or the last request failed, but the last frame is still shown. */
   stalled?: boolean
   error?: string
@@ -32,6 +35,17 @@ async function decoded(url: string): Promise<void> {
   }
 }
 
+/** The boxes that came with a frame. Without a search the server sends none. */
+function sightsOf(response: Response): Sight[] | undefined {
+  const header = response.headers.get('X-Sights')
+  if (!header) return undefined
+  try {
+    return JSON.parse(header) as Sight[]
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The live view from the real drone's camera, polled as JPEG frames. Give `unavailable` a reason
  * (for example the drone is not connected) to stop asking the server and say it instead.
@@ -46,7 +60,7 @@ export function LiveDroneCamera({
   unavailable?: string
 }) {
   const [feed, setFeed] = useState<Feed>()
-  const { src, stalled, error, simulator } = feed?.endpoint === endpoint ? feed : ({} as Feed)
+  const { src, sights, stalled, error, simulator } = feed?.endpoint === endpoint ? feed : ({} as Feed)
 
   useEffect(() => {
     if (unavailable) return
@@ -104,7 +118,7 @@ export function LiveDroneCamera({
               return
             }
             lastFrameAt = Date.now()
-            show({ src: url })
+            show({ src: url, sights: sightsOf(response) })
             delay = FRAME_INTERVAL_MS
           } else {
             miss()
@@ -142,6 +156,7 @@ export function LiveDroneCamera({
               alt="Live view from the RoboMaster TT"
               className={cn('size-full object-contain transition-opacity duration-200', stalled && 'opacity-50')}
             />
+            {!stalled && sights?.map((sight, index) => <SightBox key={index} sight={sight} />)}
             {stalled && (
               <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-0.5 text-xs text-foreground backdrop-blur-sm">
                 <span className="size-1.5 rounded-full bg-warn" aria-hidden />

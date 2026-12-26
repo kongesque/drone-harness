@@ -73,7 +73,7 @@ def test_a_long_conversation_is_shown_from_its_last_commands():
 
 def test_the_examples_are_solved_right_and_asked_like_a_real_request():
     examples = json.loads(files("drone_harness.planner").joinpath("prompts/examples.json").read_text(encoding="utf-8"))
-    turns = _examples(Envelope(max_height_m=2.5, max_radius_m=5.0))
+    turns = _examples(Envelope(max_height_m=2.5, max_radius_m=5.0, can_find=True))
     assert len(turns) == 2 * len(examples)  # the check accepts every plan
     for example, asked, answer in zip(examples, turns[::2], turns[1::2]):
         assert asked["content"].startswith("State: ") and asked["content"].endswith(f"Request: {example['request']}")

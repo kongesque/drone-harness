@@ -65,8 +65,12 @@ from drone_harness.drone.driver import (FRONT_RANGE_M, MAX_MOVE_M, MIN_MOVE_M, P
 from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target, search_move
 from drone_harness.flight.describe import number
 from drone_harness.flight.dsl import Step
+from drone_harness.flight.approach import REACH_M, STOP_M, WRONG, Approach
+from drone_harness.flight.search import Search, Stopped, Target, list_things
+from drone_harness.vision.things import a_thing, kind_of, thing_in
 
 HEIGHT_TOLERANCE_M = 0.2
+REFUSED_S = 1.0       # before a turn of a search that the drone refused is tried again
 SURFACE_STEP_M = 0.3  # the ToF and `h` changing this differently during a step: the surface did, or a sensor
 YAW_TOLERANCE_DEG = 8.0
 PAD_TOLERANCE_M = 0.2       # along and across a move: still further off after its correction, it deviates
@@ -107,6 +111,20 @@ class StepResult:
     @property
     def ok(self) -> bool:
         return self.status in ("verified", "unverified")
+
+    @property
+    def found_nothing(self) -> bool:
+        """A search that went well and did not see what it looked for."""
+        return self.status == "failed" and self.observed.get("found", "") is None
+
+    @property
+    def not_approached(self) -> bool:
+        """A `near` that stopped because something about the thing was not right, with the drone well."""
+        return self.status == "failed" and "ended" in self.observed
+
+    @property
+    def lost_sight(self) -> bool:
+        return self.not_approached and self.observed["ended"] == "lost"
 
     def to_dict(self) -> dict:
         return {"command": self.step.rendered, "status": self.status, "reason": self.reason,
@@ -274,7 +292,9 @@ def _check_height(drone: TelloDriver, step: Step, target: float, since: Heights,
                       left=_still(up=residual) if surface is None else None)
 
 
-def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event, fixes: int = 1) -> StepResult:
+def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event, fixes: int = 1,
+          trim_deg: float = YAW_TOLERANCE_DEG / 2) -> StepResult:
+    """`trim_deg`: a first miss up to this much is left as it is."""
     start = _yaw(drone)
     lost, resent, sending = "", 0, abs(signed) >= 1
     while sending:
@@ -303,7 +323,7 @@ def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event
     corrected = 0
     for _ in range(fixes):
         # The first correction makes a small miss smaller; more are only for a turn still out of tolerance.
-        if cancel.is_set() or abs(residual) <= (YAW_TOLERANCE_DEG if corrected else YAW_TOLERANCE_DEG / 2):
+        if cancel.is_set() or abs(residual) <= (YAW_TOLERANCE_DEG if corrected else trim_deg):
             break
         drone.rotate(residual)
         corrected += 1
@@ -318,6 +338,109 @@ def _turn(drone: TelloDriver, step: Step, signed: float, cancel: threading.Event
                       {"yaw_deg": round(target, 1), "tolerance_deg": YAW_TOLERANCE_DEG},
                       {"yaw_deg": round(observed, 1), "residual_deg": round(residual, 1)}, corrected, resent,
                       _still(turn=residual))
+
+
+def _turning(drone: TelloDriver, step: Step, cancel: threading.Event, fixes: int, stopped: str):
+    """How a search or an approach turns. Each turn is checked and sent again as any other, but a miss within the
+    tolerance is not trimmed: the picture is wide enough for it. `stopped` begins the error if it cannot go on."""
+    def turn(degrees: float, last: bool) -> bool:
+        try:
+            result = _turn(drone, step, degrees, cancel, fixes, trim_deg=YAW_TOLERANCE_DEG)
+        except LowBattery:
+            raise
+        except DroneError as exc:  # no reply, or refused: "error Not joystick" while it still does the last command
+            if cancel.is_set():
+                return False
+            if last or not drone.flying:  # what is left of the turn is not what is left of the search
+                raise DroneError(f"{stopped}: {exc}") from exc
+            drone.stay_awake()
+            if not isinstance(exc, (NoReply, Unfinished)):  # those have waited already
+                cancel.wait(REFUSED_S)
+            return False
+        if not result.ok and last:
+            raise Stopped(result)
+        return result.ok
+
+    return turn
+
+
+def _find(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, fixes: int) -> StepResult:
+    """Look round for the things named and face the one found (see search.py)."""
+    expected = {"find": list(step.args)}
+    drone.found = None
+    search = Search(drone, step.args, cancel, emit, _turning(drone, step, cancel, fixes, "The search stopped"),
+                    lambda: _yaw(drone))
+    try:
+        found = search.run()
+    except Stopped as stop:
+        if cancel.is_set() or stop.result is None:
+            return _held(drone, step, "Search stopped by the operator")
+        return StepResult(step, "deviated", f"The search stopped: a turn went wrong. {stop.result.reason}", expected)
+    others = [r["what"] or f"{a_thing(thing_in(r['wanted']))} that is not {a_thing(r['wanted'])}" for r in search.rejected]
+    if found is None:
+        reason = f"Looked all the way round and did not see {list_things(step.args)}"
+        if others:
+            reason += f". Not what was asked for: {'; '.join(dict.fromkeys(others))}"
+        return StepResult(step, "failed", reason, expected, {
+            "found": None, "looks": search.looks, **({"rejected": search.rejected} if others else {})})
+    sight, verdict, name = found.sight, found.verdict, search.things[found.wanted]
+    drone.found = Target(found.wanted, found.heading)
+    away = search.away(found.wanted, sight)
+    facing = "facing it" + (f", about {away:.1f} m away" if away else "")
+    observed = {"found": found.wanted, "seen_as": sight.name, "confidence": round(sight.confidence, 2),
+                "heading_deg": round(_yaw(drone), 1), "looks": search.looks,
+                **({"distance_m": round(away, 1)} if away else {}), **({"rejected": search.rejected} if others else {})}
+    if verdict is not None and verdict.fits:
+        seen = f". {verdict.by} sees: {verdict.what}" if verdict.what else ""
+        return StepResult(step, "verified", f"Found {a_thing(found.wanted)} ({sight.confidence:.0%}), {facing}{seen}", expected,
+                          {**observed, "checked_by": verdict.model, "what": verdict.what})
+    what = a_thing(name) if sight.name == name else f"{a_thing(kind_of(name))}, most likely the {name}"
+    unsure = f". No LLM could check that it is {a_thing(found.wanted)}" if found.wanted != name else ""
+    return StepResult(step, "verified", f"Found {what} ({sight.confidence:.0%}), {facing}{unsure}", expected, observed)
+
+
+def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, fixes: int) -> StepResult:
+    """Fly up to what the last search faced (see approach.py)."""
+    if drone.found is None:
+        raise DroneError("Nothing was found in this flight to fly up to")
+    wanted = drone.found.wanted
+    target = drone.found
+    approach = Approach(drone, target, step.args[0] if step.args else target.tall, cancel, emit,
+                        _turning(drone, step, cancel, fixes, "The drone stopped on the way"), lambda: _yaw(drone), REFUSED_S)
+    expected = {"near": wanted, "distance_m": STOP_M}
+    try:
+        end = approach.run()
+    except Stopped as stop:
+        if cancel.is_set() or stop.result is None:
+            return _held(drone, step, "Stopped on the way by the operator")
+        return StepResult(step, "deviated", f"Stopped on the way: a turn went wrong. {stop.result.reason}", expected)
+    finally:
+        drone.found = Target(wanted, approach.toward, approach.tall if approach.resized else target.tall)
+        if approach.moves:  # where the plan had the drone on the pads is not where it is now
+            drone.pad_spot = drone.pad_seen = None
+    if end.ended == WRONG:
+        drone.found = None
+    observed = {"near": wanted, "ended": end.ended, "moves": approach.moves, "flown_m": round(approach.flown, 2),
+                "tall_m": round(approach.tall, 2) if approach.tall else None, **({"from_m": round(approach.first, 2)} if approach.first else {}),
+                **({"distance_m": round(end.away, 2)} if end.away else {})}
+    if not end.ok:
+        went = f" It had flown {approach.moves} move{'s' if approach.moves > 1 else ''} towards it" if approach.moves else ""
+        return StepResult(step, "failed", f"Stopped: {end.why}.{went}".rstrip("."), expected, observed)
+    away = f"about {end.away:.1f} m"
+    if not approach.moves:
+        said = f"Already {away} from {a_thing(wanted)}"
+        said += {"near": "", "picture": ". Any nearer, the camera would not see all of it",
+                 "area": ". The flight area ends here"}[end.ended]
+    else:
+        said = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
+        said += {"near": "", "picture": ", as near as the camera sees all of it",
+                 "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
+    if approach.resized:
+        said += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"
+    if end.verdict is not None and end.verdict.what:
+        said += f". {end.verdict.by} sees: {end.verdict.what}"
+        observed["what"] = end.verdict.what
+    return StepResult(step, "verified", said, expected, observed)
 
 
 def _offset(forward: float, right: float) -> str:
@@ -724,6 +847,10 @@ def run_step(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit
         return _turn(drone, step, degrees if n == "tcw" else -degrees, cancel, fixes)
     if n == "o":
         return _turn(drone, step, -_yaw(drone), cancel, fixes)
+    if n == "find":
+        return _find(drone, step, cancel, emit, fixes)
+    if n == "near":
+        return _fly_up(drone, step, cancel, emit, fixes)
     if n == "hv":
         drone.hover(a[0], cancel)
         return StepResult(step, "verified", f"Hovered {a[0]:.1f} s", {"flying": True}, {"flying": drone.flying})

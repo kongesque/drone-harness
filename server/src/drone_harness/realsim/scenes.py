@@ -50,6 +50,9 @@ class Scene:
     # charge. One real case: December 21, 2026, at 58% after 2.5 minutes of flying (temph 72 °C). The SDK's
     # own limit for a fresh battery is about 10%.
     low_voltage_pct: float | None = None
+    # What the front camera sees (room.py): {"panorama": a file, "things": [{"image", "x", "y", "tall"}]}, files in
+    # `realsim/room/` or by path, x and y in metres as for `floor`. Without one the drone sends no video.
+    room: dict | None = None
 
     def describe(self) -> str:
         parts = [f"scene {self.name!r}"]
@@ -69,6 +72,8 @@ class Scene:
             parts.append(f"battery {self.battery:g}%")
         if self.floor:
             parts.append(f"{len(self.floor)} raised surface(s)")
+        if self.room is not None:
+            parts.append(f"a camera view with {len(self.room.get('things', []))} things")
         if self.low_voltage_pct is not None:
             parts.append(f"low voltage below {self.low_voltage_pct:g}%")
         return ", ".join(parts)

@@ -1,10 +1,11 @@
-import { liveObservation, type TaskState } from '@/events'
+import { foundLook, liveObservation, onTheWay, type TaskState } from '@/events'
 import { cn } from '@/lib/utils'
-import { TASK_STATUS_LABEL, formatValue } from '@/lib/labels'
+import { TASK_STATUS_LABEL, distanceOf, formatValue } from '@/lib/labels'
 import { useRun } from '@/store/hooks'
 import { useMissionStore } from '@/store/mission'
 import { CorrectionCallout, DiagnosisCallout, MissedTarget, RunNotes, SafetyCallout } from './Callouts'
 import { useEntrance } from './entrance'
+import { SearchView } from './SearchView'
 import { StatusIcon } from './StatusIcon'
 
 interface TaskRowProps {
@@ -42,6 +43,16 @@ function useLiveReading(runId: string, taskId: string, active: boolean) {
  * it, larger (MissedTarget), so its row does not repeat them.
  */
 function evidenceFor(task: TaskState): string | null {
+  if (task.looks?.length && onTheWay(task.looks[0])) {
+    const away = distanceOf(foundLook(task.looks))
+    return away && (task.status === 'running' || task.status === 'verified') ? `${away} away` : null
+  }
+  if (task.looks?.length) {
+    const found = task.status === 'verified' && foundLook(task.looks)
+    if (found) return `${found.verdict?.fits ? found.verdict.wanted : found.seen} ${Math.round((found.confidence ?? 0) * 100)}%`
+    const circle = task.looks.filter((look) => look.look !== null)
+    return task.status === 'running' ? `look ${circle.length} of ${task.looks[0].of}` : null
+  }
   const { expected, observed } = task
   if (!expected || observed === null || task.status === 'deviated') return null
   const reading = formatValue(expected.metric, observed)
@@ -105,6 +116,7 @@ export function TaskRow({ runId, taskId }: TaskRowProps) {
         )}
       </div>
 
+      {task.looks && <SearchView runId={runId} taskId={taskId} />}
       {task.status === 'deviated' && <MissedTarget task={task} />}
       <SafetyCallout runId={runId} taskId={taskId} />
       <DiagnosisCallout runId={runId} taskId={taskId} />

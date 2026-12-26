@@ -49,12 +49,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _send(self, status: int, body: bytes, mime: str = "application/json"):
+    def _send(self, status: int, body: bytes, mime: str = "application/json", headers: dict[str, str] | None = None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -154,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "Use the local UI"})
         url = urlparse(self.path)
         if url.path == "/api/ui/camera/frame":
-            return self._camera_frame(self.app.session.drone.camera)
+            return self._live_frame(self.app.session.drone)
         if url.path in ("/api/ui/connection/camera/frame", "/api/ui/connection/camera/stop"):
             viewer = parse_qs(url.query).get("viewer", [""])[0]
             if not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", viewer):
@@ -174,6 +176,19 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/ui/command":
             return self._command(body)
         return self._json(404, {"error": "Not found"})
+
+    def _live_frame(self, drone):
+        """The live view. While the drone looks for something, each picture comes with what is seen in it."""
+        look = drone.eyes.showing() if drone.eyes is not None else None
+        if look is None:
+            return self._camera_frame(drone.camera)
+        try:  # still a viewer, so the video goes on when the search ends
+            drone.camera.frame()
+        except CameraUnavailable:
+            pass
+        sights = [{"name": s.name, "confidence": round(s.confidence, 2), "box": [round(v, 4) for v in s.box]}
+                  for s in look.sights]
+        self._send(200, look.jpeg, "image/jpeg", {"X-Sights": json.dumps(sights)})
 
     def _camera_frame(self, camera: TelloCamera | None, viewer: str = "live"):
         if camera is None:

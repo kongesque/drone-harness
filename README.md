@@ -9,11 +9,12 @@ A natural-language flight harness for the DJI RoboMaster TT and its simulator, b
 master's final project.
 
 - **Plans are checked before they fly.** A plan outside the flight limits is refused, and on the
-  real drone you approve each one.
+  real drone you approve the plan before takeoff.
 - **Every step is checked.** Height, heading and mission pads are read back and compared with
   what the step should have done.
 - **Failures are handled.** Fixed rules correct or resend a step. If that is not enough, the LLM
-  writes a new plan.
+  writes a new plan, which passes the same check and, on the real drone, your approval
+  (Settings can turn that off).
 - **Everything is visible.** A React web UI shows planning, approval, each step and telemetry live.
 - **No drone needed to try it.** The same driver interface runs a simulator.
 
