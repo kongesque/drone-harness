@@ -531,6 +531,7 @@ def test_the_first_model_alone_looks_at_whole_pictures_and_may_fail():
     failing = Judge([Viewer("V", "m", Seer(RuntimeError("offline")))]).glance(JPEG, "blue bottle")
     assert failing.done.wait(2) and failing.at is None and "offline" in failing.problem
     assert Judge([]).glance(JPEG, "blue bottle") is None
+    assert Judge([Viewer("Local", "m", Seer("yes 1 1"), scans=False)]).glance(JPEG, "blue bottle") is None
 
 
 def test_where_the_llm_points_is_read_and_anything_else_is_no_answer():
@@ -618,6 +619,21 @@ def test_the_question_has_the_operators_words_and_the_part_of_the_picture():
         assert part.getpixel((235, 240))[0] < 100 and part.getpixel((400, 240))[0] > 120  # the thing stays in the middle
 
 
+def test_the_llm_is_not_asked_about_a_shade():
+    seer = Seer("1: blue bottle\n2: yes")
+    Judge([Viewer("V", "m", seer)])(JPEG, BOX, "a bottle", "dark-blue bottle on the light table", threading.Event())
+    assert "to find: blue bottle on the light table\n" in seer.requests[0]["messages"][0]["content"][0]["text"]
+
+
+@pytest.mark.parametrize("wanted, what, fits", [
+    ("blue bottle", "blue bottle with a red cap on a yellow stand", True), ("yellow bottle", "red bottle on a yellow stand", False),
+    ("cup", "white mug next to a bottle", True), ("cup", "blue bottle on a shelf", False), ("suitcase", "grey backpack on a desk", False),
+    ("red bottle", "orange plastic bottle", True), ("blue backpack", "black bag on a chair", True), ("blue bottle", "a bottle", True)])
+def test_a_yes_that_its_own_words_contradict_is_a_no(wanted, what, fits):
+    judge = Judge([Viewer("V", "m", Seer(f"1: {what}\n2: yes"))])
+    assert judge(JPEG, BOX, "a thing", wanted, threading.Event()).fits is fits
+
+
 def test_a_failing_a_silent_and_a_slow_model_give_way_to_the_next(monkeypatch):
     from drone_harness.vision import judge as module
 
@@ -665,7 +681,7 @@ def test_the_viewers_need_not_be_turned_on(tmp_path):
     qwen, flash = Model("qwen3.5:2b-q4_K_M", "Qwen", ["instant"], ""), Model("deepseek-flash", "Flash", ["instant"], "")
     providers.providers = [Provider("ollama", "Ollama", "http://127.0.0.1:1", models=[qwen], on=[]),
                            Provider("deepseek", "DeepSeek", "http://127.0.0.1:1", key="k", models=[flash], on=[])]
-    assert [(v.name, v.model) for v in providers.viewers()] == [("DeepSeek", "deepseek-flash"), ("Qwen", "qwen3.5:2b-q4_K_M")]
+    assert [(v.name, v.model, v.scans) for v in providers.viewers()] == [("DeepSeek", "deepseek-flash", True), ("Qwen", "qwen3.5:2b-q4_K_M", False)]
 
 
 def test_ollama_gets_a_picture_its_own_way():

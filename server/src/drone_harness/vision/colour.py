@@ -17,10 +17,21 @@ PLAIN = 0.3                    # and without that, this much of it in other colo
 MIDDLE = 0.2                   # what is left out on each side of its box, where the background shows
 
 
+def _colours(words: str) -> list[str]:
+    """The plain colours of what the words are about: of "red bottle on a blue chair", red."""
+    return [word for word in AFTER.split(words.lower(), maxsplit=1)[0].replace("-", " ").split() if word in HUES]
+
+
+def colours_differ(wanted: str, seen: str) -> bool:
+    """Whether both descriptions name plain colours, and none of one is near one of the other."""
+    ours, theirs = _colours(wanted), _colours(seen)
+    near = lambda a, b: any((x - HUES[b][0]) % 360 <= (HUES[b][1] - HUES[b][0]) % 360 for x in HUES[a])  # noqa: E731
+    return bool(ours and theirs) and not any(near(a, b) or near(b, a) for a in ours for b in theirs)
+
+
 def other_colour(jpeg: bytes, box: tuple[float, float, float, float], wanted: str) -> str:
     """The colour that `wanted` names ("blue bottle") and that the thing in `box` plainly does not have, or ""."""
-    named = AFTER.split(wanted.lower(), maxsplit=1)[0].replace("-", " ").split()
-    asked = [word for word in named if word in HUES]
+    asked = _colours(wanted)
     if not asked:
         return ""
     import numpy as np

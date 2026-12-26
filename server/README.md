@@ -349,7 +349,8 @@ camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) 
   is still passed by then: a red bottle is not the blue one (`vision/colour.py`).
 - **DeepSeek also looks at each whole picture**, while the drone turns on, as YOLO misses things that are plain to see. Where it sees what you asked for, the
   drone turns back. If YOLO still does not see it then, DeepSeek has to see it once more, in the middle of a new picture. The result says that only
-  DeepSeek saw it, without a distance.
+  DeepSeek saw it, without a distance. Qwen is not asked for this: it saw things that were not there.
+- **A "yes" that its own words contradict counts as no**: "yes, a red bottle" is not the yellow one. That happens with Qwen.
 - **All that follows from the LLM's word is a turn on the spot**, checked as any other. How far the drone flies towards a thing always comes from YOLO.
 - **It only turns.** Flying to the thing is `near`, below, and only when you ask. The way it then faces is not known beforehand, so a plan
   with a move sideways after `find` is refused unless `o` (face the takeoff heading) comes first.

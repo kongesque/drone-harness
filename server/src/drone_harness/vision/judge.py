@@ -20,6 +20,9 @@ import re
 import threading
 import time
 
+from .colour import colours_differ
+from .things import AFTER, all_named_in, thing_in
+
 BACKUP_S = 2.5      # no answer by now (0.7 s is usual): the next model is asked too, and the first answer counts
 LIMIT_S = 8.0       # and without any by now, what YOLO saw stands, unchecked
 AROUND = 2.5        # the side of the part shown, in sizes of the thing: with what it stands on and next to
@@ -30,8 +33,8 @@ WHAT_LENGTH = 100
 LOGGER = logging.getLogger(__name__)
 
 # "In the middle" and a crop, not the whole picture: with that, both models also judged a red pillow or the wrong one
-# of two things. A frame drawn round the thing would add a colour to what is asked about. Shades do not count: DeepSeek called
-# the same blue bottle dark when a light blue one was asked for, and bright when it was a dark one. It says first what it
+# of two things. A frame drawn round the thing would add a colour to what is asked about. Shades do not count, and are left out of
+# the question: DeepSeek called the same blue bottle dark when a light blue one was asked for, and bright when it was a dark one. It says first what it
 # sees: the other way round it called a backpack "yes, a suitcase: a grey backpack" in 5 of 56 answers, and in none like this.
 QUESTION = """A small drone took this picture in a room. In the middle of it is what may be {thing}.
 The operator asked the drone to find: {wanted}
@@ -54,6 +57,7 @@ class Viewer:
     name: str    # as the operator knows it: "DeepSeek"
     model: str
     client: object
+    scans: bool = True  # whether it is to be shown whole pictures
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,21 @@ def read_answer(text: str) -> tuple[bool, str]:
     return said.group(1).lower() == "yes", (what if what[1:2].isupper() else what[:1].lower() + what[1:])[:WHAT_LENGTH]
 
 
+_SHADE = re.compile(r"\b(?:light|dark|bright|pale|deep)(?:er)?[\s-]+(?=(?:red|orange|yellow|green|blue|purple|violet|pink|brown|gr[ea]y)\b)", re.I)
+
+
+def without_shade(wanted: str) -> str:
+    """ "dark blue bottle" is a "blue bottle": what a room's light makes of a colour is not what the operator knows it as."""
+    return _SHADE.sub("", wanted)
+
+
+def contradicts(wanted: str, what: str) -> bool:
+    """Whether what a model says it sees is plainly not what is wanted, whatever else it says: small models say "yes, a red
+    bottle" when a yellow one was asked for."""
+    kind, itself = thing_in(wanted), all_named_in(AFTER.split(what, maxsplit=1)[0])  # not what it stands on
+    return bool(kind and itself) and kind not in all_named_in(what) or colours_differ(wanted, what)
+
+
 def read_glance(text: str) -> tuple[float, float] | None:
     """Where the thing is, or None for "no". ValueError if it is neither."""
     said = re.match(r"\W*yes\W+(\d{1,3})\D+(\d{1,3})\b", text, re.I)
@@ -129,7 +148,7 @@ class Judge:
         if not self.viewers:
             return Verdict(None, problem="no model that sees pictures is set up")
         started = time.monotonic()
-        messages = self._message(QUESTION.format(thing=thing, wanted=wanted), part_around(jpeg, box))
+        messages = self._message(QUESTION.format(thing=thing, wanted=without_shade(wanted)), part_around(jpeg, box))
         answers: queue.SimpleQueue = queue.SimpleQueue()
         waiting, asked, problem = 0, 0, ""
         next_at = started
@@ -148,7 +167,8 @@ class Judge:
             except queue.Empty:
                 continue
             if error is None:
-                return Verdict(*answer, viewer.name, viewer.model, int((time.monotonic() - started) * 1000))
+                fits, what = answer
+                return Verdict(fits and not contradicts(wanted, what), what, viewer.name, viewer.model, int((time.monotonic() - started) * 1000))
             waiting, problem = waiting - 1, f"{viewer.name}: {error}"
             LOGGER.warning("No second opinion from %s: %s", viewer.name, error)
             if not waiting and asked == len(self.viewers):
@@ -156,16 +176,15 @@ class Judge:
         return Verdict(None, problem=problem, ms=int((time.monotonic() - started) * 1000))
 
     def glance(self, jpeg: bytes, wanted: str) -> Glance | None:
-        """Ask the first of the models if what the operator wants is in a whole picture, without waiting for it. The others
-        are not asked: a small local model would also need the graphics card that YOLO runs on."""
-        if not self.viewers:
+        """Ask the first model that `scans` if what the operator wants is in a whole picture, without waiting for it."""
+        viewer = next((each for each in self.viewers if each.scans), None)
+        if viewer is None:
             return None
-        viewer = self.viewers[0]
         glance = Glance(viewer.name, viewer.model)
 
         def ask():
             started = time.monotonic()
-            answer, error = self._complete(viewer, self._message(GLANCE.format(wanted=wanted), jpeg), read_glance)
+            answer, error = self._complete(viewer, self._message(GLANCE.format(wanted=without_shade(wanted)), jpeg), read_glance)
             glance.at, glance.problem = answer, str(error or "")
             glance.ms = int((time.monotonic() - started) * 1000)
             glance.done.set()

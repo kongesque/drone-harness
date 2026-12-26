@@ -86,15 +86,20 @@ def thing_named(words: str) -> str | None:
     return None
 
 
+def all_named_in(text: str) -> list[str]:
+    """The things that a text names, in order, as the model calls them."""
+    words, names, i = re.findall(r"[\w'-]+", text), [], 0
+    while i < len(words):
+        end = next((end for end in range(min(len(words), i + 3), i, -1) if thing_named(" ".join(words[i:end]))), None)
+        if end and not (end < len(words) and thing_named(words[end])):  # not the "orange" of "orange cup"
+            names.append(thing_named(" ".join(words[i:end])))
+        i = end or i + 1
+    return names
+
+
 def named_in(text: str) -> str | None:
-    """The first thing that a text names, as the model calls it, people aside: they are who speaks, mostly."""
-    words = re.findall(r"[\w'-]+", text)
-    for i in range(len(words)):
-        for end in range(min(len(words), i + 3), i, -1):
-            name = thing_named(" ".join(words[i:end]))
-            if name and name != "person" and not (end < len(words) and thing_named(words[end])):  # not the "orange" of "orange cup"
-                return name
-    return None
+    """The first thing that a request names, people aside: they are who speaks, mostly."""
+    return next((name for name in all_named_in(text) if name != "person"), None)
 
 
 def nearest_name(word: str) -> str | None:
