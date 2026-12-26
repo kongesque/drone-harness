@@ -198,7 +198,8 @@ class TelloDriver:
         self.notices: deque[str] = deque(maxlen=20)
         self.camera = TelloCamera(self._send_camera, tello.get_udp_video_address) if kind == "tt" else None
         self.eyes = None                      # what `find` looks with (vision.Eyes); the server sets it
-        self.found = None                     # what the last `find` of this flight faced (flight.search.Target)
+        self.found = None                     # what the last `find` faced (flight.search.Target), until it moves
+        self.near_flown_m = 0.0               # how far `near` has flown for this request; the session sets it back
 
     # ---- construction --------------------------------------------------------
     @classmethod
@@ -745,6 +746,7 @@ class TelloDriver:
         battery = self.battery()
         if battery is not None and battery < 50:
             raise DroneError(f"Flips need more than 50% battery (now {battery}%)")
+        self.found = None
         self._command(f"flip {direction}", timeout=10)
 
     def hover(self, seconds: float, cancel: threading.Event | None = None):
@@ -808,14 +810,14 @@ class TelloDriver:
                                  f"(the lowest height is {self.min_height_m:g} m)")
 
     def in_area(self, forward: float) -> bool:
-        """Whether a move forward would be sent, by the flight area."""
+        """Whether a move forward would end in the flight area itself, without the margin that a move may have."""
         try:
-            self._check_radius(forward, 0.0)
+            self._check_radius(forward, 0.0, margin=0.0)
         except DroneError:
             return False
         return True
 
-    def _check_radius(self, forward: float, right: float):
+    def _check_radius(self, forward: float, right: float, margin: float = RADIUS_MARGIN_M):
         """Refuse a move that would end outside the flight area and further out than it began, by the
         position estimate and the heading now. The way back in is always open."""
         if self.max_radius_m is None or not (forward or right):
@@ -823,10 +825,12 @@ class TelloDriver:
         (x, y), yaw = self.position(), math.radians(self.yaw() or 0.0)
         far = math.hypot(x + forward * math.cos(yaw) - right * math.sin(yaw),
                          y + forward * math.sin(yaw) + right * math.cos(yaw))
-        if far > self.max_radius_m + RADIUS_MARGIN_M and far > math.hypot(x, y):
+        if far > self.max_radius_m + margin and far > math.hypot(x, y):
             raise DroneError(f"The move would end {far:.2f} m from takeoff, outside the {self.max_radius_m:g} m limit")
 
     def _run_motion(self, command: str, forward: float, right: float, *, timeout: float, expected: float):
+        if forward or right:
+            self.found = None  # it is in another direction from there
         yaw = math.radians(self.yaw() or 0.0)
         with self._state_lock:
             start = (self._x, self._y)

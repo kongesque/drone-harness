@@ -667,6 +667,26 @@ def test_nothing_found_still_lands_and_says_so(looking):
     session.close()
 
 
+def test_a_message_for_when_it_was_found_is_not_sent_without_it(looking):
+    session = FlightSession(looking(), strategy="rule_based")
+    run = fly(session, '/dsl tk(1);find(cup);l("I found your cup!");ld;')
+    assert [s["status"] for s in run["steps"]] == ["verified", "failed", "pending", "verified"]
+    session.close()
+
+
+@pytest.mark.parametrize("request_, plans, result", [
+    ("Find a cup", ["tk(1);find(cup);", "hv(1);"], "failed"),
+    ("Find a cup, then climb 30 cm", ["tk(1);find(cup);mu(0.3);", "mu(0.3);"], "failed"),
+    ("Find a cup. If there is none, climb 30 cm", ["tk(1);find(cup);", "tk(1);find(cup);", "mu(0.3);"], "completed")])
+def test_a_replan_does_not_hide_that_nothing_was_found(looking, request_, plans, result):
+    limits = Envelope()
+    llm = FakeLLM(*plans)
+    session = FlightSession(looking(), planner=Planner(llm, model="m", envelope=limits), envelope=limits, strategy="llm_replan")
+    run = fly(session, request_)
+    assert run["result"] == result and (result == "completed" or "did not see a cup" in run["summary"])
+    session.close()
+
+
 def test_nothing_found_flies_nothing_else(looking):
     drone = looking()
     session = FlightSession(drone, strategy="rule_based")
@@ -823,3 +843,25 @@ def test_the_live_view_comes_with_what_is_seen(looking):
         app.server.shutdown()
         app.server.server_close()
         session.close()
+
+
+def test_a_new_plan_that_is_not_approved_lands_nothing(looking):
+    """No to a new plan: the drone hovers, and no step of it is said to be done."""
+    limits = Envelope()
+    llm = FakeLLM("tk(1);find(cup);ld;", "tcw(90);find(cup);ld;")
+    drone = looking()
+    session = FlightSession(drone, planner=Planner(llm, model="m", envelope=limits), envelope=limits,
+                            strategy="llm_replan", require_approval=True)
+    session.submit("Find a cup, then land")
+    for answer in (True, False):
+        deadline = time.monotonic() + 10
+        while session.prompt is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        session.reply(session.prompt["id"], approve=answer)
+        time.sleep(0.1)
+    while session.busy:
+        time.sleep(0.02)
+    run = session.run.to_dict()
+    assert drone.flying and run["result"] == "failed" and "not approved" in run["summary"]
+    assert [s["status"] for s in run["steps"]] == ["verified", "failed", "pending", "pending", "pending"]
+    session.close()

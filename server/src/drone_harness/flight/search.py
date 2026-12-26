@@ -52,6 +52,7 @@ class Target:
     """What the last search of a flight faced, for a `near` that follows, in the same plan or a later one."""
     wanted: str
     heading: float           # to it, in degrees clockwise of the takeoff heading
+    tall: float | None = None  # metres, if flying towards it has shown that it is smaller than usual
 
 
 def _wrap(deg: float) -> float:

@@ -62,7 +62,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     approval.add_argument("--approve", dest="approve", action="store_true", default=None,
                           help="Ask before flying each plan, also in the simulator and whatever Settings say")
     approval.add_argument("--no-approve", dest="approve", action="store_false",
-                          help="Fly checked plans without asking, whatever Settings say (the simulator never asks)")
+                          help="Fly the plan of each request without asking, whatever Settings say (the simulator never asks). "
+                               "A new plan after a failed step still follows Settings, Safety, Approve replans")
     parser.add_argument("--strategy", choices=("open_loop", "rule_based", "llm_replan"),
                         help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
                              "corrects or resends it (up to three times in the simulator when named here, else "

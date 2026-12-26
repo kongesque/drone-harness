@@ -55,8 +55,13 @@ _RULED_OUT = re.compile(r"""\b(?:not|don't|never|without|instead\sof|rather\stha
     (?:more|less|higher|lower|longer|further|farther)\sthan)\b .*? (?=[,;:]|\.(?!\d)|\b(?:and|but|then)\b|$)""", _flags)
 _ALONG = re.compile(r"\b(?:forwards?|ahead|backwards?)\b", re.I)
 _CLOSER = re.compile(r"\b(?:closer|nearer|approach(?:es|ing)?)\b", re.I)
-_GO_TO = re.compile(r"""\b(?:closer|nearer|near|close|approach\w*|towards?|reach|visit|
-    (?:go|fly|move|come|get|head|travel|bring|take|continue)\b[^.;]*?\b(?:to|at|over|up|there|it))\b""", _flags)
+# "Go to the bottle", not "take off to 1 m", "go to the left" or "my bottle near the sofa".
+_GO_TO = re.compile(r"""\b(?: closer | nearer | approach(?:es|ing)? | reach(?:es|ing)? | visit | towards? |
+    (?:go|fly|move|come|get|head|travel|continue|hover|stop|stay|land|wait)(?:\s(?:right|straight|back|over|up|out|down|then|it|the\sdrone)){0,3}
+        \s(?: there\b | (?:near|close\sto|by|beside|next\sto|in\sfront\sof)\b | up\sto\b | to\b(?!\s(?:an?\s|the\s|its\s|my\s)?
+        (?:height|altitude|heading|left|right|ground|floor|start|takeoff|take-off|home|side|front|back|land|find|look|see|check|search|
+           \d+|half|one|two|three)\b)) |
+    (?:take|bring|guide|lead)\s(?:it|me|us|the\sdrone|yourself)\sto\b )""", _flags)
 _EITHER_WAY = re.compile(r"""\bside(?:ways|step)\b | \bto\s(?:the|one)\sside\b |
     \b(?:turn|rotate|yaw|spin)\s(?:by\s)?(?!180|360)\d+\s?deg""", _flags)
 _HOW = {"right": "mr flies right; tcw, sq and crc turn right", "left": "ml flies left; tccw, sqccw and crcccw turn left",
@@ -165,10 +170,15 @@ def _direction(request: str, steps: list[Step], start: PoseState, poses: list[Po
     return None
 
 
+def asks_to_go(request: str) -> bool:
+    """Whether the operator asks the drone to fly to something, and not only to find it."""
+    return not request.isascii() or bool(_GO_TO.search(_RULED_OUT.sub("", request.replace("\u2019", "'"))))
+
+
 def _towards(request: str, steps: list[Step]) -> str | None:
     """A drone that only had to find something must not fly at it."""
     if any(step.name == "near" for step in steps):
-        return None if _GO_TO.search(_RULED_OUT.sub("", request)) else (
+        return None if asks_to_go(request) else (
             "near flies towards the thing, and the request does not ask for that: leave near out")
     if _CLOSER.search(_RULED_OUT.sub("", request)) and not any(step.name in MOVES for step in steps):
         return "the request asks to get closer, and nothing in it does: near flies up to what a find has faced"

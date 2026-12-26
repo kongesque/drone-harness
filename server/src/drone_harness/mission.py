@@ -18,6 +18,7 @@ import json
 import math
 from pathlib import Path
 import queue
+import re
 import threading
 import time
 
@@ -26,7 +27,7 @@ from drone_harness.drone.pads import PAD_SIZE_M
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
-from drone_harness.planner.doubts import MOVES, doubt, strays
+from drone_harness.planner.doubts import MOVES, asks_to_go, doubt, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
 from drone_harness.vision.judge import Judge
@@ -42,6 +43,7 @@ MAX_QUESTIONS = 2
 # correct or resend it, then the plan stops; or the rules once and then the LLM replans.
 STRATEGIES = ("open_loop", "rule_based", "llm_replan")
 MAX_RECOVERIES = 2       # recovery plans flown per run
+_OTHERWISE = re.compile(r"\b(?:if|otherwise|or\s+else|unless|in\s+case)\b", re.I)  # the request says what to do then
 ENDINGS = ("ld", "rtl", "l")  # steps that only end a flight
 SAME_HEADING_DEG = 20    # places seen blocked on headings this close are parts of one thing
 # How often the rules may fix one step when rule_based is chosen in the simulator: as many tries as
@@ -233,10 +235,9 @@ class FlightSession:
 
     @property
     def approve_replans(self) -> bool:
-        """The same for a new plan after a failed step, which has its own switch in Settings."""
-        if self._approval is None:
-            return self.drone.kind == "tt" and self.envelope.approve_replans
-        return self._approval
+        """The same for a new plan after a failed step. Its own switch in Settings decides, also with False, which is
+        about plans the operator asked for and not those the drone comes up with on the way."""
+        return bool(self._approval) or self.drone.kind == "tt" and self.envelope.approve_replans
 
     # ---- requests from a UI --------------------------------------------------
     def set_limits(self, changes: dict):
@@ -829,6 +830,9 @@ class FlightSession:
                 steps = self._check_reply(draft, pose, run.text)
                 if lost and any(step.name in (*MOVES, "rtl", "flip") for step in steps):
                     raise PlanError(f"The position is lost. {LOST}")
+                if any(s.name == "near" for s in steps) and not asks_to_go(run.text) and not any(
+                        s.name == "near" for s in compile_plan(run.plan)):
+                    raise PlanError("near flies towards the thing, and the request does not ask for that: leave it out")
                 if self.drone.kind == "tt" and any(step.name == "tk" for step in steps):  # see _may_recover
                     raise PlanError("a recovery plan must not take off: finish in the air, or land")
             except PlanError as exc:
@@ -918,6 +922,7 @@ class FlightSession:
             planner = self.planner.with_model(model or self.planner.model)
             planner = planner.with_effort(effort or planner.effort)
             run.model, run.effort = planner.model, planner.effort  # the nearest level this model has
+        self.drone.near_flown_m = 0.0
         cut = self.drone.short_turns
         if cut is not None:
             run.test_fault = {"what": str(cut), "cut_to": cut.fault.amount, "turns_per_flight": cut.fault.times,
@@ -1008,39 +1013,49 @@ class FlightSession:
                 return []
         self._blocks = []
         done: list = []      # results of the steps flown so far that went well
+        missed = None        # the search or the flight up to something that failed, until a later one goes well
         base, tries, why = 0, 0, ""
         while True:
             report = self._fly(run, steps, base)
             done += [r for r in report.results if r.ok]
             failed = report.failed
+            if missed is not None and any(r.ok and r.step.name == missed.step.name for r in report.results):
+                missed = None
             if failed is None:
                 break
+            if failed.found_nothing or failed.not_approached:
+                missed = failed
             if not self._may_recover(run, failed):
                 self._just_end(run, failed, steps[len(report.results):], base + len(report.results))
                 break
             if tries == MAX_RECOVERIES:
                 why = f"no more than {MAX_RECOVERIES} recoveries are tried"
+                self._just_end(run, failed, steps[len(report.results):], base + len(report.results))
                 break
             tries += 1
             flown = len(report.results)
             recovery, why = self._recover(run, done, failed, steps[flown:], base + flown)
             if recovery is None:
-                self._just_end(run, failed, steps[flown:], base + flown)
+                if run.recoveries[-1]["plan"] is None:  # else the operator said no to it, and says what is next
+                    self._just_end(run, failed, steps[flown:], base + flown)
                 break
             wanted = [failed.step, *steps[flown:]]
             base, steps = base + flown, recovery
-            if self._gave_up(wanted, recovery):
+            if self._gave_up(wanted, recovery, failed):
                 why = (f"{failed.reason[0].lower()}{failed.reason[1:]}" if failed.found_nothing or failed.not_approached else
                        "the planner chose to land instead of finishing")
+        if missed is not None and report.success and not why and (missed.not_approached or not _OTHERWISE.search(run.text)):
+            why = f"{missed.reason[0].lower()}{missed.reason[1:]}"
         self._close_run(run, report, done, base, tries, why)
         return done
 
     def _just_end(self, run: Run, failed, rest: list, base: int):
         """Finding nothing is an answer, not a fault: a plan that only had to land after it still does. So it does
         when the drone may not fly up to what it found."""
-        if ((failed.found_nothing or failed.not_approached) and rest and all(s.name in ENDINGS for s in rest) and self.drone.flying
-                and not self._cancel.is_set()):
-            self._fly(run, rest, base)
+        landing = next((i for i, s in enumerate(rest) if s.name in ("ld", "rtl")), None)
+        if ((failed.found_nothing or failed.not_approached) and landing is not None
+                and all(s.name in ENDINGS for s in rest) and self.drone.flying and not self._cancel.is_set()):
+            self._fly(run, [rest[landing]], base + landing)  # a message before it was for when all went well
 
     def _fly(self, run: Run, steps: list, base: int) -> ExecutionReport:
         """Fly `steps`, which are the run's steps from number `base` on."""
@@ -1083,9 +1098,11 @@ class FlightSession:
         return {**data, "image": _small_picture(jpeg)}
 
     @staticmethod
-    def _gave_up(wanted: list, recovery: list) -> bool:
-        """Whether a recovery plan only lands although more than a landing was left to fly."""
-        return all(s.name in ENDINGS for s in recovery) and any(s.name not in ENDINGS for s in wanted)
+    def _gave_up(wanted: list, recovery: list, failed) -> bool:
+        """Whether a recovery plan only lands although more than a landing was left to fly. After a search, or a
+        flight up to something, one that only waits gives up as well."""
+        idle = (*ENDINGS, "hv", "o") if failed.found_nothing or failed.not_approached else ENDINGS
+        return all(s.name in idle for s in recovery) and any(s.name not in idle for s in wanted)
 
     def _close_run(self, run: Run, report: ExecutionReport, done: list, base: int, tries: int, why: str):
         """End a run whose steps were flown. `done` are the results that went well. `why` says why the LLM did not get it finished."""

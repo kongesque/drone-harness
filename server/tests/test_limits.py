@@ -231,7 +231,8 @@ def test_plans_off_limits_are_still_refused_with_approval_off():
 def test_the_command_line_wins_over_the_approval_setting(given, asks):
     for approve in (True, False):
         session = drone(require_approval=given, envelope=Envelope(approve_plans=approve, approve_replans=approve))
-        assert session.require_approval is session.approve_replans is asks
+        assert session.require_approval is asks
+        assert session.approve_replans is (asks or approve)  # --no-approve is about the plans the operator asked for
         session.close()
 
 

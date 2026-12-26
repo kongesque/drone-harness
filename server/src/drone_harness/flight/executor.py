@@ -65,7 +65,7 @@ from drone_harness.drone.driver import (FRONT_RANGE_M, MAX_MOVE_M, MIN_MOVE_M, P
 from drone_harness.drone.pads import NO_PAD, PadFix, moved, pad_target, search_move
 from drone_harness.flight.describe import number
 from drone_harness.flight.dsl import Step
-from drone_harness.flight.approach import REACH_M, STOP_M, Approach
+from drone_harness.flight.approach import REACH_M, STOP_M, WRONG, Approach
 from drone_harness.flight.search import Search, Stopped, Target, list_things
 from drone_harness.vision.things import a_thing, kind_of, thing_in
 
@@ -404,7 +404,8 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
     if drone.found is None:
         raise DroneError("Nothing was found in this flight to fly up to")
     wanted = drone.found.wanted
-    approach = Approach(drone, drone.found, step.args[0] if step.args else None, cancel, emit,
+    target = drone.found
+    approach = Approach(drone, target, step.args[0] if step.args else target.tall, cancel, emit,
                         _turning(drone, step, cancel, fixes, "The drone stopped on the way"), lambda: _yaw(drone), REFUSED_S)
     expected = {"near": wanted, "distance_m": STOP_M}
     try:
@@ -414,9 +415,13 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
             return _held(drone, step, "Stopped on the way by the operator")
         return StepResult(step, "deviated", f"Stopped on the way: a turn went wrong. {stop.result.reason}", expected)
     finally:
-        drone.found = Target(wanted, approach.toward)  # it is seen from another side now
+        drone.found = Target(wanted, approach.toward, approach.tall if approach.resized else target.tall)
+        if approach.moves:  # where the plan had the drone on the pads is not where it is now
+            drone.pad_spot = drone.pad_seen = None
+    if end.ended == WRONG:
+        drone.found = None
     observed = {"near": wanted, "ended": end.ended, "moves": approach.moves, "flown_m": round(approach.flown, 2),
-                "tall_m": approach.tall, **({"from_m": round(approach.first, 2)} if approach.first else {}),
+                "tall_m": round(approach.tall, 2) if approach.tall else None, **({"from_m": round(approach.first, 2)} if approach.first else {}),
                 **({"distance_m": round(end.away, 2)} if end.away else {})}
     if not end.ok:
         went = f" It had flown {approach.moves} move{'s' if approach.moves > 1 else ''} towards it" if approach.moves else ""
@@ -429,7 +434,9 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
     else:
         said = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
         said += {"near": "", "picture": ", as near as the camera sees all of it",
-                 "reach": f". It flies no more than {REACH_M:g} m at a time", "area": ". The flight area ends here"}[end.ended]
+                 "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
+    if approach.resized:
+        said += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"
     if end.verdict is not None and end.verdict.what:
         said += f". {end.verdict.by} sees: {end.verdict.what}"
         observed["what"] = end.verdict.what

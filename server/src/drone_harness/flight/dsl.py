@@ -323,7 +323,8 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             if not envelope.can_find:
                 fail(i, step, "needs the drone's camera, and there is none to look with here")
             if not s.found:
-                fail(i, step, "flies to what a find has faced, and there was none in this flight: put find(thing); before it")
+                fail(i, step, "flies to what a find has faced, and there was none in this flight, or the drone has moved since: "
+                              "put find(thing); before it")
             if alive := next((thing for thing in s.found if thing_in(thing) in ALIVE), None):
                 fail(i, step, f"would fly towards {a_thing(alive)}: the drone never flies towards people or animals")
             if a and not THING_TALL_M[0] <= a[0] <= THING_TALL_M[1]:
@@ -363,6 +364,8 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, "is not allowed: flips are turned off in Settings, Safety")
             if a[0] not in ("f", "b", "l", "r"):
                 fail(i, step, "direction must be f, b, l, or r")
+        if n in ("mf", "mb", "ml", "mr", "flip") or n == "go" and (a[0] or a[1]):
+            s.found = ()  # it is in another direction from there
         if s.flying:
             if s.z > envelope.max_height_m + 1e-6:
                 fail(i, step, f"would climb to {s.z:.2f} m, above the {envelope.max_height_m} m limit")

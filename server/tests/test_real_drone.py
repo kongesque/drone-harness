@@ -270,6 +270,18 @@ def test_a_recovery_waits_for_approval_also_when_the_first_plan_does_not(rig, op
     assert r.drone.flying and "cw 15" not in r.moves()
 
 
+def test_no_approve_is_not_about_the_plans_the_drone_comes_up_with(rig):
+    """Settings says that a new plan waits, and --no-approve must not make that a lie."""
+    r = rig(PLAN, "tcw(15);ld;", cut=ShortTurns())
+    r.session._approval = False
+    assert r.send("run.start", instruction=REQUEST, mode="real")[0]
+    r.until(lambda: r.events("plan.revised") and r.session.prompt, "the recovery plan")
+    assert "cw 15" not in r.moves()
+    r.approve(2)
+    wait_idle(r.session)
+    assert r.session.run.result == "completed"
+
+
 def test_with_approve_replans_off_only_the_first_plan_waits(rig):
     r = rig(PLAN, "mf(50);", "tcw(15);ld;", cut=ShortTurns())
     r.session.set_limits({"approve_replans": False})

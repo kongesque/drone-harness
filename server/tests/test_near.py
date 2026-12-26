@@ -202,11 +202,23 @@ def test_it_never_comes_too_near_however_wrong_the_moves_fly(world, away, moved)
     assert sum(room.moves) <= REACH_M + 1e-6
 
 
-@pytest.mark.parametrize("real, told, least", [(0.14, None, 0.6), (0.3, None, 1.3), (0.3, 0.3, 1.0), (0.12, 0.12, 1.0)])
+@pytest.mark.parametrize("real, told, least", [(0.18, None, 0.8), (0.3, None, 1.3), (0.3, 0.3, 1.0), (0.12, 0.12, 1.0)])
 def test_a_height_that_is_wrong_only_moves_the_place_it_stops(world, real, told, least):
     room = world(away=2.5, tall=real)
     result, _ = near(room, f"near({told});" if told else "near;")
     assert result.ok and least <= room.left < least + 0.35 and result.observed["tall_m"] == (told or USUAL_M["bottle"])
+
+
+@pytest.mark.parametrize("real", [0.08, 0.1, 0.12, 0.14])
+def test_a_thing_much_smaller_than_usual_shows_on_the_way(world, real):
+    """It seems to come nearer faster than the drone flies."""
+    room = world(away=1.6, tall=real)
+    result, _ = near(room)
+    assert result.ok and room.left > 0.75 and "smaller than expected" in result.reason
+    assert result.observed["distance_m"] == pytest.approx(room.left, abs=0.1)
+    room.drone.near_flown_m, before = 0.0, len(room.moves)
+    again, _ = near(room)  # and it is still known
+    assert again.ok and len(room.moves) == before and again.observed["tall_m"] == pytest.approx(real, abs=0.02)
 
 
 def test_it_turns_back_to_the_middle_on_the_way(world):
@@ -215,6 +227,33 @@ def test_it_turns_back_to_the_middle_on_the_way(world):
     result, _ = near(room)
     assert result.ok and abs(room.drone.yaw() - math.degrees(math.atan2(room.right - room.y, room.away - room.x))) < 8
     assert room.drone.found.heading == pytest.approx(room.drone.yaw(), abs=8)
+
+
+def test_no_move_without_a_picture_after_a_turn(world):
+    room = world(away=2.5, right=0.35)
+    did = []
+    rotate, room.drone.rotate = room.drone.rotate, lambda deg: (did.append("turn"), rotate(deg))
+    room.at_stop, room.on_move = lambda n: did.append("look"), lambda n: did.append("move")
+    assert near(room)[0].ok and "turn" in did
+    assert all(was == "look" for was, now in zip(did, did[1:]) if now == "move")
+
+
+def test_a_drift_to_the_side_is_not_out_of_sight(world):
+    room = world(away=2.6)
+
+    def drifts(number):
+        if number == 1:
+            room.y -= 0.35
+    room.on_move = drifts
+    result, _ = near(room)
+    assert result.ok and 1.0 <= room.left < 1.25
+
+
+def test_cut_off_after_a_move_it_does_not_give_the_distance_before_it(world):
+    room = world(away=2.0)
+    room.at_stop = lambda n: n == 2 and (setattr(room, "up", 0.0))
+    result, _ = near(room)
+    assert result.observed["ended"] == "picture" and result.observed["distance_m"] == pytest.approx(room.left, abs=0.1)
 
 
 def test_it_turns_to_it_first_if_it_faces_away(world):
@@ -233,8 +272,11 @@ def test_near_enough_already_flies_nowhere(world):
 def test_no_more_than_the_reach_and_the_next_request_goes_on(world):
     room = world(away=4.0)
     first, _ = near(room)
-    assert first.ok and first.observed["ended"] == "reach" and "no more than 2 m at a time" in first.reason
+    assert first.ok and first.observed["ended"] == "reach" and "no more than 2 m for one request" in first.reason
     assert 1.9 <= room.left <= 2.2
+    spent, _ = near(room)
+    assert spent.status == "failed" and "no more than 2 m for one request" in spent.reason and sum(room.moves) <= REACH_M
+    room.drone.near_flown_m = 0.0  # as the session does for each request
     assert near(room)[0].observed["ended"] == "near" and 1.0 <= room.left < 1.25
 
 
@@ -249,7 +291,11 @@ def test_it_stays_in_the_flight_area(world):
     room = world(away=4.0)
     room.drone.max_radius_m = 0.6
     result, _ = near(room)
-    assert result.observed["ended"] == "area" and sum(room.moves) <= 1.1 and result.ok  # 0.5 m of margin, as for any move
+    assert result.observed["ended"] == "area" and sum(room.moves) <= 0.6 and result.ok
+    here = PoseState(True, *room.drone.position(), 1.0, 0.0)
+    check_plan(compile_plan("tcw(90);hv(1);"), here, Envelope(max_radius_m=0.6))  # what follows can still be flown
+    result, _ = near(room)
+    assert result.status == "failed" and "the flight area ends here" in result.reason  # it went nowhere
 
 
 # ---- when something is strange -----------------------------------------------------------------------
@@ -289,12 +335,38 @@ def test_no_nearer_after_two_moves_stops_it(world):
     assert result.observed["ended"] == "stuck" and len(room.moves) == 2 and "did not bring it nearer" in result.reason
 
 
-@pytest.mark.parametrize("person, stops", [((0.3, 0.1, 0.7, 1.0), True), ((0.3, 0.1, 0.7, 0.3), False), ((0.0, 0.1, 0.3, 1.0), False)])
+@pytest.mark.parametrize("person, stops", [((0.3, 0.1, 0.7, 1.0), True), ((0.3, 0.1, 0.7, 0.3), True), ((0.0, 0.1, 0.3, 1.0), False)])
 def test_a_person_in_the_way_stops_it(world, person, stops):
     room = world(away=2.0)
     room.others = [Sight("person", 0.8, person)]
     result, _ = near(room)
     assert (result.status == "failed" and result.observed["ended"] == "person" and not room.moves) == stops
+
+
+def test_a_person_in_line_with_a_thing_to_the_side_stops_it(world):
+    """Not in the middle of the picture, but where the drone would fly after it turned."""
+    room = world(away=2.5, right=0.4)
+    x = 0.5 + 0.4 / 2.5 * 920 / WIDTH
+    room.others = [Sight("person", 0.8, (x + 0.05, 0.1, x + 0.3, 0.6))]
+    assert near(room)[0].observed["ended"] == "person" and not room.moves
+
+
+@pytest.mark.parametrize("sure, shown, stops", [(0.8, 5, True), (0.45, 1, True), (0.45, 5, False)])
+def test_a_person_seen_in_only_some_pictures_stops_it(world, sure, shown, stops):
+    """One clear sight in the first picture is enough, or two poor ones."""
+    room, sights = world(away=2.0), None
+    sights = room.sights
+    person = Sight("person", sure, (0.4, 0.1, 0.6, 0.9))
+    room.sights = lambda picture: sights(picture) + ([person] if picture % shown == 0 else [])
+    assert (near(room)[0].status == "failed") == stops
+
+
+def test_a_person_who_hides_it_is_not_out_of_sight(world):
+    room = world(away=3.0)
+    room.blind_after = 1
+    room.at_stop = lambda n: n == 2 and room.others.append(Sight("person", 0.9, (0.1, 0.0, 0.9, 1.0)))
+    result, _ = near(room)
+    assert result.observed["ended"] == "person" and not result.lost_sight and len(room.moves) == 1
 
 
 def test_it_does_not_fly_to_the_living(world):
@@ -366,6 +438,17 @@ def test_a_refused_move_is_tried_again_after_a_look(world, monkeypatch):
     assert result.ok and result.observed["moves"] == len(room.moves) - 1
 
 
+def test_two_refused_moves_are_not_two_that_bring_it_no_nearer(world, monkeypatch):
+    monkeypatch.setattr("drone_harness.flight.executor.REFUSED_S", 0.01)
+    room = world(away=2.0, moved=(0.0, 0.0, 1.0))
+
+    def refuses(number):
+        if number < 3:
+            raise DroneError("forward 50: error Not joystick")
+    room.on_move = refuses
+    assert near(room)[0].ok
+
+
 def test_the_landing_battery_ends_it(world):
     room = world(away=3.0)
 
@@ -406,6 +489,31 @@ def test_it_is_looked_at_again_from_near_by(world, fits, status, said):
     result, events = near(room)
     assert result.status == status and said in result.reason
     assert [e["fits"] for e in events if e["type"] == "find.verdict"] == [fits]
+
+
+def test_what_turned_out_to_be_something_else_is_no_longer_the_target(world):
+    room = world(away=2.0)
+    room.judge = lambda *a: Verdict(False, "red bottle", "DeepSeek", "deepseek-flash", 700)
+    near(room)
+    assert room.drone.found is None
+    with pytest.raises(DroneError, match="Nothing was found"):
+        near(room)
+
+
+# ---- after it ----------------------------------------------------------------------------------------------
+def test_a_move_to_the_side_forgets_it_and_a_climb_does_not(world):
+    room = world(away=2.0)
+    for dsl, kept in (("mu(0.3)", True), ("tcw(90)", True), ("mr(0.5)", False)):
+        assert run_step(room.drone, compile_plan(dsl)[0], threading.Event(), lambda *a, **k: None).ok
+        assert (room.drone.found is not None) == kept, dsl
+    with pytest.raises(PlanError, match="has moved since"):
+        check_plan(compile_plan("tk(1);find(cup);o;mr(2);near;"), PoseState(), FOUND)
+
+
+def test_the_pads_do_not_take_it_back(world):
+    room = world(away=2.0)
+    room.drone.pad_spot = room.drone.pad_seen = (1, 0.0, 0.0)
+    assert near(room)[0].ok and room.drone.pad_spot is None and room.drone.pad_seen is None
 
 
 # ---- whole requests -------------------------------------------------------------------------------------------
@@ -468,6 +576,35 @@ def test_a_person_in_the_way_is_not_for_the_model_to_solve(world, rest, flying):
     session.close()
 
 
+def replanned(room, request, *replies, approve=None, **kw):
+    session, llm = session_with(room, *replies, **kw)
+    return session, fly(session, request)
+
+
+@pytest.mark.parametrize("rest", ["hv(1);", "ld;"])
+def test_giving_up_after_it_was_lost_is_not_a_success(world, rest):
+    room = world(away=3.0)
+    room.blind_after = 1
+    session, run = replanned(room, "Get closer to it", "Parts: x\nPlan: near;", rest)
+    assert run["result"] == "failed" and "no longer sees a blue bottle" in run["summary"]
+    session.close()
+
+
+def test_a_recovery_does_not_fly_to_what_only_had_to_be_found(world):
+    room = world(away=2.0)
+    session, run = replanned(room, "Find my backpack", "Parts: x\nPlan: find(backpack);", "find(bottle);near;", "find(bottle);")
+    assert run["result"] == "completed" and not room.moves
+    session.close()
+
+
+def test_lost_too_often_it_still_lands(world):
+    room = world(away=3.0)
+    room.blind_after = 0
+    session, run = replanned(room, "Get closer, then land", "Parts: x\nPlan: near;ld;", "near;ld;", "near;ld;")
+    assert run["result"] == "failed" and not room.drone.flying
+    session.close()
+
+
 # ---- what the planner is told -------------------------------------------------------------------------------------
 def test_the_prompt_offers_it_only_with_a_camera():
     assert "`near(" in _prompt("planner.txt", FOUND, short=True) and "near(" not in _prompt("planner.txt", Envelope(), short=True)
@@ -488,6 +625,13 @@ def test_a_history_with_it_is_read_back():
     ("Find my bottle and get closer", "tk(1);find(bottle);", True),
     ("Approach the bottle, it is 25 cm tall", "tk(1);find(bottle);near(0.25);", False),
     ("Approach the bottle, it is 25 cm tall", "tk(1);find(bottle);near;", True),
+    ("Take off to 1 m, find my bottle, then land", "tk(1);find(bottle);near;ld;", True),
+    ("Find my bottle near the sofa", "tk(1);find(bottle near the sofa);near;", True),
+    ("Go to 1 m and find my bottle", "tk(1);find(bottle);near;", True),
+    ("Take off, find my bottle and tell me about it", "tk(1);find(bottle);near;", True),
+    ("Go to the backpack", "tk(1);find(backpack);near;", False), ("Find the clock and fly over to it", "tk(1);find(clock);near;", False),
+    ("Take me to my bottle", "tk(1);find(bottle);near;", False), ("Find my bottle and hover near it", "tk(1);find(bottle);near;", False),
+    ("Fly to something I can drink", "tk(1);find(bottle to drink from);near;", False),
 ])
 def test_it_flies_there_only_when_asked(request_, dsl, doubted):
     assert bool(doubt(request_, compile_plan(dsl), PoseState(), [], FOUND)) == doubted

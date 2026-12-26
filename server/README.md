@@ -172,7 +172,8 @@ it is on the ground, and are kept in `runtime/limits.json`.
 
 A `--max-height`, `--max-radius` or `--speed` on the command line wins over the
 saved value, and so do `--approve` (always ask, simulator included) and
-`--no-approve` (never ask on the drone the server started with). The server
+`--no-approve` (fly each request's plan without asking, on the drone the server started with; a new plan after a
+failed step still follows **Approve replans**). The server
 prints the limits in force when it starts.
 
 In flight, every step reads fresh telemetry only. If no state packet has arrived
@@ -359,14 +360,16 @@ pictures are shown under the step, stay with the saved mission, and are kept in 
 never flies there: a plan that does is sent back to the LLM once.
 
 - **It stops about 1 m away**, and flies at most 2 m for one request. It never flies towards a person or an animal,
-  and stops if a person is in the way.
+  and stops if a person is on the way, on the thing or behind it: the picture does not tell which.
 - **The distance comes from the picture**: how tall the thing looks, and how tall it is. Each kind has a usual height
   (`vision/distance.py`; a bottle 22 cm). A wrong height makes a wrong distance: a bottle half as tall is half as far
-  away. So tell it: "Get closer, it is 25 cm tall" is `near(0.25)`.
+  away. So tell it: "Get closer, it is 25 cm tall" is `near(0.25)`. A thing much smaller than usual shows on the way, since it
+  seems to come nearer faster than the drone flies. That fails if the moves fall short too.
 - **No move is trusted**, as the TT flew 0.19 to 0.89 m when told 1 m. Each move is half of what is left, 20 to 50 cm, and a
   new picture says how far the next may go. A move without a reply is not sent again before a look.
 - **It stops and hovers** when it no longer sees the thing, when two moves bring it no nearer, or when the vision LLM says from
   near by that it is something else. Out of sight, the LLM may plan to look for it again.
+- **Another move forgets it.** After `mf`, `ml` or the like the thing is in another direction, so `near` needs a new `find`.
 - **It stops early** where the picture would cut the thing off. The camera hardly looks down: from 1 m high, a backpack
   on the floor is seen whole only from about 1.7 m away. Put the thing on a table, near the drone's height.
 - **It does not see anything else in the way.** Keep the way clear and a finger on Esc.

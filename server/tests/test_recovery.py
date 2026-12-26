@@ -236,6 +236,7 @@ def test_the_strategy_depends_on_the_drone(drone, monkeypatch):
 def test_a_recovery_never_starts_the_real_drones_motors(drone, monkeypatch):
     session, llm = start(drone, "ld;tk(1);mf(1);ld;", "tcw(90);mf(1);ld;", strategy="llm_replan")
     monkeypatch.setattr(drone, "kind", "tt")
+    session.envelope.approve_replans = False
     drone.tello.inject(LOST_TURN)
     session.submit_plan("Take off, turn right, go forward 1 m and land", PLAN)
     wait_idle(session)
