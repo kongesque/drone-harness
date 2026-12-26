@@ -595,6 +595,7 @@ def ask(*seers, cancel=None, heard=lambda *a: None):
 
 
 @pytest.mark.parametrize("text, answer", [
+    ("1: Blue bottle on a desk.\n2: yes", (True, "blue bottle on a desk")), ("1: No bottle, only a wall\n2: No.", (False, "no bottle, only a wall")),
     ("1: yes\n2: Blue bottle on a desk.", (True, "blue bottle on a desk")), ("No\nIt is a red bottle.", (False, "red bottle")),
     ("1. **no**, a TV", (False, "TV")), ("**1: Yes**\n\n**2: TV on a wall**", (True, "TV on a wall"))])
 def test_the_two_lines_are_read_however_they_are_written(text, answer):
@@ -604,7 +605,7 @@ def test_the_two_lines_are_read_however_they_are_written(text, answer):
 def test_the_question_has_the_operators_words_and_the_part_of_the_picture():
     from PIL import Image
 
-    seer, heard = Seer("1: yes\n2: blue bottle"), []
+    seer, heard = Seer("1: blue bottle\n2: yes"), []
     verdict = ask(seer, heard=lambda *a: heard.append(a))
     assert (verdict.fits, verdict.what, verdict.by, verdict.model) == (True, "blue bottle", "V0", "m0")
     text, image = seer.requests[0]["messages"][0]["content"]

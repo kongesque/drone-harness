@@ -31,14 +31,14 @@ LOGGER = logging.getLogger(__name__)
 
 # "In the middle" and a crop, not the whole picture: with that, both models also judged a red pillow or the wrong one
 # of two things. A frame drawn round the thing would add a colour to what is asked about. Shades do not count: DeepSeek called
-# the same blue bottle dark when a light blue one was asked for, and bright when it was a dark one.
+# the same blue bottle dark when a light blue one was asked for, and bright when it was a dark one. It says first what it
+# sees: the other way round it called a backpack "yes, a suitcase: a grey backpack" in 5 of 56 answers, and in none like this.
 QUESTION = """A small drone took this picture in a room. In the middle of it is what may be {thing}.
 The operator asked the drone to find: {wanted}
-Is the thing in the middle what the operator asked for? Say no if its kind, colour or place is plainly another one. \
-Ignore whether it is light, dark or bright, and what it is made of: the picture does not tell.
 Answer with two lines:
-1: yes or no
-2: what the thing in the middle is, with its colour and what it stands on or next to, in at most 12 words"""
+1: what the thing in the middle is, with its colour and what it stands on or next to, in at most 12 words
+2: yes or no: is that what the operator asked for? Say no if its kind, colour or place is plainly another one. \
+Ignore whether it is light, dark or bright, and what it is made of: the picture does not tell."""
 
 
 # Of 137 simulated views, DeepSeek pointed at the thing in all 14 that had it, and at nothing in the others.
@@ -94,13 +94,13 @@ def part_around(jpeg: bytes, box: tuple[float, float, float, float]) -> bytes:
 
 
 def read_answer(text: str) -> tuple[bool, str]:
-    """(whether it fits, what it is) from the two lines. ValueError if the first says neither yes nor no."""
-    lines = [line.strip(" \t*`") for line in text.strip().splitlines() if line.strip(" \t*`")]
-    said = re.match(r"(?:1\s*[:.)]\s*)?\W*(yes|no)\b\W*(.*)", lines[0] if lines else "", re.I)
+    """(whether it fits, what it is) from the two lines. ValueError if neither says yes or no."""
+    lines = [re.sub(r"^[12]\s*[:.)]\s*", "", line) for line in map(lambda line: line.strip(" \t*`"), text.splitlines()) if line]
+    said = next((match for line in reversed(lines) if (match := re.match(r"\W*(yes|no)\b\W*(.*)", line, re.I))), None)
     if said is None:
         raise ValueError(f"the answer was not yes or no: {text[:60]!r}")
-    what = lines[1] if len(lines) > 1 else said.group(2)
-    what = " ".join(re.sub(r"^2\s*[:.)]\s*", "", what).split()).strip(" .\"'")
+    what = next((line for line in lines if line != said.string), said.group(2))
+    what = " ".join(what.split()).strip(" .\"'")
     what = re.sub(r"^(?:it is |it's |this is )?(?:an? |the )?", "", what, flags=re.I)
     return said.group(1).lower() == "yes", (what if what[1:2].isupper() else what[:1].lower() + what[1:])[:WHAT_LENGTH]
 
