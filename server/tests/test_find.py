@@ -132,6 +132,7 @@ def test_the_thing_that_a_request_names_is_told_to_a_plan_without_a_find(looking
 
 @pytest.mark.parametrize("dsl, corrected", [
     ("find(cup);o;mr(1);", "take off first with tk(height), as in tk(1);find(cup);o;mr(1);"),
+    ("tk(1);find(cup);rtl;ld;", "land once, at the very end, as in tk(1);find(cup);rtl;"),
     ("tk(1);find(cup);mr(1);ld;", "or leave it out, as in tk(1);find(cup);o;mr(1);ld;")])
 def test_a_refused_plan_is_shown_corrected(dsl, corrected):
     limits = Envelope()

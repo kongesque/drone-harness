@@ -286,6 +286,13 @@ class PlanCheck:
     path: list[tuple[float, float, float]] = field(default_factory=list)  # in the frame the plan starts in
 
 
+def _as_in(*parts: list[Step] | str) -> str:
+    """The end of a refusal: the plan corrected, if it is short. A small model copies a plan better than it follows a rule."""
+    whole = [part if isinstance(part, str) else "".join(step.rendered for step in part) for part in parts]
+    count = sum(len(part) for part in parts if not isinstance(part, str))
+    return f", as in {''.join(whole)}" if 0 < count <= EXAMPLE_STEPS else ""
+
+
 def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanCheck:
     """Dry-run the steps from `start`; raise PlanError at the first violation."""
     s = PoseState(**vars(start))
@@ -295,10 +302,9 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
     base = (0.0, 0.0, 0.0)
 
     def fail(index: int, step: Step, message: str, before: str | None = None):
-        """`before`: what the plan lacks before the step. A small model copies a plan better than it follows a rule."""
-        whole = [each.rendered for each in steps]
-        if before is not None and len(whole) <= EXAMPLE_STEPS:
-            message += f", as in {''.join((*whole[:index - 1], before, *whole[index - 1:]))}"
+        """`before`: what the plan lacks before the step."""
+        if before is not None:
+            message += _as_in(steps[:index - 1], before, steps[index - 1:])
         raise PlanError(f"Step {index} {step.rendered} {message}")
 
     def refuse(index: int, step: Step, message: str):
@@ -329,7 +335,9 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 s.faces_anywhere, s.found = False, ()
             s.flying, s.z = True, a[0]
         elif not s.flying:
+            twice = landed and n == "ld" and i == len(steps)
             fail(i, step, "needs the drone to be flying; " + ("the plan has landed before it: land once, at the very end"
+                                                              + (_as_in(steps[:-1]) if twice else "")
                                                               if landed else "take off first with tk(height)"),
                  None if landed else "tk(1);" if i == 1 else None)
         elif s.faces_anywhere and (n in ("mf", "mb", "ml", "mr", "flip") or n == "go" and (a[0] or a[1])):
