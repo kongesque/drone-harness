@@ -245,7 +245,7 @@ def test_the_camera_never_queues_ahead_of_the_flight():
 
     link = Link()
     driver = TelloDriver(link, kind="tt")
-    driver._halted_at = time.monotonic()  # a `stop` was just sent: `land` may follow
+    driver._halted_at = time.perf_counter()  # a `stop` was just sent: `land` may follow
     driver._flight_waiting.add(0)
     driver._lock.acquire()  # a move is being flown
     replies = []
@@ -332,7 +332,7 @@ def test_the_pad_in_view_is_a_fresh_reading_none_or_no_reading(monkeypatch):
     from drone_harness.drone import TelloDriver, driver as driver_module
 
     now = [1000.0]
-    monkeypatch.setattr(driver_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(driver_module.time, "perf_counter", lambda: now[0])
     tt = Pads()
     driver = TelloDriver(tt, kind="tt")
     driver._connected = True
