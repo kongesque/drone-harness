@@ -99,6 +99,14 @@ describe('a search in the thread', () => {
     expect(html(<FoundPhotos runId="r1" />)).toContain('No LLM could check that it is a blue bottle')
   })
 
+  it('reports what only the LLM saw, without how sure the model was', () => {
+    play(nothing, look({ headingDeg: 60, check: true }), verdict(true, ''), done('verified'))
+    const row = html(<TaskRow runId="r1" taskId="t1" />)
+    expect(row).toContain('blue bottle')
+    expect(row).not.toContain('0%')
+    expect(html(<FoundPhotos runId="r1" />)).toContain('DeepSeek')
+  })
+
   it('reports no photo for a search that found nothing, whatever it passed', () => {
     play(nothing, bottle, done('deviated'))
     expect(html(<FoundPhotos runId="r1" />)).toBe('')

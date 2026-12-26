@@ -112,9 +112,9 @@ export function selectOpenQuestion(run: RunState): QuestionState | undefined {
 export const onTheWay = (look: LookState) => look.of === 0
 
 /**
- * The picture that settled a search: the last second look that saw the thing, unless that was something else. On the
- * way to a thing, the last one that saw it.
+ * The picture that settled a search: the last second look that saw the thing, unless that was something else, or in which
+ * only the vision LLM saw it. On the way to a thing, the last one that saw it.
  */
 export function foundLook(looks: LookState[] | undefined): LookState | undefined {
-  return looks?.findLast((look) => (look.check || onTheWay(look)) && look.seen && look.verdict?.fits !== false)
+  return looks?.findLast((look) => (look.check || onTheWay(look)) && (look.seen ? look.verdict?.fits !== false : look.verdict?.fits))
 }
