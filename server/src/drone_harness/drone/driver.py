@@ -26,7 +26,8 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import math
 import threading
-import time
+import time  # perf_counter, not monotonic: on Windows before Python 3.13 monotonic ticks every 15.6 ms,
+             # which is seconds of flight when the tests run the simulator 200 times faster
 
 from .camera import TelloCamera
 from .connection import battery_reply
@@ -161,7 +162,7 @@ class TelloDriver:
         self._takeoff_resent = False          # it was sent a second time (see _resend_takeoff)
         self._down_since: tuple[int, float] | None = None  # see _landed_itself
         self._connected = False
-        self._last_command = time.monotonic()
+        self._last_command = time.perf_counter()
         self._last_state: dict = {}
         self._last_state_packet: dict | None = None
         self._last_state_change = 0.0
@@ -221,9 +222,9 @@ class TelloDriver:
         try:
             self.tello.connect(wait_for_state=self.kind == "sim")
             if self.kind == "tt":
-                deadline = time.monotonic() + 5
+                deadline = time.perf_counter() + 5
                 while not {"bat", "h", "yaw"} <= self._state().keys():
-                    if time.monotonic() >= deadline:
+                    if time.perf_counter() >= deadline:
                         raise DroneError("SDK mode acknowledged, but no complete state packet arrived on UDP 8890.")
                     time.sleep(0.05)
             self._yaw_ref = float(self.tello.get_yaw())
@@ -249,9 +250,9 @@ class TelloDriver:
             raise DroneError(f"Could not reach the drone: {exc}") from exc
         if reply.lower() != "ok":
             raise DroneError(f"Could not reach the drone: {reply}")
-        deadline = time.monotonic() + 3
+        deadline = time.perf_counter() + 3
         while not self.reading()["fresh"]:
-            if time.monotonic() >= deadline:
+            if time.perf_counter() >= deadline:
                 raise DroneError("The drone replied, but sends no state packets.")
             time.sleep(0.05)
         if self._flying and self._on_the_ground():
@@ -294,7 +295,7 @@ class TelloDriver:
             try:
                 return str(self.tello.send_command_with_return(command, timeout=_seconds(timeout)))
             finally:
-                self._last_command = time.monotonic()
+                self._last_command = time.perf_counter()
         finally:
             self._lock.release()
 
@@ -303,23 +304,23 @@ class TelloDriver:
         takes the command link only when it is free, with no flight command waiting for it and no `stop`
         just sent (a landing may follow), and gives it up early to a `land` that comes (CAMERA_HOLD_S).
         Hold and the emergency stop never wait for the link."""
-        while (self._flight_waiting or time.monotonic() - self._halted_at < 2 * CAMERA_HOLD_S
+        while (self._flight_waiting or time.perf_counter() - self._halted_at < 2 * CAMERA_HOLD_S
                or not self._lock.acquire(blocking=False)):
             time.sleep(0.02)
         try:
             self._flush()
-            sent = time.monotonic()
+            sent = time.perf_counter()
             self.tello.send_command_without_return(command)
             replies = self.tello.get_own_udp_object()["responses"]
             while not replies:
-                waited = time.monotonic() - sent
+                waited = time.perf_counter() - sent
                 if waited >= timeout or (self._land_waiting and waited >= CAMERA_HOLD_S):
                     return ""
                 time.sleep(0.01)
             self.tello.last_received_command_timestamp = time.time()  # djitellopy spaces commands by it
             return replies.pop(0).decode("utf-8", errors="replace")
         finally:
-            self._last_command = time.monotonic()
+            self._last_command = time.perf_counter()
             self._lock.release()
 
     @contextmanager
@@ -345,7 +346,7 @@ class TelloDriver:
 
     def _settle_after_halt(self):
         """After `stop`, give late replies time to arrive so they are flushed, not misread."""
-        wait = self._halted_at + 0.5 * self.time_scale - time.monotonic()
+        wait = self._halted_at + 0.5 * self.time_scale - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
 
@@ -397,7 +398,7 @@ class TelloDriver:
                 # Its words name the command it sent. The checks and the LLM hear of the one asked for.
                 raise DroneError(f"{command}: {str(exc).replace(sent, command)}") from exc
             finally:
-                self._last_command = time.monotonic()
+                self._last_command = time.perf_counter()
             if self._halt.is_set():
                 raise DroneError(f"{command}: stopped by the operator")
 
@@ -411,7 +412,7 @@ class TelloDriver:
         if not self._flying or not self._lock.locked():
             return
         self._halt.set()
-        self._halted_at = time.monotonic()
+        self._halted_at = time.perf_counter()
         try:
             self.tello.send_command_without_return("stop")
         except Exception as exc:
@@ -422,7 +423,7 @@ class TelloDriver:
         For between two commands that each wait out a missing reply, which together pass 15 s."""
         with self._lock:
             self.tello.send_command_without_return("rc 0 0 0 0")
-            self._last_command = time.monotonic()
+            self._last_command = time.perf_counter()
 
     def real_time(self):
         """A context for waits in real time (a language model's reply): an accelerated simulator runs
@@ -565,13 +566,13 @@ class TelloDriver:
         """How far `h` reads below the ToF just after takeoff, while the drone is still over the
         surface it took off from; the ToF gets up to TOF_GAP_S to read. Without a fresh ToF
         reading, or after an emergency stop, 0: `h` as it is."""
-        deadline = time.monotonic() + TOF_GAP_S * self.time_scale
+        deadline = time.perf_counter() + TOF_GAP_S * self.time_scale
         while not self.emergency_requested and not self._stop.is_set():
             state = self._state()
             tof, h = _tof_cm(state), state.get("h")
             if self._fresh() and tof is not None and tof > TOF_GROUND_CM and h is not None:
                 return min(MAX_H_OFFSET_M, max(0.0, (tof - h) / 100))
-            left = deadline - time.monotonic()
+            left = deadline - time.perf_counter()
             if left <= 0:
                 break
             self._emergency.wait(min(left, TOF_POLL_S * self.time_scale))
@@ -617,8 +618,8 @@ class TelloDriver:
         height = self.height() if self.telemetry_fresh else None
         if start is None or height is None or start - height < DESCENT_M:
             return False
-        deadline = time.monotonic() + wait_s * self.time_scale
-        while time.monotonic() < deadline:
+        deadline = time.perf_counter() + wait_s * self.time_scale
+        while time.perf_counter() < deadline:
             if self._on_the_ground():
                 return True
             time.sleep(0.1)
@@ -661,7 +662,7 @@ class TelloDriver:
     def emergency(self):
         """Stop the motors immediately. The drone falls. Bypasses the command lock."""
         self._emergency.set()
-        self._halted_at = time.monotonic()
+        self._halted_at = time.perf_counter()
         self._halt.set()
         try:
             self.tello.send_command_without_return("emergency")
@@ -743,11 +744,11 @@ class TelloDriver:
 
     def hover(self, seconds: float, cancel: threading.Event | None = None):
         self._require_flying()
-        deadline = time.monotonic() + seconds * self.time_scale
-        while time.monotonic() < deadline:
+        deadline = time.perf_counter() + seconds * self.time_scale
+        while time.perf_counter() < deadline:
             if cancel is not None and cancel.is_set():
                 raise DroneError("Hover cancelled")
-            time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+            time.sleep(min(0.1, max(0.0, deadline - time.perf_counter())))
         self._require_flying()
 
     def set_position_estimate(self, x: float, y: float):
@@ -818,7 +819,7 @@ class TelloDriver:
             start = (self._x, self._y)
             end = (start[0] + forward * math.cos(yaw) - right * math.sin(yaw),
                    start[1] + forward * math.sin(yaw) + right * math.cos(yaw))
-            self._motion = _Motion(start, end, time.monotonic(), expected * self.time_scale)
+            self._motion = _Motion(start, end, time.perf_counter(), expected * self.time_scale)
         try:
             self._command(command, timeout=timeout)
         except DroneError:
@@ -845,7 +846,7 @@ class TelloDriver:
             if state and (new_packet or state != self._last_state):
                 self._last_state_packet = packet
                 self._last_state = state
-                self._last_state_change = time.monotonic()
+                self._last_state_change = time.perf_counter()
                 tof = _tof_cm(state)
                 if tof is not None and tof > TOF_GROUND_CM:
                     self._tof_read_at = self._last_state_change
@@ -890,7 +891,7 @@ class TelloDriver:
 
     def _fresh(self) -> bool:
         """telemetry_fresh, for a caller that has just read the state."""
-        return self._connected and time.monotonic() - self._last_state_change < STALE_AFTER_S
+        return self._connected and time.perf_counter() - self._last_state_change < STALE_AFTER_S
 
     def require_fresh_telemetry(self, *, read: bool = True):
         """DroneError if the telemetry stopped, so nothing is flown from an old reading.
@@ -903,7 +904,7 @@ class TelloDriver:
     def tof_recent(self) -> bool:
         """Whether a state packet in the last TOF_RECENT_S had a ToF reading: a missing reading now
         is likely a gap of a packet or two, worth waiting for."""
-        return time.monotonic() - self._tof_read_at < TOF_RECENT_S
+        return time.perf_counter() - self._tof_read_at < TOF_RECENT_S
 
     def fresh_heights(self, *, tof_wait_s: float = 0.0, cancel: threading.Event | None = None) -> Heights:
         """The height readings now, or DroneError if the telemetry stopped: never an old reading.
@@ -911,11 +912,11 @@ class TelloDriver:
         With `tof_wait_s`, a packet without a ToF reading is followed by the next ones for up to that
         long (scaled like the simulator's time), until one has it (see TOF_GAP_S). `cancel` (a hold
         or a landing) ends the wait at once."""
-        deadline = time.monotonic() + tof_wait_s * self.time_scale
+        deadline = time.perf_counter() + tof_wait_s * self.time_scale
         while True:
             self.require_fresh_telemetry()
             heights = self.heights()
-            left = deadline - time.monotonic()
+            left = deadline - time.perf_counter()
             if heights.tof is not None or left <= 0 or (cancel is not None and cancel.is_set()):
                 break
             pause = min(left, TOF_POLL_S * self.time_scale)
@@ -934,7 +935,7 @@ class TelloDriver:
     @property
     def pad_recent(self) -> bool:
         """Whether a state packet in the last TOF_RECENT_S had a mission pad in view."""
-        return time.monotonic() - self._pad_read_at < TOF_RECENT_S
+        return time.perf_counter() - self._pad_read_at < TOF_RECENT_S
 
     def pad_in_view(self) -> int | None:
         """The mission pad under the drone now, for display: its number, 0 when none is seen, or None
@@ -944,7 +945,7 @@ class TelloDriver:
         pad = state.get("mid", -2)
         if pad == -2 or not self._fresh():
             return None
-        if pad in PAD_IDS and (self.kind == "sim" or time.monotonic() - self._pad_seen_at < PAD_SHOWN_S):
+        if pad in PAD_IDS and (self.kind == "sim" or time.perf_counter() - self._pad_seen_at < PAD_SHOWN_S):
             return pad  # the simulator does not repeat old readings
         standing = not self._flying and (tof := _tof_cm(state)) is not None and tof <= TOF_GROUND_CM
         return None if standing else 0
@@ -982,13 +983,13 @@ class TelloDriver:
         if not self._pads_on or self._pads.problem is not None:
             self._pad_miss = self._pads.problem or NO_PAD
             return None
-        deadline = time.monotonic() + wait_s * self.time_scale
+        deadline = time.perf_counter() + wait_s * self.time_scale
         fixes: list[PadFix] = []
         with self._state_lock:
             last = pad_fields(self._state())
             seen = self._last_state_change
         while True:
-            left = deadline - time.monotonic()
+            left = deadline - time.perf_counter()
             if len(fixes) >= PAD_SAMPLES or left <= 0 or (cancel is not None and cancel.is_set()):
                 break
             pause = min(left, TOF_POLL_S * self.time_scale)
@@ -1040,7 +1041,7 @@ class TelloDriver:
     def _interpolated(self, motion: _Motion | None) -> tuple[float, float]:
         if motion is None:
             return self._x, self._y
-        f = min(1.0, (time.monotonic() - motion.t0) / max(motion.duration, 0.01))
+        f = min(1.0, (time.perf_counter() - motion.t0) / max(motion.duration, 0.01))
         f = f * f * (3 - 2 * f)  # the drone accelerates and brakes
         return (motion.start[0] + (motion.end[0] - motion.start[0]) * f,
                 motion.start[1] + (motion.end[1] - motion.start[1]) * f)
@@ -1086,7 +1087,7 @@ class TelloDriver:
             if self.kind == "tt" and self._landed_itself():
                 self._landed("The drone landed by itself. It is on the ground.")
                 continue
-            if time.monotonic() - self._last_command < self.keepalive_s:
+            if time.perf_counter() - self._last_command < self.keepalive_s:
                 continue
             try:
                 battery = self.battery()
@@ -1098,6 +1099,6 @@ class TelloDriver:
                 # `battery?` is not guaranteed to. A zero-stick rc command is (no reply).
                 with self._lock:
                     self.tello.send_command_without_return("rc 0 0 0 0")
-                    self._last_command = time.monotonic()
+                    self._last_command = time.perf_counter()
             except Exception as exc:
                 self.notices.append(f"Keepalive failed: {exc}")
