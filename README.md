@@ -1,11 +1,9 @@
-# Drone Harness
+![Drone Harness: a red RoboMaster TT seen from above on a blue grid (AI-edited photo)](docs/images/banner.webp)
 
 English | [繁體中文](README.zh-TW.md)
 
 **Say what you want in plain words. An LLM writes the flight plan, code checks that it is safe,
 and every step is checked against the drone's own sensors.**
-
-![The RoboMaster TT next to a mission pad](docs/images/drone.jpg)
 
 A natural-language flight harness for the DJI RoboMaster TT and its simulator, built as a
 master's final project.
