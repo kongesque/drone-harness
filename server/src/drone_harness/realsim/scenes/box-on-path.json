@@ -1,0 +1,6 @@
+{
+  "about": "A 40 cm high box 0.5-1.0 m ahead: the ToF reads the box, `h` does not change, as on two flights on December 21 (the TT keeps its height by its barometer).",
+  "plan": "tk(1);mf(1);ld;",
+  "speed_cm_s": 30,
+  "floor": [{"x": 0.75, "y": 0.0, "w": 0.6, "d": 0.5, "h": 0.4}]
+}

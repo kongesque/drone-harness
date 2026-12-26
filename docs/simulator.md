@@ -2,7 +2,8 @@
 
 The simulator runs at **1× wall time** during normal development. Evaluation runs
 explicitly accelerate simulation time. A saved mission opens finished and is not played back.
-Real-time pacing alone does not imply hardware accuracy.
+Real-time pacing alone does not imply hardware accuracy. For a drone that behaves like our TT (late
+replies, lost commands, short moves), fitted to its flight logs, see the [real-TT simulator](real-tt-simulator.md).
 
 ## Documented limits
 

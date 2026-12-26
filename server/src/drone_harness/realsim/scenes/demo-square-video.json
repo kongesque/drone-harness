@@ -1,0 +1,10 @@
+{
+  "about": "The demo square with the live camera open. Video on uses the worst measured day's pad-stall rate: an assumption, see scenes.py.",
+  "plan": "tk(0.8);mf(0.7);mr(0.7);mb(0.7);ml(0.7);ld;",
+  "speed_cm_s": 30,
+  "battery": 90,
+  "pads": true,
+  "pad_gap_m": 0.5,
+  "video": true,
+  "link": "20261225"
+}

@@ -1,0 +1,5 @@
+{
+  "about": "A battery that says 'error Low voltage land' at 58%, as ours did once on December 21 after 2.5 minutes of flying (temph 72 C). One case: how often it happens is unknown.",
+  "battery": 65,
+  "low_voltage_pct": 58
+}

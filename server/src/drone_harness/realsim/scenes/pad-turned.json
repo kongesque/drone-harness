@@ -1,0 +1,8 @@
+{
+  "about": "Pad 3 laid turned 30 degrees from the others: its readings disagree with the heading by more than the 20 degree tolerance and are not used (as pad 1 at 40 degrees on December 21).",
+  "plan": "tk(0.8);mf(0.7);mr(0.7);mb(0.7);ml(0.7);ld;",
+  "speed_cm_s": 30,
+  "pads": true,
+  "pad_gap_m": 0.5,
+  "pads_turned": {"3": 30}
+}
