@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Callable
 from drone_harness.drone.driver import DroneError
 from drone_harness.vision.distance import USUAL_M, distance_m
 from drone_harness.vision.colour import other_colour
-from drone_harness.vision.eyes import FAINT, SEEN, SURE, Look, Sight, bearing_of
+from drone_harness.vision.eyes import FAINT, PICTURES, QUICK, SEEN, SURE, Look, Sight, bearing_of
 from drone_harness.vision.judge import LIMIT_S, Glance, Verdict
 from drone_harness.vision.things import a_thing, names_for, thing_in
 
@@ -148,10 +148,13 @@ class Search:
     def can_ask(self) -> bool:
         return getattr(self.drone.eyes, "judge", None) is not None
 
+    @property
+    def can_glance(self) -> bool:
+        return hasattr(getattr(self.drone.eyes, "judge", None), "glance")
+
     def _glance(self, look: Look, wanted: str) -> Glance | None:
         """Show the whole picture to the LLM, without waiting for its answer. None if there is no LLM."""
-        glance = getattr(getattr(self.drone.eyes, "judge", None), "glance", None)
-        return glance(look.jpeg, wanted) if glance else None
+        return self.drone.eyes.judge.glance(look.jpeg, wanted) if self.can_glance else None
 
     def _wait(self, glances: list[Glance], seconds: float):
         end = time.monotonic() + seconds
@@ -200,7 +203,8 @@ class Search:
         the circle, None for a second look `again` at a thing: its name in the plan and the heading it was seen at."""
         wanted = [again[0]] if again else list(self.wanted)
         here = self.heading()
-        look = self.drone.eyes.look(self.cancel, lambda look: self._rank(look, wanted, here), 1 + SURE)
+        look = self.drone.eyes.look(self.cancel, lambda look: self._rank(look, wanted, here), 1 + SURE,
+                                    QUICK if self.can_glance and not again else PICTURES)
         if self.cancel.is_set():
             raise Stopped
         if look is None:

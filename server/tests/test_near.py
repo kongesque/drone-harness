@@ -102,7 +102,7 @@ class World:
             yield Look(JPEG, self.sights(picture), time.monotonic())
             picture += 1
 
-    def look(self, cancel, rank, enough):
+    def look(self, cancel, rank, enough, pictures=0):
         return Look(JPEG, self.sights(0), time.monotonic())
 
 

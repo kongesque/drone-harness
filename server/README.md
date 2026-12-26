@@ -336,7 +336,7 @@ camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) 
 - **Nothing is found on one picture.** The drone turns to face what it saw and has to see it again (50% sure).
 - **What YOLO saw only faintly (20 to 40% sure) is looked at again** after the circle, up to three such places, and counts only
   if it is seen well then, or if the LLM says that it is the thing.
-- **Each look is the best of up to four pictures** taken after the turn: once the video has shown the turn's end, or 0.5 s
+- **Each look is the best of up to four pictures**, two if DeepSeek is shown them as well, taken after the turn: once the video has shown the turn's end, or 0.5 s
   after it, as the video is late. They go through YOLO at two sizes in turn, as each size misses things that the other sees.
 - **An LLM checks what was found.** YOLO knows "bottle", not "blue". Once the drone faces a thing, DeepSeek gets
   the part of the picture around it and your words, and says if it is what you asked for and what it sees. Shades do not

@@ -32,7 +32,8 @@ class Yolo:
         self._name = model
         self._model = None
         self._lock = threading.Lock()
-        self._wide = False    # the size of the last picture of a search
+        self._wide = True     # the size of the last picture
+        self._saw = False     # what is flown to, in the last picture
 
     def load(self):
         with self._lock:
@@ -50,11 +51,13 @@ class Yolo:
                     model.predict(Image.new("RGB", (960, 720)), imgsz=width, verbose=False)
                 self._model = model
 
-    def __call__(self, picture, close: bool = False) -> list[Sight]:
+    def __call__(self, picture, close: tuple[str, ...] = ()) -> list[Sight]:
+        """`close`: the names of the thing that is flown to. The size that shows it is kept until it does not."""
         self.load()
         with self._lock:
-            self._wide = not close and not self._wide
+            self._wide = self._wide if close and self._saw else not self._wide
             result = self._model.predict(picture, conf=CLOSE_SEEN if close else FAINT,
                                          imgsz=WIDTH if self._wide else CLOSE_WIDTH, verbose=False)[0]
+            self._saw = any(result.names[int(box.cls)] in close for box in result.boxes)
         return [Sight(result.names[int(box.cls)], float(box.conf), tuple(float(v) for v in box.xyxyn[0]))
                 for box in result.boxes]

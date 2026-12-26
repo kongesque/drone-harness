@@ -23,6 +23,7 @@ from drone_harness.vision.colour import other_colour
 from drone_harness.vision.eyes import VIEW_DEG, Eyes, Look, Sight
 from drone_harness.vision.judge import Glance, Judge, Verdict, Viewer, part_around, read_answer, read_glance
 from drone_harness.vision.things import THINGS, names_for, thing_in, thing_named, wanted_thing
+from drone_harness.vision.yolo import Yolo
 
 
 def picture(shade: int | tuple = 90) -> bytes:
@@ -64,7 +65,7 @@ class RoomEyes:
     def showing(self):
         return None
 
-    def look(self, cancel, rank, enough):
+    def look(self, cancel, rank, enough, pictures=0):
         yaw = self.drone.yaw()
         self.facing.append(yaw)
         self.at_look(len(self.facing))
@@ -318,7 +319,7 @@ def judged(drone, dsl, says):
 class TwoBottles(RoomEyes):
     """Two things of one name, which RoomEyes' dictionary cannot hold."""
 
-    def look(self, cancel, rank, enough):
+    def look(self, cancel, rank, enough, pictures=0):
         first = super().look(cancel, rank, enough)
         kept, self.things = self.things, {"bottle": self.other}
         second = super().look(cancel, rank, enough)
@@ -454,6 +455,16 @@ def test_a_second_choice_that_the_llm_sees_waits_for_the_end_of_the_circle(looki
     assert watched(drone, "find(backpack,bottle)", {"bottle": (45, 9)})[0].observed["found"] == "backpack"
     drone = looking()
     assert watched(drone, "find(backpack,bottle)", {"bottle": (45, 9)})[0].observed["found"] == "bottle"
+
+
+def test_a_picture_that_the_llm_sees_too_needs_fewer_from_yolo(looking):
+    drone, asked = looking(), []
+    plain, drone.eyes.look = drone.eyes.look, lambda *a: asked.append(a[-1]) or drone.eyes.plain(*a)
+    drone.eyes.plain = plain
+    assert search(drone, "find(bottle)")[0].found_nothing
+    drone.eyes.judge = Watcher(drone, {})
+    assert search(drone, "find(bottle)")[0].found_nothing
+    assert asked == [eyes_module.PICTURES] * 8 + [eyes_module.QUICK] * 8
 
 
 def test_the_first_model_alone_looks_at_whole_pictures_and_may_fail():
@@ -763,6 +774,29 @@ def test_a_model_that_breaks_ends_the_look_not_the_server(watch):
     with eyes.hunting():
         assert look(eyes) is None
     assert "out of memory" in eyes.trouble() and "out of memory" in eyes.wait_ready(threading.Event(), 0.1)
+
+
+def test_yolo_takes_two_sizes_in_turn_and_keeps_to_the_one_that_shows_what_is_flown_to():
+    sizes, shows = [], {960: ["bottle"], 640: ["chair"]}
+
+    class Model:
+        def predict(self, picture, imgsz, **kw):
+            sizes.append(imgsz)
+            box = lambda n: type("Box", (), {"cls": n, "conf": 0.5, "xyxyn": [(0.4, 0.4, 0.5, 0.6)]})()  # noqa: E731
+            return [type("Result", (), {"names": shows[imgsz], "boxes": [box(n) for n in range(len(shows[imgsz]))]})()]
+
+    model = Yolo()
+    model._model = Model()
+    for _ in range(4):
+        model(None)
+    assert sizes == [640, 960, 640, 960]
+    for _ in range(4):
+        model(None, close=("bottle", "vase"))
+    assert sizes[4:] == [640, 960, 960, 960]
+    shows[960] = []
+    for _ in range(3):
+        model(None, close=("bottle",))
+    assert sizes[8:] == [960, 640, 960]
 
 
 def test_closed_eyes_let_the_camera_rest(watch):

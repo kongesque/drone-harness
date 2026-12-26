@@ -30,7 +30,8 @@ SETTLE_S = 0.5           # pictures sooner than this after the drone stopped may
 QUIET_S = 0.3            # unless they showed it already, and have shown no more of it for this long
 STILL = 6.0              # two pictures in a row that differ less than this (of 255, on average) show no turn
 LOOK_S = 2.0             # without two such pictures by now, the newest is taken
-PICTURES = 4             # in a look, unless the first is clear: a small thing is missed in some of them, two of each size
+QUICK = 2                # pictures in a look that the LLM is shown as well
+PICTURES = 4             # in any other, unless the first is clear: a small thing is missed in some of them, two of each size
 FRESH_S = 2.0            # a newest picture older than this: no video now
 LOST_S = 10.0            # no new picture for this long in a look: the video is gone. The camera had time to restart it
 READY_S = 15.0           # as long as the video and the model may take to start
@@ -85,7 +86,7 @@ def _shared(a: tuple[float, float, float, float], b: tuple[float, float, float, 
 
 class Eyes:
     """`camera` gives the newest JPEG by `frame(viewer)`; `model` finds the Sights in a picture, down to FAINT, and with
-    `close=True` those near by, down to CLOSE_SEEN."""
+    `close`, with names, those near by, down to CLOSE_SEEN."""
 
     def __init__(self, camera, model):
         self._camera, self._model = camera, model
@@ -207,7 +208,7 @@ class Eyes:
         small = np.asarray(picture.convert("L").resize((64, 48)), dtype=np.float32)
         still = before is not None and float(np.abs(small - before).mean()) < STILL
         close = self._close
-        look = Look(jpeg, [s for s in self._model(picture, close=True) if s.name in close or s.confidence >= SEEN]
+        look = Look(jpeg, [s for s in self._model(picture, close=close) if s.name in close or s.confidence >= SEEN]
                     if close else self._model(picture), at)
         with self._cond:
             self._look, self._still = look, still
@@ -253,14 +254,15 @@ class Eyes:
                 self._cond.wait(0.05)
         return None
 
-    def look(self, cancel: threading.Event, rank: Callable[[Look], float], enough: float) -> Look | None:
-        """What the camera sees from here, for a drone that has just stopped: of a few pictures the one `rank`
+    def look(self, cancel: threading.Event, rank: Callable[[Look], float], enough: float,
+             pictures: int = PICTURES) -> Look | None:
+        """What the camera sees from here, for a drone that has just stopped: of a few `pictures` the one `rank`
         puts highest, or the first that ranks `enough`. None if the video is gone or the operator stopped the
         flight."""
         best = None
         for taken, look in enumerate(self.looks(cancel), start=1):
             best = look if best is None else max(best, look, key=rank)
-            if taken == PICTURES or rank(best) >= enough:
+            if taken == pictures or rank(best) >= enough:
                 break
         return None if cancel.is_set() else best
 
