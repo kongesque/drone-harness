@@ -481,6 +481,23 @@ def test_what_the_llm_does_not_see_again_is_not_found(looking):
     assert result.found_nothing and not verdicts and len(drone.eyes.facing) == 9
 
 
+def test_an_llm_that_does_not_answer_is_waited_for_once(looking, monkeypatch):
+    monkeypatch.setattr("drone_harness.flight.search.LIMIT_S", 0.2)
+    drone = looking()
+    watcher = drone.eyes.judge = Watcher(drone, {"bottle": (100, 1)})
+    answer = watcher.glance
+
+    def glance(jpeg, wanted):
+        glance = answer(jpeg, wanted)
+        if off(drone, 100) < 6:
+            glance.done.clear()
+        return glance
+
+    watcher.glance = glance
+    result = search(drone, "find(bottle)")[0]
+    assert result.found_nothing and len(drone.eyes.facing) == 11  # two more looks, without it
+
+
 def test_yolo_finds_what_the_llm_pointed_at_and_the_part_of_the_picture_is_judged(looking):
     drone = looking(things={"bottle": (100, (0.0, 0.9))})
     result, (verdict,) = watched(drone, "find(blue bottle)", {"blue bottle": (100, 9)}, says={100: (False, "red bottle")})

@@ -240,6 +240,7 @@ class Search:
         it, or if it is something else. One that is not surely seen has to be what is wanted by the LLM's word, and so has
         one that only the LLM sees, in the middle of this picture."""
         self.checked.append((wanted, heading))
+        answers = True
         for _ in range(CHECKS):
             self._face(heading)
             here, look, sight = self._look(None, (wanted, heading))
@@ -247,7 +248,7 @@ class Search:
                 heading = here + sight.bearing
                 if abs(sight.bearing) <= FACING_DEG:
                     break
-            elif glance := self._glance(look, wanted):
+            elif answers and (glance := self._glance(look, wanted)):
                 self._wait([glance], LIMIT_S)
                 if glance.at:
                     heading = here + bearing_of(glance.at[0])
@@ -255,8 +256,10 @@ class Search:
                         verdict = Verdict(True, "", glance.by, glance.model, glance.ms)
                         self._tell(wanted, verdict, heading, f"{glance.by} sees {a_thing(wanted)} there")
                         return Found(wanted, None, verdict, heading, glance.at[1])
-                elif not glance.problem and glance.done.is_set():
+                elif glance.done.is_set() and not glance.problem:
                     return None
+                else:  # not waited for again
+                    answers = False
         if sight is None:
             return None
         verdict = self._ask(wanted, look, sight, heading)
