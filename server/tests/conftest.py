@@ -47,6 +47,14 @@ def own_providers(monkeypatch, tmp_path_factory):
     return path
 
 
+@pytest.fixture(autouse=True)
+def patient_drone(request, monkeypatch):
+    """The TT lands itself after 15 s without a command. At 200x speed that is 75 ms, so a busy computer that stops the
+    tests for a moment would land it in the middle of one. Only the tests of the landing itself keep the 15 s."""
+    if request.module.__name__.rpartition(".")[2] not in ("test_drone", "test_real_drone"):
+        monkeypatch.setattr(SimTello, "AUTO_LAND_S", 150.0)
+
+
 @pytest.fixture
 def sim_drone():
     driver = TelloDriver(SimTello(time_scale=speed(0.005), seed=2), kind="sim", keepalive_s=0.05)
