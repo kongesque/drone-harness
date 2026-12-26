@@ -21,7 +21,7 @@ from drone_harness.planner.doubts import doubt
 from drone_harness.planner.llm import _prompt
 from drone_harness.planner.situation import situation
 from drone_harness.realsim.room import HEIGHT, WIDTH, Room
-from drone_harness.vision.distance import USUAL_M, cut_off, distance_m, nearest_seen_m
+from drone_harness.vision.distance import USUAL_M, Whole, cut_off, distance_m, top_seen_m
 from drone_harness.vision.eyes import CLOSE_SEEN, SEEN, Look, Sight
 from drone_harness.vision.judge import Verdict
 from test_find import JPEG, fly
@@ -45,7 +45,8 @@ class World:
         self.drone, self.away, self.right, self.up, self.tall, self.z = drone, away, right, up, tall, z
         self.moved, self.name, self.sure = moved, name, sure
         self.x = self.y = 0.0
-        self.moves, self.stops, self.others, self.calls = [], [], [], []
+        self.moves, self.stops, self.others, self.calls, self.levels = [], [], [], [], []
+        self.on_level = lambda: None
         self.on_move = lambda number: None
         self.at_stop = lambda number: None
         self.blind_after, self.judge = None, None
@@ -58,6 +59,9 @@ class World:
 
     def fly(self, direction, metres):
         if direction != "forward":
+            self.levels.append((direction, metres))
+            self.on_level()
+            self.z += metres if direction == "up" else -metres
             return self.move(direction, metres)
         number = len(self.moves)
         self.moves.append(metres)
@@ -136,12 +140,20 @@ def test_a_thing_that_the_picture_cuts_off_has_no_distance():
     assert distance_m((0.4, 0.4, 0.6, 0.6), None) is None
 
 
-def test_how_near_it_may_come_before_the_picture_cuts_it_off():
-    box = box_of(3.0, 0.0, 1.0, 0.0, 0.45)  # a backpack on the floor, 1 m below
-    least = nearest_seen_m(box, 3.0)
-    assert 1.6 < least < 1.9
-    assert not cut_off(box_of(least, 0.0, 1.0, 0.0, 0.45)) and cut_off(box_of(least - 0.15, 0.0, 1.0, 0.0, 0.45))
-    assert nearest_seen_m(box_of(2.0, 0.0, 1.0, 0.75, 0.22), 2.0) < 0.6
+def test_how_near_it_may_come_before_the_picture_cuts_off_its_top():
+    box = box_of(3.0, 0.0, 1.0, 1.1, 0.25)  # its top is 35 cm above the camera
+    least = top_seen_m(box, 3.0)
+    assert 1.6 < least < 2.0
+    assert not cut_off(box_of(least, 0.0, 1.0, 1.1, 0.25)) and cut_off(box_of(least - 0.15, 0.0, 1.0, 1.1, 0.25))
+    assert top_seen_m(box_of(3.0, 0.0, 1.0, 0.0, 0.45), 3.0) == 0
+
+
+@pytest.mark.parametrize("away", [0.9, 1.1, 1.4, 1.6])
+def test_without_its_foot_the_distance_comes_from_when_it_was_seen_in_full(away):
+    whole = Whole.of(box_of(2.0, 0.0, 1.0, 0.0, 0.45, wide=0.3), 2.0)
+    box = box_of(away, 0.0, 1.0, 0.0, 0.45, wide=0.3)
+    assert distance_m(box, 0.45) is None and whole.distance_m(box) == pytest.approx(away, rel=0.03)
+    assert whole.distance_m((0.4, 0.0, 0.6, 1.0)) is None and whole.distance_m((0.0, 0.5, 0.3, 1.0)) is None
 
 
 # ---- the plan and its check -----------------------------------------------------------------------
@@ -251,7 +263,8 @@ def test_a_drift_to_the_side_is_not_out_of_sight(world):
 
 def test_cut_off_after_a_move_it_does_not_give_the_distance_before_it(world):
     room = world(away=2.0)
-    room.at_stop = lambda n: n == 2 and (setattr(room, "up", 0.0))
+    room.drone.max_height_m = 1.0  # it cannot climb to see more of it
+    room.at_stop = lambda n: n == 2 and (setattr(room, "up", 1.2))
     result, _ = near(room)
     assert result.observed["ended"] == "picture" and result.observed["distance_m"] == pytest.approx(room.left, abs=0.1)
 
@@ -280,11 +293,72 @@ def test_no_more_than_the_reach_and_the_next_request_goes_on(world):
     assert near(room)[0].observed["ended"] == "near" and 1.0 <= room.left < 1.25
 
 
-def test_a_thing_on_the_floor_is_kept_in_the_picture(world):
-    room = world("backpack", away=3.0, up=0.0, tall=0.45, name="backpack")
+@pytest.mark.parametrize("moved", [(1.0,), (0.6,), (1.2, 0.3)])
+def test_a_thing_on_the_floor_is_flown_up_to_without_seeing_its_foot(world, moved):
+    room = world("backpack", away=2.1, up=0.0, tall=0.45, name="backpack", moved=moved)
+    result, events = near(room)
+    assert result.ok and result.observed["ended"] == "near" and 0.95 <= room.left < 1.3
+    assert result.observed["distance_m"] == pytest.approx(room.left, abs=0.1) and not room.levels
+
+
+def test_a_part_of_it_is_not_taken_for_all_of_it(world):
+    room = world("backpack", away=2.0, up=0.0, tall=0.45, name="backpack")
+    whole = Whole.of(box_of(2.0, 0.0, 1.0, 0.0, 0.45, wide=0.3), 2.0)
+    assert whole.distance_m((0.4, 0.9, 0.44, 1.0)) == math.inf
+    room.others = [Sight("backpack", 0.3, (0.44, 0.93, 0.47, 1.0))]
     result, _ = near(room)
-    assert result.ok and result.observed["ended"] == "picture" and "as near as the camera sees all of it" in result.reason
-    assert 1.6 < room.left < 2.0
+    assert result.ok and result.observed["distance_m"] == pytest.approx(room.left, abs=0.1)
+
+
+def test_a_thing_that_went_below_the_picture_right_before_it_is_not_lost(world):
+    room = world("backpack", away=1.7, up=0.0, tall=0.45, name="backpack")
+    room.at_stop = lambda n: setattr(room, "sure", 0 if room.left < 1.3 else 0.8)
+    result, _ = near(room)
+    assert result.ok and result.observed["ended"] == "picture" and 1.0 <= room.left < 1.3
+    assert result.observed["distance_m"] == pytest.approx(room.left, abs=0.1) and "as near as the camera sees it" in result.reason
+
+
+def test_the_model_is_asked_about_a_picture_that_shows_all_of_it(world):
+    room = world("backpack", away=2.6, up=0.0, tall=0.45, name="backpack")
+    boxes = []
+    room.judge = lambda jpeg, box, *about: boxes.append(box) or Verdict(True, "a backpack", "Stub")
+    assert near(room)[0].ok and not any(map(cut_off, boxes)) and len(boxes) == 1
+
+
+@pytest.mark.parametrize("up, away", [(1.05, 2.2), (1.2, 1.8), (1.4, 2.6)])  # the last two are cut off from the start
+def test_it_climbs_to_a_thing_above_the_picture(world, up, away):
+    room = world(up=up, away=away)
+    result, _ = near(room)
+    assert result.ok and result.observed["ended"] == "near" and 0.95 <= room.left < 1.3
+    assert room.levels and all(way == "up" for way, _ in room.levels) and sum(m for _, m in room.levels) <= 0.6
+
+
+def test_it_climbs_no_higher_than_the_limits_let_it(world):
+    room = world(up=1.05, away=2.2)
+    room.drone.max_height_m = room.drone.heights().highest + 0.1
+    result, _ = near(room)
+    assert result.ok and result.observed["ended"] == "picture" and not room.levels
+    room = world(up=0.9, tall=1.2, away=2.2)  # nor for ever
+    result, _ = near(room)
+    assert not result.ok and "cuts off" in result.reason and sum(m for _, m in room.levels) <= 0.6 and not room.moves
+
+
+def test_it_goes_down_to_see_the_foot_of_a_thing_it_never_saw_in_full(world):
+    room = world("backpack", away=2.0, up=0.0, tall=0.45, name="backpack", z=1.3)
+    result, _ = near(room)
+    assert result.ok and result.observed["ended"] == "near" and 0.95 <= room.left < 1.3
+    assert [way for way, _ in room.levels] == ["down"]
+    room = world("backpack", away=1.0, up=0.0, tall=0.45, name="backpack", z=0.7)  # but not down to the floor
+    room.drone.height = lambda: 0.7
+    assert not near(room)[0].ok and not room.levels
+
+
+def test_a_climb_that_is_refused_or_not_answered_is_looked_at_again(world):
+    room = world(up=1.05, away=2.2)
+    answers = [DroneError("error Motor stop"), NoReply("no reply")]
+    room.on_level = lambda: (_ for _ in ()).throw(answers.pop()) if answers else None
+    result, _ = near(room)
+    assert not answers and result.status in ("verified", "failed") and room.left > 0.95
 
 
 def test_it_stays_in_the_flight_area(world):
@@ -308,6 +382,17 @@ def test_out_of_sight_it_stops_and_hovers(world):
     assert events[-1]["seen"] is None
 
 
+@pytest.mark.parametrize("shows", [True, False])
+@pytest.mark.parametrize("down, way", [(0.3, "up"), (0.7, "down")])
+def test_what_it_does_not_see_from_the_start_it_tries_from_another_height_once(world, down, way, shows):
+    room = world(away=2.0)
+    room.blind_after, room.drone.found = 0, Target("blue bottle", 0.0, down=down)
+    room.on_level = lambda: setattr(room, "blind_after", None if shows else 0)
+    result, _ = near(room)
+    assert room.levels[0][0] == way and bool(room.moves) == result.ok == shows
+    assert shows or result.lost_sight and len(room.levels) == 1
+
+
 def test_another_thing_of_its_kind_is_not_flown_to(world):
     """The bottle is gone, and one stands to the side, and another far behind."""
     room = world(away=2.0)
@@ -315,6 +400,17 @@ def test_another_thing_of_its_kind_is_not_flown_to(world):
     other = [Sight("bottle", 0.9, box_of(1.5, 0.6, 1.0, 0.75, 0.22)), Sight("bottle", 0.9, box_of(3.4, 0.0, 1.0, 0.75, 0.22))]
     room.at_stop = lambda n: n == 2 and room.others.extend(other)
     assert near(room)[0].lost_sight and len(room.moves) == 1
+
+
+def test_a_thing_behind_it_that_is_taken_for_it_is_not_flown_to(world):
+    room = world(away=1.8)
+    room.others = [Sight("vase", 0.4, box_of(2.1, 0.05, 1.0, 0.75, 0.22))]
+    result, _ = near(room)
+    assert result.ok and result.observed["distance_m"] == pytest.approx(room.left, abs=0.1)
+    room = world(away=1.8)
+    room.blind_after = 1  # and without it, what is further off than it was is not it
+    room.at_stop = lambda n: n == 2 and room.others.append(Sight("vase", 0.4, box_of(2.1, 0.0, 1.0, 0.75, 0.22)))
+    assert near(room)[0].observed["ended"] == "lost"
 
 
 def test_a_poor_picture_near_by_is_still_it(world):

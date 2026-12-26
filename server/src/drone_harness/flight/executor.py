@@ -436,7 +436,7 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
                  "area": ". The flight area ends here"}[end.ended]
     else:
         said = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
-        said += {"near": "", "picture": ", as near as the camera sees all of it",
+        said += {"near": "", "picture": ", as near as the camera sees it",
                  "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
     if approach.resized:
         said += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"

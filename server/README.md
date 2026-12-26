@@ -378,8 +378,11 @@ never flies there: a plan that does is sent back to the LLM once.
 - **It stops and hovers** when it no longer sees the thing, when two moves bring it no nearer, or when the vision LLM says from
   near by that it is something else. Out of sight, the LLM may plan to look for it again.
 - **Another move forgets it.** After `mf`, `ml` or the like the thing is in another direction, so `near` needs a new `find`.
-- **It stops early** where the picture would cut the thing off. The camera hardly looks down: from 1 m high, a backpack
-  on the floor is seen whole only from about 1.7 m away. Put the thing on a table, near the drone's height.
+- **It may climb or go down a little**, up to 60 cm in all and within the flight limits. The camera hardly looks up, so it climbs if the
+  picture cuts off the thing's top, or would before the drone is there. It goes down, never below 60 cm, only if it cannot see the foot of the
+  thing from the start. It stays at that height afterwards.
+- **Near by it goes on without the foot of the thing.** From 1 m high, a backpack on the floor is seen whole only from about
+  1.7 m away. From there on, its width and its top say how far it is, compared with when it was seen whole.
 - **It does not see anything else in the way.** Keep the way clear and a finger on Esc.
 
 Check the distance with the motors off before the first flight: stop the flight server, join the drone's Wi-Fi, hold the drone 1 m and
