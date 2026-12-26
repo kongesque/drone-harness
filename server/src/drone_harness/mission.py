@@ -24,13 +24,14 @@ import time
 
 from drone_harness.drone.driver import DroneError, TelloDriver
 from drone_harness.drone.pads import PAD_SIZE_M
-from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_draft, check_plan, compile_plan
+from drone_harness.flight.dsl import Envelope, Impossible, PlanError, PoseState, check_draft, check_plan, compile_plan
 from drone_harness.flight.detour import detour
 from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import MOVES, asks_to_go, doubt, doubt_question, strays
-from drone_harness.planner.llm import LLMError
+from drone_harness.planner.llm import Draft, LLMError
 from drone_harness.flight.limits import check_limits
 from drone_harness.vision.judge import Judge
+from drone_harness.vision.things import named_in
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),
@@ -673,8 +674,9 @@ class FlightSession:
         """Draft and check a plan; a refused one goes back to the model with the reason. Returns DSL, or
         None after finishing the run."""
         planner = self.planner.with_model(run.model).with_effort(run.effort)
-        task, refused, doubted, questions = run.text, None, None, 0
-        for left in reversed(range(self.plan_attempts)):
+        task, refused, doubted, questions, left = run.text, None, None, 0, self.plan_attempts
+        while left:
+            left -= 1
             if self._cancel.is_set():
                 return None
             self._update(run, phase="planning", summary="Planning…")
@@ -697,9 +699,12 @@ class FlightSession:
                     self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                      summary=f"Plan {draft.text} rejected: {exc}")
                     again, refused = refused, (draft.text, str(exc))
-                    if refused == again:  # told why, the model wrote the same plan: it would do so again
+                    if left and refused != again:  # told why, a model that writes the same plan would do so again
+                        continue
+                    if not checked or not isinstance(exc, Impossible):
                         break
-                    continue
+                    draft = Draft("question", f"I cannot fly that: {exc.why}. What should I do instead?")
+            if draft.kind == "plan":
                 if why and not doubted and left:  # asked once: it may well be the plan the operator wants
                     self.events.emit("plan.doubted", runId=run.id, dsl=draft.text, reason=why,
                                      summary=f"Plan {draft.text} sent back: {why}")
@@ -709,7 +714,7 @@ class FlightSession:
                 self.history.append({"role": "user", "content": task})
                 return draft.text
             question, options = draft.text, draft.options
-            why = doubt_question(question) if self.envelope.can_find and self.plan_attempts > 1 else None
+            why = doubt_question(question, task) if self.envelope.can_find and self.plan_attempts > 1 else None
             if why and not doubted and left:
                 self.events.emit("plan.doubted", runId=run.id, dsl=question, reason=why,
                                  summary=f"Question sent back: {why}")
@@ -736,7 +741,7 @@ class FlightSession:
                 return None
             self.events.emit("message.user", runId=run.id, text=answer["text"], summary=f"Answer: {answer['text']}")
             self.history += [{"role": "user", "content": task}, {"role": "assistant", "content": f'l("{question}");'}]
-            task, refused, doubted = answer["text"], None, None
+            task, refused, doubted, left = answer["text"], None, None, self.plan_attempts
         self.history.append({"role": "user", "content": task})
         self._finish(run, "failed", f"No valid plan after several attempts. Last problem: {refused and refused[1]}")
         return None
@@ -748,7 +753,12 @@ class FlightSession:
             raise PlanError("the reply was too long and its end is missing; write each part once, "
                             "and repeats as a loop")
         steps = compile_plan(draft.text)
-        check_plan(steps, start, self.envelope)
+        try:
+            check_plan(steps, start, self.envelope)
+        except PlanError as exc:  # "put find(thing); before it"
+            if "find(thing)" in str(exc) and (thing := named_in(request or "")):
+                raise PlanError(str(exc).replace("find(thing)", f"find({thing})")) from None
+            raise
         if request is not None:
             check_draft(steps, start.flying, request)
         return steps

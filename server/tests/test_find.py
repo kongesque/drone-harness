@@ -16,13 +16,13 @@ from drone_harness.flight.dsl import PlanError, PoseState, check_plan, compile_p
 from drone_harness.flight.executor import run_step
 from drone_harness.mission import FlightSession
 from drone_harness.planner import Planner
-from drone_harness.planner.doubts import doubt
+from drone_harness.planner.doubts import doubt, doubt_question
 from drone_harness.planner.llm import _prompt, parse_draft
 from drone_harness.vision import eyes as eyes_module
 from drone_harness.vision.colour import other_colour
 from drone_harness.vision.eyes import VIEW_DEG, Eyes, Look, Sight
 from drone_harness.vision.judge import Glance, Judge, Verdict, Viewer, part_around, read_answer, read_glance
-from drone_harness.vision.things import THINGS, names_for, thing_in, thing_named, wanted_thing
+from drone_harness.vision.things import THINGS, named_in, names_for, nearest_name, thing_in, thing_named, wanted_thing
 from drone_harness.vision.yolo import Yolo
 
 
@@ -111,6 +111,42 @@ def test_other_words_for_a_thing_name_it_as_the_model_does():
         ["backpack", "backpack", "bottle", "cup", "cell phone", "scissors"]
     assert thing_named("stapler") is None and thing_named("") is None
     assert all(thing_named(name) == name for name in THINGS)
+
+
+def test_a_slip_is_asked_about_and_not_corrected():
+    assert nearest_name("umbrela") == "umbrella" and nearest_name("stapler") is None
+    with pytest.raises(PlanError, match=r"recognise an umbrela\. .*\(is it an umbrella\?\)"):
+        compile_plan("find(umbrela)")
+
+
+def test_the_thing_that_a_request_names_is_told_to_a_plan_without_a_find(looking):
+    assert [named_in(text) for text in ("Go up to the orange cup", "I want to sit on the kitchen table", "Take me up a metre")] == \
+        ["cup", "dining table", None]
+    drone, limits, llm = looking(things={"cup": (0, 0.9)}), Envelope(), FakeLLM("tk(1);near;", "tk(1);find(cup);near;")
+    limits.can_find = True
+    session = FlightSession(drone, planner=Planner(llm, model="m", envelope=limits), envelope=limits)
+    fly(session, "Go up to my cup")
+    session.close()
+    assert "put find(cup); before it, as in tk(1);find(cup);near;" in llm.requests[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("dsl, corrected", [
+    ("find(cup);o;mr(1);", "take off first with tk(height), as in tk(1);find(cup);o;mr(1);"),
+    ("tk(1);find(cup);mr(1);ld;", "or leave it out, as in tk(1);find(cup);o;mr(1);ld;")])
+def test_a_refused_plan_is_shown_corrected(dsl, corrected):
+    limits = Envelope()
+    limits.can_find = True
+    with pytest.raises(PlanError) as refused:
+        check_plan(compile_plan(dsl), PoseState(), limits)
+    assert str(refused.value).endswith(corrected)
+
+
+@pytest.mark.parametrize("question, request_, sent_back", [
+    ("Where is your cup?", "Where is my cup?", True), ("Is the cup in the room?", "Is my cup in the room?", True),
+    ("Which cup is yours, the red one?", "Where is my cup?", False), ("How far?", "Go forward", False),
+    ("The camera cannot recognise a stapler. What else?", "Where is my stapler?", False)])
+def test_a_question_that_only_repeats_the_request_is_sent_back(question, request_, sent_back):
+    assert bool(doubt_question(question, request_)) == sent_back
 
 
 def test_a_mixed_up_name_counts_unless_it_is_wanted_for_itself():

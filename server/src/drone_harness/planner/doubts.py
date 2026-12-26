@@ -87,6 +87,8 @@ _PLACE = re.compile(r"""\s(?:on|under|behind|beside|near|by|with|next\sto|in\sfr
     (?!(?:camera|drone|room|way|left|right|ground|other|same)\b)([\w-]+)""", _flags)
 _UNKNOWN = re.compile(r"""\b(?:can't|cannot|can\snot|don't|do\snot|unable\sto|not\sable\sto)\s(?:\w+\s)?
     (?:recogni[sz]e|detect|identify|see|find|look\sfor|spot)\s(?P<what>[^.?!,;]+)""", _flags)
+_SEEKS = re.compile(r"^\W*(?:where|have\syou\sseen|did\syou\ssee|(?:is|are|do|can)\s\w+)\b", _flags)
+_ASKING = (*_OWNER, "where", "is", "are", "was", "did", "do", "does", "have", "has", "you", "me", "i", "it", "find", "see", "seen", "s", "there")
 _WAIT = re.compile(r"\b(?:wait|hover|pause|stop|stay|hold)(?:s|ing)?\b", re.I)
 
 
@@ -238,8 +240,12 @@ def _looks(request: str, steps: list[Step]) -> str | None:
     return None
 
 
-def doubt_question(question: str) -> str | None:
-    """Why a question may not be needed: it says that the camera does not know a thing that it does know."""
+def doubt_question(question: str, request: str = "") -> str | None:
+    """Why a question may not be needed: it says that the camera does not know a thing that it does know, or it only asks the
+    operator's own question back."""
+    ours, theirs = ({word for word in re.findall(r"[\w-]+", text.lower()) if word not in _ASKING} for text in (question, request))
+    if ours and ours <= theirs and _SEEKS.search(request):
+        return "that only asks the operator's own question back: they want the drone to look for it, with a find"
     unknown = _UNKNOWN.search(question.replace("\u2019", "'"))
     thing = unknown and thing_in(re.sub("['\"]", "", unknown["what"]))
     return f"the camera does recognise {a_thing(thing)}, as find({thing})" if thing else None

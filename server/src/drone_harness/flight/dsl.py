@@ -16,11 +16,20 @@ import re
 
 from drone_harness.drone.driver import MAX_MOVE_M, MIN_MOVE_M
 from drone_harness.vision.distance import ALIVE
-from drone_harness.vision.things import a_thing, thing_in, wanted_thing
+from drone_harness.vision.things import a_thing, nearest_name, thing_in, wanted_thing
 
 
 class PlanError(ValueError):
     """The plan cannot be parsed, or it leaves the allowed flight envelope."""
+
+
+class Impossible(PlanError):
+    """The plan asks for what the drone cannot do or must not. If the operator wants just that, no other plan helps:
+    `why` tells them."""
+
+    def __init__(self, message: str, why: str):
+        super().__init__(message)
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,7 @@ SKILLS: dict[str, Skill] = {s.name: s for s in [
 ]}
 
 MAX_STEPS = 200
+EXAMPLE_STEPS = 12   # a refused plan this short is shown corrected
 MAX_THINGS = 3       # to look for in one `find`
 THING_LENGTH = 60
 NEAR_REACH_M = 2.0   # as far as one `near` flies
@@ -181,7 +191,9 @@ def _parse_things(values: list[str]) -> tuple:
     for value in values:
         name = wanted_thing(value)
         if name is None:
-            raise PlanError(f"find: the camera cannot recognise {a_thing(value.lower())}")
+            why, alike = f"the camera cannot recognise {a_thing(value.lower())}", nearest_name(value)
+            raise Impossible(f"find: {why}. If that is another word for a thing on the list, write the name on the list"
+                             + (f" (is it {a_thing(alike)}?)" if alike else ""), why)
         if len(name) > THING_LENGTH:
             raise PlanError(f"find: describe a thing in at most {THING_LENGTH} characters")
         if name not in things:
@@ -282,8 +294,15 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
     # frame the plan starts in, as (x, y, yaw). The flight area holds in both.
     base = (0.0, 0.0, 0.0)
 
-    def fail(index: int, step: Step, message: str):
+    def fail(index: int, step: Step, message: str, before: str | None = None):
+        """`before`: what the plan lacks before the step. A small model copies a plan better than it follows a rule."""
+        whole = [each.rendered for each in steps]
+        if before is not None and len(whole) <= EXAMPLE_STEPS:
+            message += f", as in {''.join((*whole[:index - 1], before, *whole[index - 1:]))}"
         raise PlanError(f"Step {index} {step.rendered} {message}")
+
+    def refuse(index: int, step: Step, message: str):
+        raise Impossible(f"Step {index} {step.rendered} {message}", f"{step.rendered.rstrip(';')} {message}")
 
     def translate(forward: float, right: float):
         yaw = math.radians(s.yaw)
@@ -300,7 +319,7 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             continue
         if n == "tk":
             if not envelope.min_height_m <= a[0] <= envelope.max_height_m:
-                fail(i, step, f"needs a height between {envelope.min_height_m} and {envelope.max_height_m} m")
+                refuse(i, step, f"needs a height between {envelope.min_height_m} and {envelope.max_height_m} m")
             if not s.flying:
                 if landed and s.faces_anywhere:  # the way the new takeoff faces, and so where it flies, is not known
                     fail(i, step, "takes off again after a find: ask for that as the next request")
@@ -311,10 +330,11 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             s.flying, s.z = True, a[0]
         elif not s.flying:
             fail(i, step, "needs the drone to be flying; " + ("the plan has landed before it: land once, at the very end"
-                                                              if landed else "take off first with tk(height)"))
+                                                              if landed else "take off first with tk(height)"),
+                 None if landed else "tk(1);" if i == 1 else None)
         elif s.faces_anywhere and (n in ("mf", "mb", "ml", "mr", "flip") or n == "go" and (a[0] or a[1])):
             fail(i, step, "comes after a find, and nobody can know yet which way the drone will face then; "
-                          "put o; before it to turn back to the takeoff heading, or leave it out")
+                          "put o; before it to turn back to the takeoff heading, or leave it out", "o;")
         elif n == "find":
             if not envelope.can_find:
                 fail(i, step, "needs the drone's camera, and there is none to look with here")
@@ -324,9 +344,9 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, "needs the drone's camera, and there is none to look with here")
             if not s.found:
                 fail(i, step, "flies to what a find has faced, and there was none in this flight, or the drone has moved since: "
-                              "put find(thing); before it")
+                              "put find(thing); before it", "find(thing);")
             if alive := next((thing for thing in s.found if thing_in(thing) in ALIVE), None):
-                fail(i, step, f"would fly towards {a_thing(alive)}: the drone never flies towards people or animals")
+                refuse(i, step, f"would fly towards {a_thing(alive)}: the drone never flies towards people or animals")
             if a and not THING_TALL_M[0] <= a[0] <= THING_TALL_M[1]:
                 fail(i, step, f"takes the height of the thing itself, {THING_TALL_M[0]}–{THING_TALL_M[1]} m, or nothing")
             # It flies nowhere outside the flight area (approach.py), but where in it, nobody can know yet.
@@ -353,7 +373,7 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             s.yaw, s.faces_anywhere = 0.0, False
         elif n == "hv":
             if not 0 < a[0] <= envelope.max_hover_s:
-                fail(i, step, f"hover time must be 0–{envelope.max_hover_s:.0f} s")
+                refuse(i, step, f"hover time must be 0–{envelope.max_hover_s:.0f} s")
         elif n == "go":
             if not all(abs(v) <= MAX_MOVE_M for v in a) or all(abs(v) <= MIN_MOVE_M for v in a):
                 fail(i, step, "needs each axis within ±5 m and one axis beyond ±0.2 m")
@@ -361,19 +381,19 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             s.z += a[2]
         elif n == "flip":
             if not envelope.allow_flips:
-                fail(i, step, "is not allowed: flips are turned off in Settings, Safety")
+                refuse(i, step, "is not allowed: flips are turned off in Settings, Safety")
             if a[0] not in ("f", "b", "l", "r"):
                 fail(i, step, "direction must be f, b, l, or r")
         if n in ("mf", "mb", "ml", "mr", "flip") or n == "go" and (a[0] or a[1]):
             s.found = ()  # it is in another direction from there
         if s.flying:
             if s.z > envelope.max_height_m + 1e-6:
-                fail(i, step, f"would climb to {s.z:.2f} m, above the {envelope.max_height_m} m limit")
+                refuse(i, step, f"would climb to {s.z:.2f} m, above the {envelope.max_height_m} m limit")
             if s.z < envelope.min_height_m - 1e-6:
                 fail(i, step, f"would descend to {s.z:.2f} m; use ld to land")
             far = max(math.hypot(s.x, s.y), math.hypot(*from_start())) + s.adrift
             if far > envelope.max_radius_m + 1e-6:
-                fail(i, step, f"{'could' if s.adrift else 'would'} fly {far:.2f} m from takeoff, beyond the {envelope.max_radius_m} m limit")
+                refuse(i, step, f"{'could' if s.adrift else 'would'} fly {far:.2f} m from takeoff, beyond the {envelope.max_radius_m} m limit")
         path.append((*from_start(), s.z))
     return PlanCheck(final=s, path=path)
 
@@ -390,7 +410,9 @@ def check_draft(steps: list[Step], flying: bool, request: str = ""):
             "|" in step.args[0] or step.args[0].rstrip().endswith("?") and step.args[0].lower() not in request.lower())
         if asks and len(steps) > 1:
             raise PlanError(f"Step {i} asks a question, but the other steps would fly before it is answered; "
-                            "the plan is either commands or one question")
+                            "the plan is either commands or one question" + (
+                                ". The harness itself tells what a find saw: leave that question out"
+                                if any(each.name == "find" for each in steps[:i - 1]) else ""))
         flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
 
 
