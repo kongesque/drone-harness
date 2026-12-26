@@ -1,11 +1,9 @@
-# Drone Harness
+![Drone Harness：從上方看的紅色 RoboMaster TT，藍色格線背景（AI 修圖）](docs/images/banner.webp)
 
 [English](README.md) | 繁體中文
 
 **用平常的話說出你要做什麼。LLM 寫飛行計畫，程式檢查是否安全，
 每一步都用無人機自己的感測器核對。**
-
-![RoboMaster TT 與一張挑戰卡](docs/images/drone.jpg)
 
 用自然語言操控 DJI RoboMaster TT 無人機與內建模擬器，是碩士班期末專題。
 
