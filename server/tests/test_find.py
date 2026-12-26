@@ -707,6 +707,16 @@ def test_the_model_replans_a_search_that_found_nothing(looking):
     session.close()
 
 
+def test_a_question_after_a_search_that_found_nothing_goes_back_for_a_plan(looking):
+    drone, limits = looking(), Envelope()
+    llm = FakeLLM("tk(1);find(cup);near;mu(0.3);ld;", 'l("I could not find your cup. What should I do?");', "mu(0.3);ld;")
+    session = FlightSession(drone, planner=Planner(llm, model="m", envelope=limits), envelope=limits, strategy="llm_replan")
+    run = fly(session, "Fly to a cup, then go up 30 cm and land")
+    assert "it was a question" in llm.requests[-1]["messages"][1]["content"]
+    assert not drone.flying and "mu(0.3);" in [s["command"] for s in run["steps"]]
+    session.close()
+
+
 def test_nothing_found_lands_even_if_the_model_cannot_be_asked(looking):
     drone, limits = looking(), Envelope()
     llm = FakeLLM("tk(1);find(cup);ld;")  # and no answer after that

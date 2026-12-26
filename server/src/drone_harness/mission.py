@@ -824,6 +824,9 @@ class FlightSession:
             if flying and not self.drone.flying:  # nobody asked for another takeoff (see _may_recover)
                 return None, LANDED_MEANWHILE
             if draft.kind == "question":
+                if left and "not_seen" in report:  # the request already says how it goes on from here
+                    feedback = "it was a question. Fly the steps not flown yet, without `near;`"
+                    continue
                 return None, f"the planner asked instead: {draft.text}"
             try:
                 pose = self._pose()
