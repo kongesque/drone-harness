@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from drone_harness.flight.dsl import Envelope, PlanError, PoseState, check_plan, compile_plan, skills_for_prompt
 from drone_harness.planner.situation import situation
 from drone_harness.planner.thinking import LEVELS, nearest_level
+from drone_harness.vision.things import THINGS
 
 if TYPE_CHECKING:
     from drone_harness.planner.providers import Providers
@@ -40,10 +41,10 @@ def _prompt(name: str, envelope: Envelope, short: bool = False) -> str:
     expand to, which small models copy instead of the skill, and writes 5 m, not 5.0 m."""
     text = files("drone_harness.planner").joinpath("prompts", name).read_text(encoding="utf-8")
     offered = [f"{d:g} m" for d in (0.5, 1, 2, 3, 5) if d <= envelope.max_radius_m][-3:]
-    values = {"skills": skills_for_prompt(expansions=not short), "min_height": envelope.min_height_m,
+    values = {"skills": skills_for_prompt(expansions=not short, camera=envelope.can_find), "min_height": envelope.min_height_m,
               "max_height": envelope.max_height_m, "max_radius": envelope.max_radius_m,
               "distances": "|".join(offered),  # answers that fit in the flight area
-              "max_hover": int(envelope.max_hover_s),
+              "max_hover": int(envelope.max_hover_s), "things": ", ".join(THINGS),
               "flips": ("Flips need more than 50% battery." if envelope.allow_flips else
                         "Flips are turned off in Settings: never plan `flip`. If one is requested, ask instead.")}
     for key, value in values.items():
@@ -58,7 +59,8 @@ def _examples(envelope: Envelope) -> list[dict]:
     turns = []
     for example in json.loads(_prompt("examples.json", envelope, short=True)):
         height, (forward, right) = example.get("height_m"), example.get("position_m", (0.0, 0.0))
-        pose = PoseState(height is not None, forward, right, height or 0.0, example.get("heading_deg", 0))
+        found = (example["found"],) if "found" in example else ()
+        pose = PoseState(height is not None, forward, right, height or 0.0, example.get("heading_deg", 0), found=found)
         try:
             if parse_draft(example["plan"]).kind == "plan":
                 check_plan(compile_plan(example["plan"]), pose, envelope)
@@ -68,7 +70,7 @@ def _examples(envelope: Envelope) -> list[dict]:
         plan = re.sub(r"\|(\d+(?:\.\d+)?) m(?=[|\"])", lambda m: m[0] if float(m[1]) <= envelope.max_radius_m else "",
                       example["plan"])
         state = {"flying": pose.flying, "height_m": pose.z, "heading_deg_from_takeoff": pose.yaw,
-                 "position_m_from_takeoff": {"forward": pose.x, "right": pose.y}}
+                 "position_m_from_takeoff": {"forward": pose.x, "right": pose.y}, **({"found": found[0]} if found else {})}
         history = [{"role": "assistant", "content": plan} for plan in example.get("flown", [])]
         turns += [{"role": "user", "content": situation(example["request"], state, history)},
                   {"role": "assistant", "content": f"Parts: {example['parts']}\nPlan: {plan}"}]
@@ -202,6 +204,10 @@ class Planner:
         planner.model, planner.client = model, self.providers.client(model)
         return planner.with_effort(self.wanted)
 
+    def viewers(self) -> list:
+        """The models to show pictures to (see Providers.viewers)."""
+        return self.providers.viewers() if self.providers is not None else []
+
     def with_envelope(self, envelope: Envelope) -> Planner:
         """This planner told of other flight limits, sharing its client."""
         planner = copy.copy(self)
@@ -267,7 +273,10 @@ class Planner:
             draft = parse_draft(raw)
             draft.call = call
             return draft
-        messages = [{"role": "system", "content": _prompt("planner.txt", self.envelope, short=True)},
+        system = _prompt("planner.txt", self.envelope, short=True)
+        if self.envelope.can_find:
+            system += _prompt("find.txt", self.envelope, short=True)
+        messages = [{"role": "system", "content": system},
                     *_examples(self.envelope),
                     {"role": "user", "content": situation(task, state, history)}]
         if refused:
@@ -289,7 +298,9 @@ class Planner:
         user = f"{_context(state, history)}\n\nOriginal request:\n{task}\n\nReport:\n{json.dumps(report, indent=1)}"
         if feedback:
             user += f"\n\nYour previous recovery plan was rejected: {feedback}\nReturn a corrected plan, or `ld;`."
-        system = _prompt("recover.txt", self.envelope) + (_prompt("blocked.txt", self.envelope) if "way_ahead" in report else "")
+        system = _prompt("recover.txt", self.envelope) + (_prompt("blocked.txt", self.envelope) if "way_ahead" in report else "") + (
+            _prompt("not-found.txt", self.envelope) if "not_seen" in report else "") + (
+            _prompt("lost-sight.txt", self.envelope) if "lost_sight_of" in report else "")
         raw, call = self._complete("recover", [{"role": "system", "content": system},
                                                {"role": "user", "content": user}], max_tokens=400)
         draft = parse_draft(raw)

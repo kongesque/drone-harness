@@ -67,7 +67,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
                         help="What happens when a step fails: open_loop checks nothing (simulator only); rule_based "
                              "corrects or resends it (up to three times in the simulator when named here, else "
                              "once), then stops; llm_replan then also asks the LLM for a new "
-                             "plan, up to twice. Default: llm_replan in the simulator, rule_based on the drone")
+                             "plan, up to twice. Default: llm_replan")
     parser.add_argument("--test-short-turns", action="store_true",
                         help="Test only: cut the first turns after each takeoff short on purpose, so a recovery can "
                              "be shown. Holds for the drone this server starts on, until the server stops")
@@ -98,6 +98,18 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--speed must be 10–100 cm/s")
     args.kind = "tt" if args.drone else "sim"
     return args
+
+
+def eyes_for(camera):
+    """What `find` looks with, or None without the vision extra: then no plan may use `find`."""
+    from drone_harness.vision import Eyes, yolo
+
+    if not yolo.installed():
+        print('The drone cannot look for things: uv pip install --python .venv/bin/python -e ".[vision]"', flush=True)
+        return None
+    eyes = Eyes(camera, yolo.Yolo())
+    eyes.prepare()  # now, not at the first search: it takes seconds
+    return eyes
 
 
 def _named_for(args: argparse.Namespace, kind: str) -> tuple[bool | None, str | None, ShortTurns | None]:
@@ -139,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Flight limits: {envelope.max_height_m:g} m high, {envelope.max_radius_m:g} m out, takeoff from "
           f"{envelope.min_battery_pct}% battery, landing at {envelope.land_battery_pct}%, "
           f"{envelope.speed_cm_s} cm/s, flips {'allowed' if envelope.allow_flips else 'off'}, "
-          f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}"
+          f"drone plans {'need approval' if envelope.approve_plans else 'fly without approval'}, "
+          f"new plans after a failed step {'need approval' if envelope.approve_replans else 'fly without approval'}"
           f"{' (changed in Settings)' if saved else ''}.", flush=True)
     terminal = Terminal()
     try:
@@ -158,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         except (DroneError, OSError):
             opened.close()
             raise
+        if opened.camera is not None:
+            opened.eyes = eyes_for(opened.camera)
         return opened
 
     def new_session(drone: TelloDriver) -> FlightSession:

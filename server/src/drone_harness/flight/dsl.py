@@ -15,6 +15,8 @@ import math
 import re
 
 from drone_harness.drone.driver import MAX_MOVE_M, MIN_MOVE_M
+from drone_harness.vision.distance import ALIVE
+from drone_harness.vision.things import a_thing, thing_in, wanted_thing
 
 
 class PlanError(ValueError):
@@ -28,6 +30,7 @@ class Skill:
     args: tuple[tuple[str, type, str], ...] = ()   # (name, type, units)
     expand: object = None                          # callable -> DSL text, for high-level skills
     expansion_note: str = ""
+    needs_camera: bool = False                     # offered only when the drone has one to look with
 
     @property
     def high_level(self) -> bool:
@@ -60,6 +63,12 @@ SKILLS: dict[str, Skill] = {s.name: s for s in [
           (("forward", float, "metres"), ("right", float, "metres"), ("up", float, "metres"))),
     Skill("flip", "Flip in a direction: f, b, l, or r (needs >50% battery)", (("direction", str, "f|b|l|r"),)),
     Skill("l", "Log a message to the operator", (("message", str, "text"),)),
+    Skill("find", "Turn on the spot until the camera sees the thing, and face it. More things, in order of "
+                  "preference, are looked for in the same circle: find(blue bottle,backpack)", (("thing", str, "a name"),),
+          needs_camera=True),
+    Skill("near", "Fly towards what the last find faced, in short moves, and stop about 1 m before it. `near;` alone, "
+                  "or with how tall the thing is, if the operator says it: near(0.25)", (("height", float, "metres"),),
+          needs_camera=True),
     Skill("sq", "Fly a square clockwise", (("side", float, "metres"),),
           lambda side: f"4{{mf({side});tcw(90)}};", "4{mf(side);tcw(90)};"),
     Skill("sqccw", "Fly a square counter-clockwise", (("side", float, "metres"),),
@@ -74,6 +83,10 @@ SKILLS: dict[str, Skill] = {s.name: s for s in [
 ]}
 
 MAX_STEPS = 200
+MAX_THINGS = 3       # to look for in one `find`
+THING_LENGTH = 60
+NEAR_REACH_M = 2.0   # as far as one `near` flies
+THING_TALL_M = (0.05, 2.5)
 
 
 @dataclass(frozen=True)
@@ -142,6 +155,10 @@ def _parse_args(skill: Skill, raw: str | None) -> tuple:
             text = text[1:-1]
         return (text,)
     values = [a.strip() for a in raw.split(",")] if raw and raw.strip() else []
+    if skill.name == "find":
+        return _parse_things([v.strip("'\"") for v in values])
+    if skill.name == "near" and not values:
+        return ()
     if skill.name == "tk" and not values:
         values = ["1"]  # bare `tk` takes off to 1 m
     if len(values) != len(skill.args):
@@ -155,6 +172,21 @@ def _parse_args(skill: Skill, raw: str | None) -> tuple:
         if kind is float and not math.isfinite(parsed[-1]):
             raise PlanError(f"{skill.name}: {name} must be finite")
     return tuple(parsed)
+
+
+def _parse_things(values: list[str]) -> tuple:
+    if not 1 <= len(values) <= MAX_THINGS or not all(values):
+        raise PlanError(f"find expects 1 to {MAX_THINGS} things to look for, as in find(backpack,bottle)")
+    things = []
+    for value in values:
+        name = wanted_thing(value)
+        if name is None:
+            raise PlanError(f"find: the camera cannot recognise {a_thing(value.lower())}")
+        if len(name) > THING_LENGTH:
+            raise PlanError(f"find: describe a thing in at most {THING_LENGTH} characters")
+        if name not in things:
+            things.append(name)
+    return tuple(things)
 
 
 def compile_plan(code: str) -> list[Step]:
@@ -217,9 +249,11 @@ class Envelope:
     allow_flips: bool = False     # plans with a flip are refused unless this is on
     speed_cm_s: int = 50          # the SDK `speed` for moves
     land_battery_pct: int = 10    # in flight, the drone lands at this battery or below
-    approve_plans: bool = True    # on the drone, each plan waits for the operator; off flies checked plans at once
+    approve_plans: bool = True    # on the drone, a request's first plan waits for the operator; off flies it once checked
+    approve_replans: bool = True  # on the drone, so does each new plan after a failed step, while it hovers
     mission_pads: bool = False    # measure horizontal moves with mission pads (drone/pads.py) and correct them once
     pad_gap_m: float = 0.8        # between the facing edges of neighbouring pads, as laid out with a tape
+    can_find: bool = False        # the drone has a camera to `find` with; the session sets it, nobody chooses it
 
 
 @dataclass
@@ -229,6 +263,9 @@ class PoseState:
     y: float = 0.0
     z: float = 0.0
     yaw: float = 0.0  # degrees clockwise from the takeoff heading
+    faces_anywhere: bool = False  # on paper only: after a `find`, which ends facing whatever it found
+    adrift: float = 0.0           # on paper only: how far from (x, y) it may be, after a `near`
+    found: tuple[str, ...] = ()   # what a `find` of this flight faces, or on paper the things it may face
 
 
 @dataclass
@@ -265,17 +302,40 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
             if not envelope.min_height_m <= a[0] <= envelope.max_height_m:
                 fail(i, step, f"needs a height between {envelope.min_height_m} and {envelope.max_height_m} m")
             if not s.flying:
+                if landed and s.faces_anywhere:  # the way the new takeoff faces, and so where it flies, is not known
+                    fail(i, step, "takes off again after a find: ask for that as the next request")
                 if landed:
                     base = (*from_start(), base[2] + s.yaw)
                 s.x = s.y = s.yaw = 0.0
+                s.faces_anywhere, s.found = False, ()
             s.flying, s.z = True, a[0]
         elif not s.flying:
             fail(i, step, "needs the drone to be flying; " + ("the plan has landed before it: land once, at the very end"
                                                               if landed else "take off first with tk(height)"))
+        elif s.faces_anywhere and (n in ("mf", "mb", "ml", "mr", "flip") or n == "go" and (a[0] or a[1])):
+            fail(i, step, "comes after a find, and nobody can know yet which way the drone will face then; "
+                          "put o; before it to turn back to the takeoff heading, or leave it out")
+        elif n == "find":
+            if not envelope.can_find:
+                fail(i, step, "needs the drone's camera, and there is none to look with here")
+            s.faces_anywhere, s.found = True, a
+        elif n == "near":
+            if not envelope.can_find:
+                fail(i, step, "needs the drone's camera, and there is none to look with here")
+            if not s.found:
+                fail(i, step, "flies to what a find has faced, and there was none in this flight: put find(thing); before it")
+            if alive := next((thing for thing in s.found if thing_in(thing) in ALIVE), None):
+                fail(i, step, f"would fly towards {a_thing(alive)}: the drone never flies towards people or animals")
+            if a and not THING_TALL_M[0] <= a[0] <= THING_TALL_M[1]:
+                fail(i, step, f"takes the height of the thing itself, {THING_TALL_M[0]}–{THING_TALL_M[1]} m, or nothing")
+            # It flies nowhere outside the flight area (approach.py), but where in it, nobody can know yet.
+            s.adrift = min(s.adrift + NEAR_REACH_M,
+                           max(0.0, envelope.max_radius_m - max(math.hypot(s.x, s.y), math.hypot(*from_start()))))
+            s.faces_anywhere = True
         elif n == "ld":
             s.flying, s.z, landed = False, 0.0, True
         elif n == "rtl":
-            s.x = s.y = 0.0
+            s.x = s.y = s.adrift = 0.0
             s.flying, s.z, landed = False, 0.0, True
         elif n in ("mf", "mb", "ml", "mr", "mu", "md"):
             if not MIN_MOVE_M <= a[0] <= MAX_MOVE_M:
@@ -289,7 +349,7 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, "turns must be 1–360°")
             s.yaw = (s.yaw + (a[0] if n == "tcw" else -a[0]) + 180) % 360 - 180
         elif n == "o":
-            s.yaw = 0.0
+            s.yaw, s.faces_anywhere = 0.0, False
         elif n == "hv":
             if not 0 < a[0] <= envelope.max_hover_s:
                 fail(i, step, f"hover time must be 0–{envelope.max_hover_s:.0f} s")
@@ -308,9 +368,9 @@ def check_plan(steps: list[Step], start: PoseState, envelope: Envelope) -> PlanC
                 fail(i, step, f"would climb to {s.z:.2f} m, above the {envelope.max_height_m} m limit")
             if s.z < envelope.min_height_m - 1e-6:
                 fail(i, step, f"would descend to {s.z:.2f} m; use ld to land")
-            far = max(math.hypot(s.x, s.y), math.hypot(*from_start()))
+            far = max(math.hypot(s.x, s.y), math.hypot(*from_start())) + s.adrift
             if far > envelope.max_radius_m + 1e-6:
-                fail(i, step, f"would fly {far:.2f} m from takeoff, beyond the {envelope.max_radius_m} m limit")
+                fail(i, step, f"{'could' if s.adrift else 'would'} fly {far:.2f} m from takeoff, beyond the {envelope.max_radius_m} m limit")
         path.append((*from_start(), s.z))
     return PlanCheck(final=s, path=path)
 
@@ -331,10 +391,13 @@ def check_draft(steps: list[Step], flying: bool, request: str = ""):
         flying = step.name not in ("ld", "rtl") and (flying or step.name == "tk")
 
 
-def skills_for_prompt(expansions: bool = True) -> str:
-    """The skills, a line each; `expansions` adds the loops that sq, crc and the like stand for."""
+def skills_for_prompt(expansions: bool = True, camera: bool = False) -> str:
+    """The skills, a line each; `expansions` adds the loops that sq, crc and the like stand for, `camera` those
+    that need one."""
     lines = []
     for skill in SKILLS.values():
+        if skill.needs_camera and not camera:
+            continue
         args = ", ".join(f"{name} ({units})" for name, _, units in skill.args)
         call = f"{skill.name}({args})" if args else skill.name
         extra = f" Expands to {skill.expansion_note}" if expansions and skill.expansion_note else ""

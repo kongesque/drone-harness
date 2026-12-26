@@ -6,6 +6,8 @@ import type {
   CorrectionSource,
   Expectation,
   FailureType,
+  FindLookEvent,
+  FindVerdictEvent,
   FlightState,
   Interpretation,
   LinkId,
@@ -73,6 +75,30 @@ export interface CommandRecord {
   latencyMs?: number
 }
 
+/** One picture of a search (see FindLookEvent). */
+export type LookState = Pick<
+  FindLookEvent,
+  'look' | 'of' | 'headingDeg' | 'check' | 'image' | 'seen' | 'seenAs' | 'confidence' | 'box' | 'distanceCm'
+> & {
+  /** On a second look: what the vision LLM said of the thing in it (see FindVerdictEvent). */
+  verdict?: Pick<FindVerdictEvent, 'wanted' | 'fits' | 'what' | 'by'>
+  /** On a look of the circle: what it saw turned out to be something else. */
+  passedBy?: boolean
+}
+
+/** A look facing within this of a thing may be the one that first saw it: the camera sees about 55°. */
+const IN_VIEW_DEG = 35
+
+/** The looks once a verdict is in. It goes with the newest, and a "no" also marks the look that led there. */
+function judged(looks: LookState[], { wanted, fits, what, by, headingDeg }: FindVerdictEvent): LookState[] {
+  const away = (look: LookState) => Math.abs((((look.headingDeg - headingDeg) % 360) + 540) % 360 - 180)
+  const led = fits === false && looks.findLast((look) => look.look !== null && look.seen && away(look) <= IN_VIEW_DEG)
+  return looks.map((look, i) => {
+    if (i === looks.length - 1) return { ...look, verdict: { wanted, fits, what, by } }
+    return look === led ? { ...look, passedBy: true } : look
+  })
+}
+
 export interface TaskState {
   id: TaskId
   action: ActionSpec
@@ -90,6 +116,8 @@ export interface TaskState {
   finishedAt?: number
   safety?: { verdict: 'allowed' | 'rejected'; rule?: SafetyRule; message?: string }
   commands: CommandRecord[]
+  /** The pictures a `find` or `near` task took, in order. */
+  looks?: LookState[]
   faults: string[]
   diagnosis?: { failure: FailureType; summary: string }
   correction?: {
@@ -672,6 +700,26 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
           MAX_SERIES_POINTS,
         ),
       }))
+
+    case 'find.look':
+      return patchRun(advanced, event.runId, (run) =>
+        patchTask(run, event.taskId, (task) => ({
+          ...task,
+          looks: [
+            ...(task.looks ?? []),
+            {
+              look: event.look, of: event.of, headingDeg: event.headingDeg, check: event.check, image: event.image,
+              seen: event.seen, seenAs: event.seenAs, confidence: event.confidence, box: event.box,
+              distanceCm: event.distanceCm,
+            },
+          ],
+        })),
+      )
+
+    case 'find.verdict':
+      return patchRun(advanced, event.runId, (run) =>
+        patchTask(run, event.taskId, (task) => (task.looks?.length ? { ...task, looks: judged(task.looks, event) } : task)),
+      )
 
     case 'verify.started':
       return patchRun(advanced, event.runId, (run) => {

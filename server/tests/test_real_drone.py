@@ -127,7 +127,7 @@ def think(rig, *replies, **options):
 # ---- turns cut short on purpose ---------------------------------------------------------------------
 def test_without_the_option_nothing_is_cut(rig):
     r = rig(PLAN)
-    assert r.drone.short_turns is None and r.session.strategy == "rule_based"
+    assert r.drone.short_turns is None and r.session.strategy == "llm_replan"
     r.fly()
     wait_idle(r.session)
     assert r.session.run.result == "completed" and r.session.run.test_fault is None
@@ -136,7 +136,7 @@ def test_without_the_option_nothing_is_cut(rig):
 
 
 def test_by_the_rules_the_turn_and_its_correction_fall_short_and_the_drone_hovers(rig):
-    r = rig(PLAN, cut=ShortTurns())
+    r = rig(PLAN, strategy="rule_based", cut=ShortTurns())
     r.fly()
     wait_idle(r.session)
     run = r.session.run
@@ -233,7 +233,7 @@ def test_nothing_the_page_or_the_llm_sends_turns_it_on(rig):
     wait_idle(r.session)
     for kind in ("fault.inject", "test.short_turns", "limits.set"):
         assert r.send(kind, on=True, testShortTurns=True)[0] is False
-    assert r.drone.short_turns is None and r.session.strategy == "rule_based" and "cw 90" in r.moves()
+    assert r.drone.short_turns is None and r.session.strategy == "llm_replan" and "cw 90" in r.moves()
 
 
 # ---- waiting in the air -------------------------------------------------------------------------------
@@ -253,19 +253,32 @@ def test_the_drone_hovers_while_the_llm_thinks_and_while_the_plan_waits(rig):
     assert r.session.run.recoveries[0]["approved_by"] == "operator"
 
 
-@pytest.mark.parametrize("option", [None, False])
-def test_a_recovery_waits_for_approval_whatever_the_settings_say(rig, option):
-    r = rig(PLAN, "tcw(15);ld;", strategy="llm_replan", cut=ShortTurns())
-    r.session.set_limits({"approve_plans": False})
-    r.session._approval = option  # False: the server was started with --no-approve
+@pytest.mark.parametrize("option", [None, True])
+def test_a_recovery_waits_for_approval_also_when_the_first_plan_does_not(rig, option):
+    r = rig(PLAN, "tcw(15);ld;", cut=ShortTurns())
+    r.session.set_limits({"approve_plans": False, "approve_replans": option is None})
+    r.session._approval = option  # True: the server was started with --approve, which asks whatever Settings say
     assert r.send("run.start", instruction=REQUEST, mode="real")[0]
-    r.until(lambda: r.session.prompt, "the recovery plan")
+    if option:
+        r.approve()
+    r.until(lambda: r.events("plan.revised") and r.session.prompt, "the recovery plan")
     assert r.session.prompt["plan"] == "tcw(15);ld;" and "cw 15" not in r.moves()
     run = r.events("run.started")[-1]["runId"]
     assert r.send("plan.reject", runId=run, planId=r.events("plan.revised")[-1]["plan"]["id"])[0]
     wait_idle(r.session)
     assert r.session.run.result == "failed" and "not approved" in r.session.run.summary
     assert r.drone.flying and "cw 15" not in r.moves()
+
+
+def test_with_approve_replans_off_only_the_first_plan_waits(rig):
+    r = rig(PLAN, "mf(50);", "tcw(15);ld;", cut=ShortTurns())
+    r.session.set_limits({"approve_replans": False})
+    r.fly()
+    wait_idle(r.session)
+    assert r.session.run.result == "completed" and r.moves()[-2:] == ["cw 15", "land"]
+    assert not any(m.startswith("forward") for m in r.moves())  # 50 m away: a new plan is still checked
+    assert r.events("plan.revised")[-1]["plan"]["requiresApproval"] is False
+    assert [e["by"] for e in r.events("plan.approved")] == ["user", "auto"]
 
 
 def test_an_unanswered_recovery_plan_ends_the_run_and_the_drone_hovers(rig, monkeypatch):
@@ -509,7 +522,7 @@ def test_the_server_keeps_the_fault_to_the_drone_it_started_on(monkeypatch, tmp_
     monkeypatch.setattr(WebApp, "serve_forever", serve)
     assert cli.main(["--port", "0", "--test-short-turns"]) == 0
     cut = "the first 2 turns after each takeoff are cut to 60%"
-    assert seen == [("sim", "llm_replan", cut), ("tt", "rule_based", "None"), ("sim", "llm_replan", cut)]
+    assert seen == [("sim", "llm_replan", cut), ("tt", "llm_replan", "None"), ("sim", "llm_replan", cut)]
 
 
 # ---- a takeoff the drone never got -------------------------------------------------------------------

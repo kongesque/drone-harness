@@ -10,6 +10,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# What `find` sees with. It brings PyTorch, some gigabytes.
+vision = ["ultralytics>=8.4"]
 
 [project.scripts]
 drone-harness = "drone_harness.cli:main"
@@ -23,7 +25,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 drone_harness = ["planner/prompts/*", "eval/scenarios/*.json", "eval/scenarios/full/*.json", "eval/commit.txt",
-                 "realsim/tt_profile.json", "realsim/scenes/*.json"]
+                 "realsim/tt_profile.json", "realsim/scenes/*.json", "realsim/room/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

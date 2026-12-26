@@ -104,10 +104,12 @@ flight command until the camera's reply or 2 s, and Hold and `/kill` do not wait
 was waiting for the link when Hold came is not flown. The backend receives the camera stream on
 UDP `11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
 
-**Recovery on the drone.** By default a failed step is corrected once and then the plan stops,
-with the drone hovering. `--strategy llm_replan` lets the LLM plan the rest; that plan always
-waits for approval. While the LLM thinks or a plan waits, the drone hovers and the server's
-keepalive stops its 15-second auto-land. Esc, `/land` and `/kill` work the whole time, an answer
+**Recovery on the drone.** By default a failed step is corrected once, and then the LLM plans the
+rest. The new plan waits for your approval for up to 2 minutes, unless **Approve replans** is off in
+Settings, Safety: then it flies as soon as it passes the checks, so watch the drone until it has landed.
+With `--strategy rule_based` the plan stops instead, with the drone hovering. A recovery never starts
+the motors: after a takeoff that failed, ask again. While the LLM thinks or a plan waits, the drone
+hovers and the server's keepalive stops its 15-second auto-land. Esc, `/land` and `/kill` work the whole time, an answer
 that comes after them is thrown away, and at the landing battery the drone lands by itself, which
 ends the run. An LLM that has not answered after 10 s is reported once under the step; if it
 cannot be reached, the run ends, says so, and the drone hovers.
@@ -165,7 +167,8 @@ it is on the ground, and are kept in `runtime/limits.json`.
 | Allow flips | off | on or off | Before flight: plans with a flip are refused when off |
 | Speed | 50 cm/s | 10–100 cm/s | Sent to the drone (SDK `speed`) |
 | Land at battery | 10% | 10–50% | In flight: the drone lands instead of starting another step, or while hovering. Must stay below the takeoff minimum |
-| Approve each plan | on | on or off | On the drone: each plan waits for Approve plan. Off, plans that pass the checks fly at once, but a recovery plan still waits. The simulator never asks |
+| Approve first plan | on | on or off | On the drone: the first plan of each request waits for Approve plan. Off, it flies once it passes the checks. The simulator never asks |
+| Approve replans | on | on or off | On the drone: a new plan after a failed step waits for Approve plan while the drone hovers. Off, it flies once it passes the checks. The simulator never asks |
 
 A `--max-height`, `--max-radius` or `--speed` on the command line wins over the
 saved value, and so do `--approve` (always ask, simulator included) and
@@ -303,11 +306,11 @@ python -m drone_harness [--drone] [--host 192.168.10.1] [--port 8766]
 
    | Strategy | When a step fails |
    |---|---|
-   | `llm_replan` (simulator default) | The planner gets the request, the steps done, the failed step (expected and observed, and what is still to fly of it where the sensors can tell) and the steps left. Its plan for the rest goes through the flight-area check. Code also flies it on paper: if it does not end where the rest of the request does, it goes back once with that remark. Then it flies. At most two recoveries per run |
-   | `rule_based` (real drone default) | The plan stops. Named with `--strategy` in the simulator, the executor may first fix a step up to three times, as many tries as `llm_replan` gets |
+   | `llm_replan` (default) | The planner gets the request, the steps done, the failed step (expected and observed, and what is still to fly of it where the sensors can tell) and the steps left. Its plan for the rest goes through the flight-area check. Code also flies it on paper: if it does not end where the rest of the request does, it goes back once with that remark. Then it flies. At most two recoveries per run |
+   | `rule_based` | The plan stops. Named with `--strategy` in the simulator, the executor may first fix a step up to three times, as many tries as `llm_replan` gets |
    | `open_loop` (simulator only) | Nothing is checked, so nothing is noticed |
 
-   On the real drone a recovery plan always waits for approval. There is no recovery after
+   On the real drone a recovery plan waits for approval, unless Settings turned that off. There is no recovery after
    Hold, Land or an emergency stop, at the landing battery, without fresh telemetry, or for
    presets and `/dsl` plans. A recovery that only lands is reported as not finished.
 
@@ -320,6 +323,79 @@ The session keeps conversation history, so follow-ups like *"now come back"* wor
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
 15-second auto-land (as the toolkit does), and
 it lands itself at the landing battery (10% unless changed in Settings, Safety).
+
+## Finding things with the camera
+
+"Find my backpack. If it's not here, look for my water bottle. Then land." becomes
+`tk(1);find(backpack,bottle);ld;`. `find` turns the drone on the spot, 45° at a time, and puts the front
+camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) (medium) on this computer.
+
+- **One circle for everything named**, up to three things, the one wanted most first. The first wins as soon as
+  it is seen. The others are remembered, and the drone turns back to one if the circle ends without the first.
+- **Nothing is found on one picture.** The drone turns to face what it saw and has to see it again (50% sure).
+- **Each look is the best of up to three pictures** taken at least 0.5 s after the turn, as the video is late.
+- **An LLM checks what was found.** YOLO knows "bottle", not "blue". Once the drone faces a thing, DeepSeek gets
+  the part of the picture around it and your words, and says if it is what you asked for and what it sees.
+  `find(blue bottle)` so passes a red one by and goes on. "Something to drink" becomes `find(bottle to drink
+  from,cup to drink from)`. It takes about 0.7 s, while the drone hovers. If DeepSeek has not answered after 2.5 s, Qwen
+  3.5 2B on this computer is asked too (`ollama pull qwen3.5:2b-q4_K_M`, then reload the provider in Settings, Models). Neither needs to be turned
+  on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked.
+- **The LLM never steers.** It only says yes or no. YOLO says where the thing is, and the turns are checked as any other.
+- **It only turns.** Flying to the thing is `near`, below, and only when you ask. The way it then faces is not known beforehand, so a plan
+  with a move sideways after `find` is refused unless `o` (face the takeoff heading) comes first.
+- **It can recognise 80 things** (COCO: `vision/things.py`), also by other words: a rucksack is a backpack.
+  Anything else is refused before flight.
+- **YOLO mixes up bags.** A backpack is often called a handbag or suitcase, so for a bag any of them is looked at, and
+  the LLM decides. Without its answer the result says "a bag, most likely the backpack".
+- Nothing found is reported as a failed run, but a plan that only had to land after it still lands.
+
+The camera and the model start while the plan waits for approval, and the drone takes off only once both work. The
+pictures are shown under the step, stay with the saved mission, and are kept in full in the session folder's
+`looks/`. With **Show live camera** on, the live view also shows what the model sees during a search.
+
+### Getting closer
+
+"Get closer" after a find becomes `near;`, and "Go to my blue bottle" `find(blue bottle);near;`. "Find my bottle" alone
+never flies there: a plan that does is sent back to the LLM once.
+
+- **It stops about 1 m away**, and flies at most 2 m for one request. It never flies towards a person or an animal,
+  and stops if a person is in the way.
+- **The distance comes from the picture**: how tall the thing looks, and how tall it is. Each kind has a usual height
+  (`vision/distance.py`; a bottle 22 cm). A wrong height makes a wrong distance: a bottle half as tall is half as far
+  away. So tell it: "Get closer, it is 25 cm tall" is `near(0.25)`.
+- **No move is trusted**, as the TT flew 0.19 to 0.89 m when told 1 m. Each move is half of what is left, 20 to 50 cm, and a
+  new picture says how far the next may go. A move without a reply is not sent again before a look.
+- **It stops and hovers** when it no longer sees the thing, when two moves bring it no nearer, or when the vision LLM says from
+  near by that it is something else. Out of sight, the LLM may plan to look for it again.
+- **It stops early** where the picture would cut the thing off. The camera hardly looks down: from 1 m high, a backpack
+  on the floor is seen whole only from about 1.7 m away. Put the thing on a table, near the drone's height.
+- **It does not see anything else in the way.** Keep the way clear and a finger on Esc.
+
+Check the distance with the motors off before the first flight: stop the flight server, join the drone's Wi-Fi, hold the drone 1 m and
+then 2 m from the thing, and compare with a tape measure:
+
+```bash
+.venv/bin/python -m drone_harness.vision distance bottle --tall 0.25
+```
+
+### Setting it up
+
+It needs the `vision` extra (PyTorch, some gigabytes). A picture takes about 45 ms on a small NVIDIA card (RTX 3050)
+and about 140 ms on the processor alone, which still works. The second line
+downloads the model (45 MB) into `runtime/vision/`: do it before you join the drone's Wi-Fi, which has no internet.
+
+```bash
+uv pip install --python .venv/bin/python -e ".[vision]"
+.venv/bin/python -m drone_harness.vision
+```
+
+Without the extra, or in the plain simulator, which has no camera, `find` is not offered. Rehearse it in the
+[real-drone simulator](../docs/real-tt-simulator.md), which has one: `--scene find-backpack`. Turn mission pads
+off for a search: the video may disturb them.
+
+**Not tested on the real drone yet.** How sure the model is of your things in your room, how wide the camera
+sees (55° is from published Tello calibrations) and how late its pictures come are measured in the simulator or taken
+from others.
 
 ## Flight DSL
 
@@ -334,6 +410,8 @@ Units are metres, degrees, and seconds. Repeat with `N{...};`.
 | `mu(d)` `md(d)` | Up, down |
 | `tcw(a)` `tccw(a)` | Turn clockwise, counter-clockwise |
 | `o` | Face the takeoff heading |
+| `find(a)` `find(a,b,c)` | Turn until the camera sees `a`, or else `b` or `c`, and face it (needs the camera). Each may be described: `find(blue bottle)` |
+| `near` `near(h)` | Fly up to what the last `find` faced and stop about 1 m before it; `h` is how tall the thing is |
 | `go(f,r,u)` | Straight line: forward, right, up |
 | `hv(s)` | Hover |
 | `flip(f\|b\|l\|r)` | Flip (needs >50% battery, and flips allowed in Settings, Safety) |
@@ -409,7 +487,7 @@ Use Ctrl+C in Terminal to land and stop the server.
 | `POST /api/ui/command` | One `ClientMessage`: 202 if accepted, 409 with `reason` if not |
 | `GET /api/ui/drone` | The connected drone's latest state packet (battery, height, attitude, speed and so on), for the Drone settings page |
 | `GET /api/ui/drone/nearby` | `{"nearby": bool}`: whether this computer is on the drone's Wi-Fi. Sends nothing; always false on a custom `--host` |
-| `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable |
+| `POST /api/ui/camera/frame` | Latest real-drone JPEG, 204 while waiting for a frame, 404 in the simulator, or 503 if temporarily unavailable. During a search the header `X-Sights` lists what the model sees in it: JSON objects with `name`, `confidence` and `box` (left, top, right, bottom, from 0 to 1) |
 | `POST /api/ui/connection/test` | Grounded aircraft connection check with a result message, available in simulator and real modes |
 | `POST /api/ui/connection/camera/frame` | Live aircraft camera for the connection test |
 | `POST /api/ui/connection/camera/stop` | Ends that camera preview |
@@ -486,10 +564,13 @@ server/
     drone/camera.py            Decodes the drone's video for the UI
     drone/connection.py        Connection check for a grounded drone
     flight/dsl.py              DSL parser, skills, flight-area check
+    flight/search.py           The camera search behind `find`
+    flight/approach.py         Flying up to what was found, behind `near`
     flight/limits.py           Flight limits the web UI may change, and their ranges
     flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
     flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
+    vision/                    What `find` sees with: the watch on the video, YOLO, the things it knows, their distance, and the LLM's check
     planner/llm.py             LLM planning and recovery
     planner/providers.py       The model providers set up in the web UI, and the file that keeps them
     planner/openai_api.py      Models of any OpenAI-compatible service

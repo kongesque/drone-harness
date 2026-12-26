@@ -1,0 +1,26 @@
+{
+  "about": "The same room with a red bottle on the desk ahead and a blue one on the bedside table behind: for find(blue bottle), which has to pass the red one by.",
+  "plan": "tk(1);find(blue bottle);ld;",
+  "battery": 90,
+  "pads": false,
+  "link": "20261225",
+  "room": {
+    "panorama": "hotel-room.jpg",
+    "things": [
+      {
+        "image": "bottle-red.png",
+        "x": 1.65,
+        "y": -0.41,
+        "up": 0.42,
+        "tall": 0.25
+      },
+      {
+        "image": "bottle.png",
+        "x": -1.53,
+        "y": 1.29,
+        "up": 0.6,
+        "tall": 0.25
+      }
+    ]
+  }
+}

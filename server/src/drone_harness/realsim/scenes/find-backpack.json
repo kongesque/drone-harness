@@ -1,0 +1,25 @@
+{
+  "about": "A furnished room with a backpack on the floor behind the drone and a bottle on the desk ahead, seen by the simulated camera: for find(backpack,bottle).",
+  "plan": "tk(1);find(backpack,bottle);ld;",
+  "battery": 90,
+  "pads": false,
+  "link": "20261225",
+  "room": {
+    "panorama": "hotel-room.jpg",
+    "things": [
+      {
+        "image": "backpack.png",
+        "x": -2.2,
+        "y": 0.05,
+        "tall": 0.5
+      },
+      {
+        "image": "bottle.png",
+        "x": 1.59,
+        "y": -0.59,
+        "up": 0.47,
+        "tall": 0.25
+      }
+    ]
+  }
+}

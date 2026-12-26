@@ -10,7 +10,7 @@ passes. Write the recorded flights in [real-drone-flights.csv](real-drone-flight
 | C | Turn right 90° | `--drone` | off |
 | D | Forward 1 m | `--drone` | off |
 | E | Square over four pads | `--drone` | **on** |
-| F | Turn cut short, rules only | `--drone --test-short-turns` | off |
+| F | Turn cut short, rules only | `--drone --strategy rule_based --test-short-turns` | off |
 | G | Turn cut short, LLM recovery | `--drone --strategy llm_replan --test-short-turns` | off |
 
 ## 1. How to stop the drone
@@ -41,7 +41,7 @@ command can reach it in that time. Stay back and wait. Do not catch it.
   below 30%, and lands at 20%.)
 - On the page, **Settings, General**: **Show live camera** is **off**. Keep it off in every stage.
 - **Settings, General**: **Measure moves with pads** is **off**, except in stage E.
-- **Settings, Safety**: **Approve each plan** is **on**.
+- **Settings, Safety**: **Approve first plan** and **Approve replans** are **on**.
 
 ## 3. The two Wi-Fi adapters
 
@@ -187,7 +187,7 @@ After stage E, turn **Measure moves with pads off** again.
 Press Ctrl+C. Start again:
 
 ```bash
-.venv/bin/python -m drone_harness --drone --test-short-turns
+.venv/bin/python -m drone_harness --drone --strategy rule_based --test-short-turns
 ```
 
 The terminal must say **TEST FAULT IS ON** and `rule_based`.
@@ -212,7 +212,7 @@ The terminal must say **TEST FAULT IS ON** and `llm_replan`.
 
 - **Type:** `Take off to 1 m, turn right 90 degrees, then land`, and approve the first plan.
 - **You see:** the same short turn as in F. Then "Replan the remaining steps, LLM, 1 of 2" and a new
-  plan. The drone hovers and waits for you.
+  plan. The drone hovers and waits for you (with **Approve replans** on in Settings, Safety).
 - **Check the new plan:** a small turn to the right (about 15°), then Land.
 - **Good plan:** click **Approve plan** within 2 minutes. Be quick: the drone can drift while it waits.
 - **Strange plan:** click **Cancel**, then type `/land`.

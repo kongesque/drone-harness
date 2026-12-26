@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from drone_harness.flight.dsl import PoseState, Step
+from drone_harness.vision.things import a_thing
 
 SHAPES = {3: "triangle", 4: "square", 5: "pentagon", 6: "hexagon", 8: "octagon"}
 CIRCLE_SIDES = 9  # from here on a polygon is a circle to the operator
@@ -97,6 +98,10 @@ def _step_in_words(step: Step) -> str:
         return "flew a straight line " + " and ".join(f"{number(abs(v))} m {names[v < 0]}" for v, names in ways if v)
     if n in ("tk", "hv"):
         return f"took off to {number(a[0])} m" if n == "tk" else f"hovered {number(a[0])} s"
+    if n == "find":
+        return "looked round for " + ", or else ".join(map(a_thing, a))
+    if n == "near":
+        return "flew up to what it had found"
     return {"ld": "landed", "rtl": "flew back to the takeoff point and landed", "o": "turned to the takeoff heading",
             "flip": "flipped", "l": "wrote a message"}[n]
 

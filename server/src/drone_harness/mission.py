@@ -6,11 +6,13 @@ translates its internal event log into the React UI's event contract in
 """
 from __future__ import annotations
 
+import base64
 from collections import deque
 from collections.abc import Callable
 import csv
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from io import BytesIO
 import itertools
 import json
 import math
@@ -27,6 +29,7 @@ from drone_harness.flight.executor import ExecutionReport, execute
 from drone_harness.planner.doubts import MOVES, doubt, strays
 from drone_harness.planner.llm import LLMError
 from drone_harness.flight.limits import check_limits
+from drone_harness.vision.judge import Judge
 
 PRESETS = {
     "hop": ("Take off & land", "tk(1);hv(2);ld;"),
@@ -39,6 +42,7 @@ MAX_QUESTIONS = 2
 # correct or resend it, then the plan stops; or the rules once and then the LLM replans.
 STRATEGIES = ("open_loop", "rule_based", "llm_replan")
 MAX_RECOVERIES = 2       # recovery plans flown per run
+ENDINGS = ("ld", "rtl", "l")  # steps that only end a flight
 SAME_HEADING_DEG = 20    # places seen blocked on headings this close are parts of one thing
 # How often the rules may fix one step when rule_based is chosen in the simulator: as many tries as
 # llm_replan gets (one by the rules, then the LLM's), so comparing them compares the methods. Everywhere
@@ -56,7 +60,22 @@ LOST = "The drone does not know where it is, so it must not fly sideways: hover,
 STATE_LOG_FIELDS = ("h", "tof", "baro", "vgx", "vgy", "vgz", "pitch", "roll", "yaw", "bat", "templ", "temph",
                     "time", "mid", "x", "y", "z", "mpry")
 STATE_LOG_HEADER = ("clock", "run", "step", "flying", "height_m", "h_offset_m", *STATE_LOG_FIELDS)
+LOOK_SIZE = (400, 300)  # of the pictures a search shows; the full ones are saved in the session folder
 STATE_LOG_TAIL_S = 3.0  # recording goes on this long after a run or flight ends, to catch the landing
+
+
+def _small_picture(jpeg: bytes) -> str | None:
+    """A picture as a small `data:` address, so it stays with the events that show it. None if it cannot be read."""
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(jpeg)) as opened, BytesIO() as out:
+            picture = opened.convert("RGB")
+            picture.thumbnail(LOOK_SIZE)
+            picture.save(out, format="JPEG", quality=72)
+            return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    except OSError:
+        return None
 
 
 class Busy(RuntimeError):
@@ -98,6 +117,7 @@ class Run:
     battery_start: int | None = None  # percent
     battery_end: int | None = None
     llm_calls: list[dict] = field(default_factory=list)  # each with its time, and how it ended
+    looks: int = 0                    # pictures its searches took
     test_fault: dict | None = None    # turns cut short on purpose: what is on, and each command it changed
 
     def to_dict(self) -> dict:
@@ -152,12 +172,11 @@ class FlightSession:
                  interactive: bool = True, one_shot: bool = False, strategy: str | None = None):
         """`interactive=False` fails a run instead of waiting for an operator's answer.
         `one_shot=True` flies the first plan as drafted: no correction and no replanning.
-        `strategy` is one of STRATEGIES. None replans in the simulator and not on the real drone,
-        where it has to be asked for.
-        `require_approval=None` follows Settings (see `require_approval`)."""
+        `strategy` is one of STRATEGIES. None replans, in the simulator and on the real drone.
+        `require_approval=None` follows Settings (see `require_approval` and `approve_replans`)."""
         self.rule_fixes = SIM_RULE_FIXES if strategy == "rule_based" and drone.kind == "sim" else 1
         if strategy is None:
-            strategy = "llm_replan" if drone.kind == "sim" and not one_shot else "rule_based"
+            strategy = "rule_based" if one_shot else "llm_replan"
         if strategy not in STRATEGIES:
             raise ValueError(f"Unknown strategy {strategy!r}; choose from {', '.join(STRATEGIES)}")
         if strategy == "open_loop" and drone.kind != "sim":
@@ -167,6 +186,7 @@ class FlightSession:
         drone.on_short_turn = self._turn_cut_short
         self.planner = planner
         self.envelope = envelope or Envelope()
+        self.envelope.can_find = drone.eyes is not None  # shared with the planner, which then offers `find`
         self._limit_drone()
         self._approval = require_approval
         self.interactive = interactive
@@ -204,11 +224,18 @@ class FlightSession:
 
     @property
     def require_approval(self) -> bool:
-        """Whether each plan waits for the operator's approval. Fixed when the session was made
-        with True or False; with None, the drone asks unless Settings turned Approve plans off,
-        and the simulator never asks."""
+        """Whether a request's first plan waits for the operator's approval. Fixed when the session was
+        made with True or False; with None, the drone asks unless Settings turned it off, and the
+        simulator never asks."""
         if self._approval is None:
             return self.drone.kind == "tt" and self.envelope.approve_plans
+        return self._approval
+
+    @property
+    def approve_replans(self) -> bool:
+        """The same for a new plan after a failed step, which has its own switch in Settings."""
+        if self._approval is None:
+            return self.drone.kind == "tt" and self.envelope.approve_replans
         return self._approval
 
     # ---- requests from a UI --------------------------------------------------
@@ -511,13 +538,15 @@ class FlightSession:
 
     def _pose(self) -> PoseState:
         x, y = self.drone.position()
-        return PoseState(self.drone.flying, x, y, self.drone.height() or 0.0, self.drone.yaw() or 0.0)
+        return PoseState(self.drone.flying, x, y, self.drone.height() or 0.0, self.drone.yaw() or 0.0,
+                         found=(self.drone.found.wanted,) if self.drone.found else ())
 
     def _state_for_planner(self) -> dict:
         p = self._pose()
         return {"flying": p.flying, "height_m": round(p.z, 2), "heading_deg_from_takeoff": round(p.yaw),
                 "position_m_from_takeoff": {"forward": round(p.x, 2), "right": round(p.y, 2)},
-                "battery_percent": self.drone.battery()}
+                "battery_percent": self.drone.battery(),
+                **({"found": self.drone.found.wanted} if p.flying and p.found else {})}
 
     def _update(self, run: Run, **fields):
         with self._lock:
@@ -560,6 +589,7 @@ class FlightSession:
             # `events` is all that happened from the request on, in order: each plan, also the ones sent
             # back, the model calls, the steps, the recoveries, and Hold, Land and automatic landings.
             events = self.events.after(run.first_event - 1)
+            events = [{k: v for k, v in e.items() if k != "image"} for e in events]  # saved next to it, in looks/
             record = {**run.to_dict(), "history": self.history[-20:], "events": events}
             path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
 
@@ -730,12 +760,15 @@ class FlightSession:
             return False
         if not self.drone.telemetry_fresh:
             return False
+        if failed.not_approached and not failed.lost_sight:  # a person in the way, say: that is for the operator
+            return False
         battery = self.drone.battery()
         if self.drone.flying:
             return battery is None or battery > self.envelope.land_battery_pct
         # On the ground, only a takeoff that never happened can be tried again. Otherwise the drone
-        # came down, and nobody asked for another takeoff.
-        return failed.step.name == "tk" and (battery is None or battery >= self.envelope.min_battery_pct)
+        # came down, and nobody asked for another takeoff. Nor does the real one start its motors again
+        # for a recovery: someone may be reaching for it, and the plan may not need approval.
+        return self.drone.kind != "tt" and failed.step.name == "tk" and (battery is None or battery >= self.envelope.min_battery_pct)
 
     def _blocked_before(self) -> list[str]:
         """Where the way was blocked earlier on this heading, seen from the drone. The first is on the plan's line."""
@@ -760,6 +793,8 @@ class FlightSession:
                                 "already_corrected_once": bool(failed.corrected), "already_sent_twice": bool(failed.resent),
                                 "still_to_fly_of_it": {None: "not known", "": "nothing"}.get(failed.left, failed.left)},
                 **({"position": f"lost. {LOST}"} if failed.lost else {}),
+                **({"not_seen": list(failed.step.args)} if failed.found_nothing else {}),
+                **({"lost_sight_of": self.drone.found.wanted} if failed.lost_sight and self.drone.found else {}),
                 **({"way_ahead": f"something is in the way {failed.blocked:.2f} m ahead"}
                    if failed.blocked is not None else {}),
                 **({"blocked_before": before} if failed.blocked is not None and (before := self._blocked_before())
@@ -794,6 +829,8 @@ class FlightSession:
                 steps = self._check_reply(draft, pose, run.text)
                 if lost and any(step.name in (*MOVES, "rtl", "flip") for step in steps):
                     raise PlanError(f"The position is lost. {LOST}")
+                if self.drone.kind == "tt" and any(step.name == "tk" for step in steps):  # see _may_recover
+                    raise PlanError("a recovery plan must not take off: finish in the air, or land")
             except PlanError as exc:
                 self.events.emit("plan.rejected", runId=run.id, dsl=draft.text, reason=str(exc),
                                  summary=f"Recovery plan {draft.text} rejected: {exc}")
@@ -819,9 +856,9 @@ class FlightSession:
         return dsl, ""
 
     def _recover(self, run: Run, done: list, failed, remaining: list, kept: int) -> tuple[list | None, str]:
-        """Get a recovery plan, from the LLM or for a blocked way by the rules, and, on the real drone or
-        wherever plans need approval, the operator's approval of it. The new steps replace the run's after
-        the first `kept` (the last of those failed). Its steps, or None and why the run ends here."""
+        """Get a recovery plan, from the LLM or for a blocked way by the rules, and the operator's approval of it
+        if replans need that. The new steps replace the run's after the first `kept` (the last of those
+        failed). Its steps, or None and why the run ends here."""
         attempt, by_rule = len(run.recoveries) + 1, self.strategy == "rule_based"
         flown = kept - (run.recoveries[-1]["after_step"] if run.recoveries else 0)
         report = self._failure_report(run, done, failed, remaining)
@@ -843,8 +880,7 @@ class FlightSession:
         if dsl is None:
             return None, why
         steps = compile_plan(dsl)
-        entry["plan"] = dsl
-        ask = self.require_approval or self.drone.kind == "tt"  # a recovery never flies the real drone unseen
+        entry["plan"], ask = dsl, self.approve_replans
         self._update(run, steps=[*run.steps[:kept], *({"command": s.rendered, "status": "pending", "reason": ""}
                                                        for s in steps)])
         self.events.emit("recovery.planned", runId=run.id, attempt=attempt, dsl=dsl, kept=kept, requiresApproval=ask,
@@ -892,13 +928,41 @@ class FlightSession:
             "run.started", runId=run.id, instruction=text, source=source, model=run.model, effort=run.effort,
             test_fault=str(cut) if cut is not None else None, summary=f"New request: {text}")["seq"]
         known = len(self.history)
-        done = self._carry_out(run, text, source, dsl)
+        if self.drone.eyes is not None:
+            self.drone.eyes.judge = self._judge(run)
+        try:
+            done = self._carry_out(run, text, source, dsl)
+        finally:
+            if self.drone.eyes is not None:
+                self.drone.eyes.close()
         # The request is in the history from its first question or its plan on, so how it ended has to be
         # too: the planner would take a plan that was not approved for a flown one.
         if len(self.history) > known:
             flown = "".join(r.step.rendered for r in done) or "nothing"
             self.history.append({"role": "assistant",
                                  "content": f"Executed: {flown}. Outcome: {run.result}. {run.summary}"})
+
+    def _judge(self, run: Run):
+        """What a search asks if it found the right thing (vision/judge.py), or None without a model to ask."""
+        viewers = self.planner.viewers() if self.planner is not None else []
+        if not viewers:
+            return None
+
+        def heard(viewer, ms: int, answer):
+            if isinstance(answer, Exception):
+                run.llm_calls.append({"purpose": "look", "model": viewer.model, "latency_ms": ms, "outcome": "error",
+                                      "error": str(answer)})
+                return
+            usage = getattr(answer, "usage", None)
+            run.llm_calls.append({"purpose": "look", "model": viewer.model, "latency_ms": ms, "outcome": "ok",
+                                  "prompt_tokens": getattr(usage, "prompt_tokens", None),
+                                  "completion_tokens": getattr(usage, "completion_tokens", None)})
+        judge = Judge(viewers, heard)
+
+        def ask(*about):
+            with self.drone.real_time():
+                return judge(*about)
+        return ask
 
     def _carry_out(self, run: Run, text: str, source: str, dsl: str | None) -> list:
         """Plan, check, approve and fly a request, and finish its run. The results of the steps that went well."""
@@ -923,6 +987,9 @@ class FlightSession:
         self._update(run, plan=dsl, steps=[{"command": s.rendered, "status": "pending", "reason": ""} for s in steps])
         self.events.emit("plan.created", runId=run.id, dsl=dsl, tasks=[s.rendered for s in steps],
                          summary=f"Plan: {dsl}")
+        searches = any(s.name in ("find", "near") for s in steps)
+        if searches:
+            self.drone.eyes.open()  # the video and the model take seconds to start: while the plan is read
         if self.require_approval:
             answer = self._ask(run, "approval", "Nothing flies until you approve.", plan=dsl)
             if not answer or not answer.get("approve"):
@@ -931,6 +998,14 @@ class FlightSession:
                 return []
         self.events.emit("plan.approved", runId=run.id, by="operator" if self.require_approval else "auto",
                          summary="Plan approved" if self.require_approval else "Plan approved automatically")
+        if searches:
+            problem = self.drone.eyes.wait_ready(self._cancel)
+            if problem:  # a search that cannot see is not worth a takeoff
+                stopped = self._cancel.is_set()
+                self._finish(run, "cancelled" if stopped else "failed", (
+                    "" if stopped else f"The camera is not ready: {problem}. ") + (
+                    self._whereabouts() if self.drone.flying else NOTHING_FLOWN))
+                return []
         self._blocks = []
         done: list = []      # results of the steps flown so far that went well
         base, tries, why = 0, 0, ""
@@ -938,7 +1013,10 @@ class FlightSession:
             report = self._fly(run, steps, base)
             done += [r for r in report.results if r.ok]
             failed = report.failed
-            if failed is None or not self._may_recover(run, failed):
+            if failed is None:
+                break
+            if not self._may_recover(run, failed):
+                self._just_end(run, failed, steps[len(report.results):], base + len(report.results))
                 break
             if tries == MAX_RECOVERIES:
                 why = f"no more than {MAX_RECOVERIES} recoveries are tried"
@@ -947,19 +1025,30 @@ class FlightSession:
             flown = len(report.results)
             recovery, why = self._recover(run, done, failed, steps[flown:], base + flown)
             if recovery is None:
+                self._just_end(run, failed, steps[flown:], base + flown)
                 break
             wanted = [failed.step, *steps[flown:]]
             base, steps = base + flown, recovery
             if self._gave_up(wanted, recovery):
-                why = "the planner chose to land instead of finishing"
-        self._close_run(run, report, base, tries, why)
+                why = (f"{failed.reason[0].lower()}{failed.reason[1:]}" if failed.found_nothing or failed.not_approached else
+                       "the planner chose to land instead of finishing")
+        self._close_run(run, report, done, base, tries, why)
         return done
+
+    def _just_end(self, run: Run, failed, rest: list, base: int):
+        """Finding nothing is an answer, not a fault: a plan that only had to land after it still does. So it does
+        when the drone may not fly up to what it found."""
+        if ((failed.found_nothing or failed.not_approached) and rest and all(s.name in ENDINGS for s in rest) and self.drone.flying
+                and not self._cancel.is_set()):
+            self._fly(run, rest, base)
 
     def _fly(self, run: Run, steps: list, base: int) -> ExecutionReport:
         """Fly `steps`, which are the run's steps from number `base` on."""
         self._update(run, phase="executing", summary="Flying…")
 
         def on_event(kind, **data):
+            if kind == "find.look":
+                data = self._keep_look(run, data)
             if data.get("index") is not None:
                 index = data["index"] = data["index"] + base
                 with self._lock:
@@ -979,14 +1068,27 @@ class FlightSession:
         return execute(self.drone, steps, cancel=self._cancel, emit=on_event, check=self.strategy != "open_loop",
                        fixes=self.rule_fixes)
 
+    def _keep_look(self, run: Run, data: dict) -> dict:
+        """Save a search's picture in the session folder, and give its event a small one to show."""
+        jpeg = data.pop("image")
+        run.looks += 1
+        if self.folder is not None:
+            path = self.folder / "looks" / f"run_{run.id:03d}_{run.looks:02d}.jpg"
+            try:
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(jpeg)
+                data["file"] = f"looks/{path.name}"
+            except OSError:  # a full disk must not stop a flight
+                pass
+        return {**data, "image": _small_picture(jpeg)}
+
     @staticmethod
     def _gave_up(wanted: list, recovery: list) -> bool:
         """Whether a recovery plan only lands although more than a landing was left to fly."""
-        ending = ("ld", "rtl", "l")
-        return all(s.name in ending for s in recovery) and any(s.name not in ending for s in wanted)
+        return all(s.name in ENDINGS for s in recovery) and any(s.name not in ENDINGS for s in wanted)
 
-    def _close_run(self, run: Run, report: ExecutionReport, base: int, tries: int, why: str):
-        """End a run whose steps were flown. `why` says why the LLM did not get it finished."""
+    def _close_run(self, run: Run, report: ExecutionReport, done: list, base: int, tries: int, why: str):
+        """End a run whose steps were flown. `done` are the results that went well. `why` says why the LLM did not get it finished."""
         if report.success and not why:
             unverified = sum(s["status"] == "unverified" for s in run.steps)
             # The outcome is shown on its own, so the summary says only what it adds.
@@ -997,13 +1099,16 @@ class FlightSession:
             if self.strategy == "open_loop":
                 note = " Open loop: no step was checked."
             recovered = f" A failed step was replanned {'once' if tries == 1 else f'{tries} times'}." if tries else ""
-            summary = ("The drone is hovering, ready for your next command." if self.drone.flying
-                       else "The drone has landed.") + recovered + note
+            found = [f"{r.reason}. " for r in done if r.step.name in ("find", "near")]
+            summary = "".join(found) + ("The drone is hovering, ready for your next command." if self.drone.flying
+                                        else "The drone has landed.") + recovered + note
             self._finish(run, "completed", summary)
             return
         failed = report.failed
         if self._cancel.is_set() or (failed is not None and failed.status == "cancelled"):
             summary, result = "", "cancelled"  # the outcome, "Stopped", is shown on its own
+        elif failed is not None and (failed.found_nothing or failed.not_approached):
+            summary, result = f"{failed.reason}. " + (f"{why[0].upper()}{why[1:]}. " if why else ""), "failed"
         elif failed is None:
             summary, result = f"Not finished: {why}. ", "failed"
         else:

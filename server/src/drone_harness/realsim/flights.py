@@ -27,6 +27,10 @@ from drone_harness.mission import FlightSession
 from drone_harness.realsim.logs import SIMULATED_MARK
 from drone_harness.realsim.scenes import Scene
 from drone_harness.realsim.tello import RealTello
+from drone_harness.vision import Eyes, yolo
+
+
+MODEL = yolo.Yolo()  # one for all the flights at once; it loads at the first search
 
 
 @dataclass
@@ -110,6 +114,8 @@ def _session(mission: Mission, tello, folder: Path, kind: str = "tt") -> FlightS
                         land_battery_pct=20, mission_pads=mission.pads, pad_gap_m=mission.pad_gap_m)
     drone = TelloDriver(tello, kind=kind, speed_cm_s=mission.speed_cm_s)
     drone.connect()
+    if getattr(tello, "video", None) is not None:
+        drone.eyes = Eyes(drone.camera, MODEL)
     if mission.short_turns:
         drone.short_turns = ShortTurns(Fault("short", TURNS, times=2, amount=0.6))
     return FlightSession(drone, planner=None, envelope=envelope, require_approval=True, runtime_dir=folder,

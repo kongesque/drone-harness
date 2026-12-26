@@ -54,6 +54,9 @@ _WAYS = {"right": re.compile(r"\bright(?:wards?)?\b(?!\s(?:now|away|after|there|
 _RULED_OUT = re.compile(r"""\b(?:not|don't|never|without|instead\sof|rather\sthan|at\smost|below|under|within|
     (?:more|less|higher|lower|longer|further|farther)\sthan)\b .*? (?=[,;:]|\.(?!\d)|\b(?:and|but|then)\b|$)""", _flags)
 _ALONG = re.compile(r"\b(?:forwards?|ahead|backwards?)\b", re.I)
+_CLOSER = re.compile(r"\b(?:closer|nearer|approach(?:es|ing)?)\b", re.I)
+_GO_TO = re.compile(r"""\b(?:closer|nearer|near|close|approach\w*|towards?|reach|visit|
+    (?:go|fly|move|come|get|head|travel|bring|take|continue)\b[^.;]*?\b(?:to|at|over|up|there|it))\b""", _flags)
 _EITHER_WAY = re.compile(r"""\bside(?:ways|step)\b | \bto\s(?:the|one)\sside\b |
     \b(?:turn|rotate|yaw|spin)\s(?:by\s)?(?!180|360)\d+\s?deg""", _flags)
 _HOW = {"right": "mr flies right; tcw, sq and crc turn right", "left": "ml flies left; tccw, sqccw and crcccw turn left",
@@ -154,11 +157,21 @@ def _direction(request: str, steps: list[Step], start: PoseState, poses: list[Po
              "left": any(s.name in ("ml", "tccw") or s.name == "go" and s.args[1] < 0 for s in steps),
              "up": any(b > (a or 0) for a, b in zip(heights, heights[1:])),
              "down": any(a is not None and b < a for a, b in zip(heights, heights[1:]))}
-    if _ALONG.search(request) and not any(s.name in (*MOVES, "rtl") for s in steps):
+    if _ALONG.search(request) and not any(s.name in (*MOVES, "rtl", "find", "near") for s in steps):
         return f"the request says {_ALONG.search(request).group().lower()}, and nothing in it flies there: use mf or mb"
     for way, opposite in _OPPOSITE.items():
         if _WAYS[way].search(request) and not flown[way] and flown[opposite]:
             return f"the request says {way}, and it only goes {opposite}: {_HOW[way]}"
+    return None
+
+
+def _towards(request: str, steps: list[Step]) -> str | None:
+    """A drone that only had to find something must not fly at it."""
+    if any(step.name == "near" for step in steps):
+        return None if _GO_TO.search(_RULED_OUT.sub("", request)) else (
+            "near flies towards the thing, and the request does not ask for that: leave near out")
+    if _CLOSER.search(_RULED_OUT.sub("", request)) and not any(step.name in MOVES for step in steps):
+        return "the request asks to get closer, and nothing in it does: near flies up to what a find has faced"
     return None
 
 
@@ -205,6 +218,7 @@ def _size(request: str, steps: list[Step], start: PoseState, poses: list[PoseSta
     request = _RULED_OUT.sub("", request)
     flown = {"deg": _amounts(steps, _TURNS), "s": _amounts(steps, ("hv",)),
              "m": _amounts(steps, ("mf", "mb", "ml", "mr", "mu", "md"))}
+    flown["m"] |= {tall for s in steps if s.name == "near" for tall in s.args}
     flown["m"] |= {abs(v) for s in steps if s.name == "go" for v in (*s.args, math.hypot(*s.args))}
     flown["m"] |= {start.z} | {pose.z for pose in poses} | {abs(pose.z - start.z) for pose in poses}
     flown["m"] |= {math.dist((pose.x, pose.y), spot) for pose in poses for spot in ((0.0, 0.0), (start.x, start.y))}
@@ -253,7 +267,7 @@ def doubt(task: str, steps: list[Step], start: PoseState, history: list[dict], e
         return None
     poses = _poses(steps, start, envelope)
     found = (_landing(request, steps, start, poses, earlier), _return(request, steps, start, poses),
-             _direction(request, steps, start, poses), _side(request, steps, earlier), _shape(request, steps),
+             _direction(request, steps, start, poses), _towards(request, steps), _side(request, steps, earlier), _shape(request, steps),
              _each(request, steps), _size(request, steps, start, poses, earlier))
     return "; ".join(filter(None, found)) or None
 

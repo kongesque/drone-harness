@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from drone_harness.flight.dsl import Envelope
 from drone_harness.paths import ROOT
+from drone_harness.vision.judge import Viewer
 
 from . import llm, ollama as ollama_api
 from .ollama import OllamaClient, OllamaError, OllamaUnreachable, is_local
@@ -37,6 +38,10 @@ PRESETS = (
     ("ollama", "Ollama", ollama_api.DEFAULT_URL, False),
     ("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1", False),
 )
+# Models that see pictures, for the check of what `find` found, in the order they are asked: (provider, model, name).
+# Of 34 questions about simulated pictures ("is it a red bottle?") DeepSeek had 34 right in 0.7 s each, and of 26
+# Qwen 3.5 2B on this computer had 25 in 0.3 s. Gemma 4 E2B said no to most things.
+VIEWERS = (("deepseek", "deepseek-flash", "DeepSeek"), ("ollama", "qwen3.5:2b-q4_K_M", "Qwen"))
 OTHER = "other"         # any other OpenAI-compatible service, with a name and address of its own
 
 # Models that cannot plan a flight: they make sound, pictures or numbers.
@@ -267,10 +272,19 @@ class Providers:
             found = self._of(model)
             if found is None:
                 raise ValueError(f"Model {model!r} is not available. Turn it on in Settings, Models.")
-            provider = found[0]
-            if provider.id not in self._clients:
-                self._clients[provider.id] = self._connect(provider)
-            return self._clients[provider.id]
+            return self._client_of(found[0])
+
+    def _client_of(self, provider: Provider):
+        if provider.id not in self._clients:
+            self._clients[provider.id] = self._connect(provider)
+        return self._clients[provider.id]
+
+    def viewers(self) -> list[Viewer]:
+        """The models to show pictures to, the one to ask first in front. They need not be turned on: that is for
+        the models that plan."""
+        with self._lock:
+            return [Viewer(name, model, self._client_of(p)) for provider, model, name in VIEWERS
+                    for p in self.providers if p.id == provider and p.ready and any(m.id == model for m in p.models)]
 
     def _connect(self, provider: Provider):
         key = provider.key

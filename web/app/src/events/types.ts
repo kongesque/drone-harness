@@ -42,8 +42,10 @@ export interface SafetyLimits {
   speedCmS?: number
   /** In flight the drone lands at this battery or below. Always under `minBatteryPct`. */
   landBatteryPct?: number
-  /** On the drone, each plan waits for `plan.approve`. Off, checked plans fly at once. */
+  /** On the drone, a request's first plan waits for `plan.approve`. Off, it flies once checked. */
   approvePlans?: boolean
+  /** The same for a new plan after a failed step, while the drone hovers. */
+  approveReplans?: boolean
   /** Horizontal moves are measured by mission pads, and corrected once, when a pad is in view at both ends. */
   missionPads?: boolean
   /** The gap between neighbouring mission pads, edge to edge, 10–280 cm. */
@@ -95,6 +97,10 @@ export type ActionSpec =
   | { kind: 'face_takeoff' }
   | { kind: 'flip'; direction: HorizontalDirection }
   | { kind: 'say'; text: string }
+  /** Turn on the spot until the camera sees one of these, the first one wanted most, and face it. */
+  | { kind: 'find'; things: string[] }
+  /** Fly up to what the last `find` faced, and stop about 1 m before it. `tallCm`: its height, if the operator told it. */
+  | { kind: 'near'; tallCm?: number }
   | { kind: 'hover'; seconds: number }
   | { kind: 'abort' }
 
@@ -154,6 +160,8 @@ export type FailureType =
   | 'telemetry_stale'
   | 'rejected'
   | 'persistent'
+  /** A search went all the way round and did not see what it looked for. */
+  | 'not_found'
   | 'unknown'
 
 export type CorrectionKind =
@@ -443,6 +451,55 @@ export interface TruthSampleEvent extends Base {
   rollDeg?: number
 }
 
+/**
+ * One picture of a `find` task, and what the vision model saw in it of the things looked for. Or of a `near` task: then
+ * `look` counts the stops on the way, and `of` is 0, since nobody knows how many there will be.
+ */
+export interface FindLookEvent extends Base {
+  type: 'find.look'
+  runId: RunId
+  taskId: TaskId
+  /** Its place in the circle, 1 to `of`. Null for a second look at something already seen once. */
+  look: number | null
+  of: number
+  /** Clockwise from the takeoff heading. */
+  headingDeg: number
+  /** A second look, to be sure: nothing counts as found on one picture. */
+  check: boolean
+  /** A small JPEG as a `data:` address, so a saved mission still shows it. Null if it could not be read. */
+  image: string | null
+  /** The thing seen. This, `confidence` (0 to 1) and `box` are left out when none was. */
+  seen?: string
+  /** What the model called it, when that is a thing it mixes `seen` up with: a "handbag" for a backpack. */
+  seenAs?: string
+  confidence?: number
+  /** Left, top, right, bottom, each from 0 to 1 across the picture. */
+  box?: [number, number, number, number]
+  /** About how far off it is, worked out from how tall it looks. Left out if that cannot be told. */
+  distanceCm?: number
+}
+
+/**
+ * What a vision LLM says of the thing in the newest `find.look`, which the drone then faces: whether it is what was
+ * asked for. One that is not is passed by, and the search goes on.
+ */
+export interface FindVerdictEvent extends Base {
+  type: 'find.verdict'
+  runId: RunId
+  taskId: TaskId
+  /** As the plan names it: "blue bottle". */
+  wanted: string
+  /** Null when no model answered: then what was seen counts as found, unchecked. */
+  fits: boolean | null
+  /** What the model sees, in its own words. Empty without an answer. */
+  what: string
+  /** The model's name for the operator: "DeepSeek". Empty without an answer. */
+  by: string
+  latencyMs: number
+  /** Where the thing is, clockwise from the takeoff heading. */
+  headingDeg: number
+}
+
 export interface VerifyStartedEvent extends Base {
   type: 'verify.started'
   runId: RunId
@@ -522,6 +579,8 @@ export type UiEvent =
   | FaultInjectedEvent
   | TelemetrySampleEvent
   | TruthSampleEvent
+  | FindLookEvent
+  | FindVerdictEvent
   | VerifyStartedEvent
   | VerifyResultEvent
   | DiagnosisCreatedEvent

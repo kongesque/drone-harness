@@ -197,6 +197,8 @@ class TelloDriver:
         self.trail: deque[tuple[float, float, float]] = deque(maxlen=2400)
         self.notices: deque[str] = deque(maxlen=20)
         self.camera = TelloCamera(self._send_camera, tello.get_udp_video_address) if kind == "tt" else None
+        self.eyes = None                      # what `find` looks with (vision.Eyes); the server sets it
+        self.found = None                     # what the last `find` of this flight faced (flight.search.Target)
 
     # ---- construction --------------------------------------------------------
     @classmethod
@@ -268,6 +270,8 @@ class TelloDriver:
                 self.land()
         except DroneError as exc:
             self.notices.append(f"Landing on shutdown failed: {exc}")
+        if self.eyes is not None:
+            self.eyes.close()
         if self.camera is not None:
             self.camera.close()
         self.led(0, 0, 0)
@@ -468,6 +472,7 @@ class TelloDriver:
             self._x = self._y = 0.0
             self.trail.clear()
         self._yaw_ref = float(self.tello.get_yaw())
+        self.found = None  # its heading was in the frame of the flight before
         self._start_pads()
         if cancel is not None and cancel.is_set():
             raise DroneError("Stopped by the operator before the takeoff")
@@ -801,6 +806,14 @@ class TelloDriver:
             if round(height + up, 2) < round(self.min_height_m - FLOOR_MARGIN_M, 2):
                 raise DroneError(f"Descending {-up:.2f} m from {height:.2f} m would end too near the ground "
                                  f"(the lowest height is {self.min_height_m:g} m)")
+
+    def in_area(self, forward: float) -> bool:
+        """Whether a move forward would be sent, by the flight area."""
+        try:
+            self._check_radius(forward, 0.0)
+        except DroneError:
+            return False
+        return True
 
     def _check_radius(self, forward: float, right: float):
         """Refuse a move that would end outside the flight area and further out than it began, by the

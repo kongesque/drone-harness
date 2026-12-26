@@ -23,6 +23,16 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   stopped: 'Stopped',
 }
 
+/** How far off the thing in a picture is: "1.5 m". */
+export const distanceOf = (look: { distanceCm?: number } | undefined) =>
+  look?.distanceCm ? `${(look.distanceCm / 100).toFixed(1)} m` : undefined
+
+/** "a backpack", "an umbrella", "scissors". */
+export function aThing(name: string): string {
+  if (name === 'skis' || name === 'scissors') return name
+  return `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`
+}
+
 /** Plain-language description of an action, for the task details. */
 export function describeAction(action: ActionSpec): string {
   switch (action.kind) {
@@ -58,6 +68,10 @@ export function describeAction(action: ActionSpec): string {
       return `Flip ${action.direction}`
     case 'say':
       return `Tell the operator: ${action.text}`
+    case 'find':
+      return `Turn round until the camera sees ${action.things.map(aThing).join(', or else ')}`
+    case 'near':
+      return `Fly up to it in short moves and stop about 1 m away${action.tallCm ? ` (it is ${action.tallCm} cm tall)` : ''}`
     case 'hover':
       return `Hover for ${action.seconds} s`
     case 'abort':
@@ -74,6 +88,7 @@ export const FAILURE_LABEL: Record<FailureType, string> = {
   telemetry_stale: 'Telemetry stale',
   rejected: 'Rejected by the safety layer',
   persistent: 'Persistent failure',
+  not_found: 'Not found',
   unknown: 'Unknown failure',
 }
 

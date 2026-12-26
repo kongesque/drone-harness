@@ -29,11 +29,12 @@ def test_a_change_applies_is_announced_and_is_kept(app):
     changed = next(e for e in events if e["type"] == "limits.changed")
     assert changed["limits"] == {"maxAltitudeCm": 150, "maxRadiusCm": 500, "minBatteryPct": 40, "speedCmS": 50,
                                  "landBatteryPct": 10, "padGapCm": 80, "allowFlips": False,
-                                 "approvePlans": True, "missionPads": False}
+                                 "approvePlans": True, "approveReplans": True, "missionPads": False}
     assert events[0]["limits"]["maxAltitudeCm"] == 250  # what was true then stays in the log
     assert load_limits(app.limits_file) == {"max_height_m": 1.5, "max_radius_m": 5.0, "min_battery_pct": 40,
                                             "speed_cm_s": 50, "land_battery_pct": 10, "pad_gap_m": 0.8,
-                                            "allow_flips": False, "approve_plans": True, "mission_pads": False}
+                                            "allow_flips": False, "approve_plans": True, "approve_replans": True,
+                                            "mission_pads": False}
 
 
 def run_to_the_end(app, text) -> list[dict]:
@@ -98,10 +99,11 @@ def test_a_spacing_saved_from_centre_to_centre_becomes_the_gap(tmp_path):
 
 def test_units_round_trip():
     envelope = Envelope(max_height_m=1.5, max_radius_m=7, min_battery_pct=30, allow_flips=True, speed_cm_s=30,
-                        land_battery_pct=15, approve_plans=False, mission_pads=True, pad_gap_m=0.75)
+                        land_battery_pct=15, approve_plans=False, approve_replans=False, mission_pads=True, pad_gap_m=0.75)
     assert parse_limits(ui_limits(envelope)) == {"max_height_m": 1.5, "max_radius_m": 7.0, "min_battery_pct": 30,
                                                  "speed_cm_s": 30, "land_battery_pct": 15, "pad_gap_m": 0.75,
-                                                 "allow_flips": True, "approve_plans": False, "mission_pads": True}
+                                                 "allow_flips": True, "approve_plans": False, "approve_replans": False,
+                                                 "mission_pads": True}
 
 
 def test_speed_landing_battery_and_flips_apply_to_the_drone(app):
@@ -139,7 +141,7 @@ def test_the_landing_battery_stays_below_the_takeoff_minimum(app, message):
 
 @pytest.mark.parametrize("message", [{"speedCmS": 5}, {"speedCmS": 101}, {"landBatteryPct": 60},
                                      {"allowFlips": "yes"}, {"allowFlips": 1}, {"approvePlans": "no"},
-                                     {"approvePlans": 0}, {"missionPads": 1}, {"padGapCm": 9},
+                                     {"approvePlans": 0}, {"approveReplans": "no"}, {"missionPads": 1}, {"padGapCm": 9},
                                      {"padGapCm": 281}])
 def test_new_settings_outside_their_ranges_are_refused(app, message):
     accepted, reason = app.set_limits(message)
@@ -203,8 +205,10 @@ def test_plans_on_the_drone_fly_at_once_with_approval_off(tmp_path):
         assert next(e for e in events if e["type"] == "run.finished")["outcome"] == "success"
         assert "takeoff" in app.session.drone.tello.log
         assert load_limits(path)["approve_plans"] is False
-        assert app.set_limits({"approvePlans": True}) == (True, None)
-        assert app.session.require_approval
+        assert app.session.approve_replans  # its own switch
+        assert app.set_limits({"approvePlans": True, "approveReplans": False}) == (True, None)
+        assert app.session.require_approval and not app.session.approve_replans
+        assert load_limits(path)["approve_replans"] is False
     finally:
         app.session.close()
         app.bridge.close()
@@ -226,12 +230,12 @@ def test_plans_off_limits_are_still_refused_with_approval_off():
 @pytest.mark.parametrize("given, asks", [(True, True), (False, False)])
 def test_the_command_line_wins_over_the_approval_setting(given, asks):
     for approve in (True, False):
-        session = drone(require_approval=given, envelope=Envelope(approve_plans=approve))
-        assert session.require_approval is asks
+        session = drone(require_approval=given, envelope=Envelope(approve_plans=approve, approve_replans=approve))
+        assert session.require_approval is session.approve_replans is asks
         session.close()
 
 
 def test_the_simulator_never_asks(sim_drone):
     session = FlightSession(sim_drone, require_approval=None)
-    assert not session.require_approval
+    assert not session.require_approval and not session.approve_replans
     session.close()

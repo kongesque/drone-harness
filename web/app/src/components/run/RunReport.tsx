@@ -4,6 +4,7 @@ import { OUTCOME_LABEL, formatMs } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 import { useEntrance } from './entrance'
+import { FoundPhotos } from './SearchView'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -65,6 +66,7 @@ export function RunReport({ runId }: { runId: string }) {
         {silentFailure ? 'Silent failure' : OUTCOME_LABEL[outcome]}
       </p>
       {cleanReport(report) && <p className="leading-6">{cleanReport(report)}</p>}
+      <FoundPhotos runId={runId} />
       {verdict && <p className="leading-6 text-text-secondary">{verdict}</p>}
       {facts.length > 0 && <p className="pt-1 text-xs tabular-nums text-muted-foreground">{facts.join(' · ')}</p>}
     </div>

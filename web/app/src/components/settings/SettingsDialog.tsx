@@ -140,7 +140,7 @@ function DronePage() {
   )
 }
 
-type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips' | 'approvePlans' | 'missionPads'>
+type NumericLimit = Exclude<keyof SafetyLimits, 'allowFlips' | 'approvePlans' | 'approveReplans' | 'missionPads'>
 
 /** Each limit and the values offered for it, all inside the server's ranges. */
 const PLAN_LIMITS: { key: NumericLimit; label: string; values: number[]; unit: string }[] = [
@@ -229,22 +229,35 @@ function Safety() {
   const { limits, problem, change } = useLimits()
   const flips = limits?.allowFlips
   const approve = limits?.approvePlans
+  const replans = limits?.approveReplans
   return (
     <>
       <Group
         label="Approval"
         note={
-          approve === false
-            ? 'On the drone, plans fly as soon as they pass the limits below. Esc and /land still stop it.'
-            : 'On the drone, nothing flies until you approve its plan. The simulator never asks.'
+          (approve === false
+            ? 'On the drone, a plan flies as soon as it passes the limits below. '
+            : 'On the drone, a plan waits until you approve it. ') +
+          (replans === false
+            ? 'If a step fails, the new plan flies at once. Esc and /land still stop it.'
+            : 'If a step fails, the drone hovers until you approve the new plan.') +
+          ' The simulator never asks.'
         }
       >
-        <Row label="Approve each plan">
+        <Row label="Approve first plan">
           <Switch
             checked={approve !== false}
             disabled={approve === undefined}
             onCheckedChange={(checked) => void change({ approvePlans: checked })}
-            aria-label="Approve each plan"
+            aria-label="Approve first plan"
+          />
+        </Row>
+        <Row label="Approve replans">
+          <Switch
+            checked={replans !== false}
+            disabled={replans === undefined}
+            onCheckedChange={(checked) => void change({ approveReplans: checked })}
+            aria-label="Approve replans"
           />
         </Row>
       </Group>

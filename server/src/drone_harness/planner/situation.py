@@ -13,7 +13,7 @@ from drone_harness.flight.describe import home_offset, in_words, number, short_d
 from drone_harness.flight.dsl import SKILLS, PlanError, PoseState, Step, compile_plan
 
 _STATEMENT = (r"(?:\d+\s*\{(?:[^{}]|\{[^{}]*\})*\}|(?<!\w)(?:" + "|".join(sorted(SKILLS, key=len, reverse=True)) +
-              r")\([^()]*\)|(?<!\w)(?:ld|rtl|tk|o)(?!\w))")
+              r")\([^()]*\)|(?<!\w)(?:ld|rtl|tk|o)(?!\w)|(?<!\w)near(?=\s*;))")
 _PLAN = re.compile(rf"{_STATEMENT}(?:[\s;]*{_STATEMENT})*\s*;?")
 _ASKED = re.compile(r"""^\s*l\(\s*(['"])(.*)\1\s*\)\s*;?\s*$""", re.S)
 _LABEL = re.compile(r"^\s*[A-Z][A-Za-z ]{0,30}:\s*")          # "User: ", "Previous successful plan: "
@@ -101,11 +101,12 @@ def _where(state: dict) -> str:
         text += f" It is turned {abs(heading)}° {'right' if heading > 0 else 'left'} of the takeoff heading"
     forward, right = (0.0 if abs(v) < AT_HOME_M else v for v in
                       home_offset(PoseState(True, at.get("forward", 0.0), at.get("right", 0.0), height, heading)))
+    ahead = f" The last find found: {state['found']}. near; flies up to it." if state.get("found") else ""
     if not forward and not right:
-        return f"{text} and is over the takeoff point."
+        return f"{text} and is over the takeoff point.{ahead}"
     ways = [f"{number(abs(v))} m {names[v < 0]}"
             for v, names in ((forward, ("ahead", "behind")), (right, ("to its right", "to its left"))) if v]
-    return f"{text} and the takeoff point is {' and '.join(ways)}."
+    return f"{text} and the takeoff point is {' and '.join(ways)}.{ahead}"
 
 
 def situation(task: str, state: dict, history: list[dict]) -> str:

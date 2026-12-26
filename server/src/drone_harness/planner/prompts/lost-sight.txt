@@ -1,0 +1,6 @@
+# The thing went out of sight
+The failed step was flying up to the thing in `lost_sight_of`, and the camera no longer sees it there. The drone hovers.
+Where these rules differ from those above, follow these.
+- Look for it again and go on from there: `find(that thing);near;`, then the steps not flown yet.
+- If it was lost twice already (see `earlier_failures`), do not try again: fly the steps not flown yet, or `hv(1);` if
+  there are none.

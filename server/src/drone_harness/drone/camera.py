@@ -25,6 +25,12 @@ class CameraUnavailable(RuntimeError):
     pass
 
 
+def _jpeg(image) -> bytes:
+    with BytesIO() as output:
+        image.save(output, format="JPEG", quality=75)
+        return output.getvalue()
+
+
 class TelloCamera:
     def __init__(self, send, video_address):
         self._send = send
@@ -39,9 +45,12 @@ class TelloCamera:
         self._failure = "Drone camera unavailable."
         self._frame_at = float("-inf")
         self._frame: bytes | None = None
+        self._full: bytes | None = None       # the same picture in the video's own size
+        self._full_wanted = float("-inf")     # when that was last asked for
 
-    def frame(self, viewer: str = "live") -> bytes | None:
-        """Request the latest JPEG and keep the shared decoder running while it is viewed."""
+    def frame(self, viewer: str = "live", full: bool = False) -> bytes | None:
+        """Request the latest JPEG and keep the shared decoder running while it is viewed. `full`: in the
+        video's own size, 960 by 720, for the vision model."""
         with self._lock:
             now = time.monotonic()
             if self._closed:
@@ -54,8 +63,10 @@ class TelloCamera:
             self._viewers[viewer] = now
             if self._worker is None:
                 self._start_worker()
+            if full:
+                self._full_wanted = now
             self._lock.notify_all()
-            return self._frame if now - self._frame_at < READ_TIMEOUT_S else None
+            return (self._full if full else self._frame) if now - self._frame_at < READ_TIMEOUT_S else None
 
     def _retry_after_s(self) -> float:
         """How long after the latest failure the next try waits (see RETRY_MIN_S)."""
@@ -100,12 +111,11 @@ class TelloCamera:
                     if now - last_frame < FRAME_INTERVAL_S:
                         continue
                     image = frame.to_image()
+                    full = _jpeg(image) if now - self._full_wanted < IDLE_TIMEOUT_S else None
                     image.thumbnail((640, 480))
-                    with BytesIO() as output:
-                        image.save(output, format="JPEG", quality=75)
-                        jpeg = output.getvalue()
+                    jpeg = _jpeg(image)
                     with self._lock:
-                        self._frame = jpeg
+                        self._frame, self._full = jpeg, full
                         self._frame_at = last_frame = now
                         self._failures = 0
                 if self._wanted():
@@ -124,7 +134,7 @@ class TelloCamera:
                     self._failures += 1
         finally:
             with self._lock:
-                self._frame = None
+                self._frame = self._full = None
             try:
                 if requested and self._send("streamoff", timeout=SDK_TIMEOUT_S).strip().lower() != "ok":
                     LOGGER.warning("The aircraft did not acknowledge streamoff.")
