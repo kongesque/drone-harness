@@ -4,7 +4,7 @@ GET  /api/ui/events?after=N   Contract events after sequence N, and the last seq
 GET  /api/ui/stream           The same events as Server-Sent Events. Resumes from
                               Last-Event-ID ("<session>:<seq>"); a new session starts over
 POST /api/ui/command          One ClientMessage; 202 if accepted, 409 with a reason if not
-POST /api/ui/camera/frame     Latest live JPEG from the real drone; 204 while starting
+POST /api/ui/camera/frame     Latest live JPEG from the drone's camera; 204 while starting
 POST /api/ui/connection/test  Check the physical drone's SDK reply and telemetry
 POST /api/ui/connection/camera/frame  Camera preview for the grounded connection test
 POST /api/ui/connection/camera/stop   Release one grounded camera preview

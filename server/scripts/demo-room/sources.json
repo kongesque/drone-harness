@@ -1,0 +1,59 @@
+{
+  "about": "Everything the room is built from. All of it is CC0: see THIRD-PARTY-NOTICES.md.",
+  "polyhaven_models": {
+    "modern_wooden_cabinet": "2k",
+    "wooden_display_shelves_01": "2k",
+    "wooden_table_02": "2k",
+    "modern_coffee_table_01": "2k",
+    "mid_century_lounge_chair": "2k",
+    "drawer_cabinet": "2k",
+    "pachira_aquatica_01": "1k",
+    "small_wooden_table_01": "1k",
+    "potted_plant_02": "1k",
+    "industrial_pipe_lamp": "1k",
+    "wooden_bowl_01": "1k",
+    "food_apple_01": "1k",
+    "side_table_01": "1k",
+    "ceramic_vase_02": "1k",
+    "wooden_bowl_02": "1k",
+    "potted_plant_04": "1k",
+    "modern_ceiling_lamp_01": "1k",
+    "wall_clock": "1k"
+  },
+  "polyhaven_blend": {
+    "decorative_book_set_01": "1k"
+  },
+  "polyhaven_textures": {
+    "herringbone_parquet": "2k",
+    "beige_wall_001": "1k",
+    "curly_teddy_natural": "1k",
+    "rough_linen": "1k"
+  },
+  "polyhaven_photo": "meadow",
+  "blenderkit_models": {
+    "backpack": {
+      "asset": "e56f4712-6d4b-4524-8cfa-3061c24f3834",
+      "name": "Leather Bag"
+    },
+    "sofa": {
+      "asset": "b392d0fb-a04c-41da-9f13-831d91a63ed0",
+      "name": "Cotton Sofa"
+    },
+    "floor_lamp": {
+      "asset": "cd259516-4f81-48a5-9097-77789637cbf4",
+      "name": "ÅRSTID Floor lamp"
+    },
+    "cane_chair": {
+      "asset": "30ad483f-9438-4758-9fab-d0ff1caab348",
+      "name": "Wooden Chair"
+    },
+    "open_book": {
+      "asset": "62c5deaf-3d39-4a10-8c6d-24da0dfc8d88",
+      "name": "dl_open_book"
+    },
+    "bottle_matte": {
+      "asset": "69386254-0c7d-4c41-94ec-72dbf7155fe6",
+      "name": "Water Bottle"
+    }
+  }
+}

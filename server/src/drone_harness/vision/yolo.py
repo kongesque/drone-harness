@@ -26,10 +26,11 @@ def installed() -> bool:
 
 
 class Yolo:
-    """Finds things in a picture. The first use loads the model (downloading it once, about 45 MB)."""
+    """Finds things in a picture. The first use loads the model (downloading it once, about 45 MB).
+    It runs on the graphics card if there is one, unless a `device` is named ("cpu")."""
 
-    def __init__(self, model: str = MODEL):
-        self._name = model
+    def __init__(self, model: str = MODEL, device: str | None = None):
+        self._name, self._device = model, device
         self._model = None
         self._lock = threading.Lock()
         self._wide = True     # the size of the last picture
@@ -48,7 +49,7 @@ class Yolo:
                 model = YOLO(str(path))
                 # The first picture takes seconds on a graphics card: not one that a flight waits for.
                 for width in (CLOSE_WIDTH, WIDTH):
-                    model.predict(Image.new("RGB", (960, 720)), imgsz=width, verbose=False)
+                    model.predict(Image.new("RGB", (960, 720)), imgsz=width, verbose=False, device=self._device)
                 self._model = model
 
     def __call__(self, picture, close: tuple[str, ...] = ()) -> list[Sight]:
@@ -57,7 +58,8 @@ class Yolo:
         with self._lock:
             self._wide = self._wide if close and self._saw else not self._wide
             result = self._model.predict(picture, conf=CLOSE_SEEN if close else FAINT,
-                                         imgsz=WIDTH if self._wide else CLOSE_WIDTH, verbose=False)[0]
+                                         imgsz=WIDTH if self._wide else CLOSE_WIDTH, verbose=False,
+                                         device=self._device)[0]
             self._saw = any(result.names[int(box.cls)] in close for box in result.boxes)
         return [Sight(result.names[int(box.cls)], float(box.conf), tuple(float(v) for v in box.xyxyn[0]))
                 for box in result.boxes]

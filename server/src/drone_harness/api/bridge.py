@@ -366,7 +366,7 @@ class ContractBridge:
                  if s.planner is not None else {})
         self._session_event = self._emit("session.started", schemaVersion=SCHEMA_VERSION, mode=self.mode,
                                          limits=ui_limits(s.envelope), requiresApproval=s.require_approval,
-                                         llm=s.planner is not None, **model)
+                                         llm=s.planner is not None, **self._room(), **model)
         telemetry = self.drone.telemetry()
         self._emit("link.status", link="ui_pi", state="ok", latencyMs=0)
         self._emit("link.status", link="pi_llm", state="ok" if s.planner else "down")
@@ -450,7 +450,7 @@ class ContractBridge:
             # Turns cut short on purpose (`--test-short-turns`): the page labels the run.
             fault = {"fault": {"id": "short_turns", "label": e["test_fault"]}} if e.get("test_fault") else {}
             self._emit("run.started", runId=run.id, instruction=e["instruction"], 
-                       strategy=self.session.strategy, retryCap=self._retry_cap(run), **model, **fault,
+                       strategy=self.session.strategy, retryCap=self._retry_cap(run), **model, **fault, **self._room(),
                        **({"chatId": chat.id} if chat else {}))
             return
         run = self._runs.get(e.get("runId"))
@@ -528,7 +528,9 @@ class ContractBridge:
         run.start_pose = start
         try:
             check = check_plan(steps, start, self.session.envelope)
-            run.expected_final = replace(check.final, x=check.path[-1][0], y=check.path[-1][1])
+            # Where a search ends depends on where the thing is, so such a plan has no end to compare with.
+            searches = any(step.name in ("find", "near") for step in steps)
+            run.expected_final = None if searches else replace(check.final, x=check.path[-1][0], y=check.path[-1][1])
         except PlanError:
             run.expected_final = None
         self._emit("plan.created", runId=run.id,
@@ -719,6 +721,11 @@ class ContractBridge:
         where = "landed" if not plan_end.flying else f"at {end['z']:.2f} m"
         return "success", f"Within {xy_off:.2f} m of the planned position, {where}."
 
+    def _room(self) -> dict:
+        """The room the simulated drone flies in, if its camera shows one: the page then draws the same."""
+        room = getattr(self.drone.camera, "room", None) if self.mode == "sim" else None
+        return {"room": room} if room else {}
+
     # ---- telemetry -----------------------------------------------------------
     def _flight_state(self, t: dict) -> str:
         run = self._latest
@@ -846,6 +853,8 @@ class ContractBridge:
                 self._save_history()
                 self._chat = None
                 s.history.clear()  # the planner starts the new mission without the old conversation
+                if self._room() and not self.drone.flying:
+                    self.drone.tello.teleport(yaw_deg=0.0)  # a new mission starts from the landing mat, facing ahead
             elif kind == "chat.resume":
                 chat_id = message.get("chatId")
                 if self.store is None:
