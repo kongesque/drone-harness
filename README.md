@@ -15,6 +15,8 @@ master's final project.
 - **Failures are handled.** Fixed rules correct or resend a step. If that is not enough, the LLM
   writes a new plan, which passes the same check and, on the real drone, your approval
   (Settings can turn that off).
+- **It finds things with its camera.** "Find my blue bottle" turns the drone until it sees one, and
+  "Get closer" flies up to it. Tried only in the simulator so far.
 - **Everything is visible.** A React web UI shows planning, approval, each step and telemetry live.
 - **No drone needed to try it.** The same driver interface runs a simulator.
 
@@ -59,6 +61,23 @@ and no method can correct a sideways move that nothing measures.
 For writing the plan itself (75 scenarios, three times each), DeepSeek with the harness's context
 was right in 99% of flights, and the six local models in 62% to 97%.
 
+### Finding things with the camera (simulator)
+
+"Find my blue bottle" becomes `find(blue bottle)`. The drone turns on the spot, YOLO looks for a bottle,
+and DeepSeek checks the picture, so a red one is passed by. "Get closer" flies up to it and stops
+about 1.1 to 1.35 m away.
+
+This was scored on a blind test: 24 simulated rooms, two flights each, written by one AI, reviewed by
+another, and never shown to the one that improved the harness.
+
+| Flights done right, planned by DeepSeek | Before the improvement | After |
+|---|---|---|
+| YOLO, with DeepSeek checking the picture | 32 / 48 | 46 / 48 |
+| YOLO alone | 24 / 48 | 42 / 48 |
+
+It is a small test, with one room photo and three things to place in it, and `find` has not flown on
+the real drone. Method, all scores and limits: [docs/evaluation.md](docs/evaluation.md#object-search).
+
 ## What the real drone taught us
 
 | Problem | State |
@@ -89,6 +108,25 @@ Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a sq
 For plain-English commands, open **Settings, Models** and add a provider with its API key. A local
 model needs no key: see
 [server/README.md](server/README.md#quick-start).
+
+### Try the camera search
+
+It needs PyTorch (some gigabytes), and a DeepSeek key saved in **Settings, Models**. It flies a simulated drone with a
+camera in a simulated room:
+
+```bash
+# terminal 1: flight server with a simulated camera
+cd server
+uv pip install --python .venv/bin/python -e ".[vision]"
+.venv/bin/python -m drone_harness.vision                                  # downloads YOLO, once
+.venv/bin/python -m drone_harness.realsim serve --scene find-blue-bottle  # port 8767
+
+# terminal 2: web UI
+cd web/app && FLIGHT_SERVER_URL=http://127.0.0.1:8767 pnpm dev
+```
+
+Type "Find my blue bottle." and, once it has found it, "Get closer." More in
+[server/README.md](server/README.md#finding-things-with-the-camera).
 
 ## How it works
 
