@@ -84,44 +84,23 @@ the real drone. Method, all scores and limits: [docs/evaluation.md](docs/evaluat
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and zsh (macOS/Linux, or WSL on Windows).
+Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and bash (macOS/Linux, or WSL on Windows).
 
 ```bash
-# terminal 1: flight server (simulator)
-cd server && ./scripts/start-sim.command
+./start.sh
 ```
 
-### Start the web UI
+It installs what is missing, and starts the flight server and the web page together. Open <http://127.0.0.1:5173> and pick
+the simulator or the real drone there.
 
-```bash
-# terminal 2: web UI
-cd web/app && pnpm install && pnpm dev
-```
+Without a model, type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land). For plain-English commands, open
+**Settings, Models** and add a provider with its API key. A local model needs no key.
 
-Open <http://localhost:5173> and type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land).
+The plain simulator has no camera. To try the camera search without a drone, run `./start.sh practise` (it installs
+PyTorch, some gigabytes), open <http://127.0.0.1:5174> and type "Find my blue bottle." Once it has found it: "Get closer."
 
-For plain-English commands, open **Settings, Models** and add a provider with its API key. A local
-model needs no key: see
+To start the server and the page by themselves, or with other options, see
 [server/README.md](server/README.md#quick-start).
-
-### Try the camera search
-
-It needs PyTorch (some gigabytes), and a DeepSeek key saved in **Settings, Models**. It flies a simulated drone with a
-camera in a simulated room:
-
-```bash
-# terminal 1: flight server with a simulated camera
-cd server
-uv pip install --python .venv/bin/python -e ".[vision]"
-.venv/bin/python -m drone_harness.vision                                  # downloads YOLO, once
-.venv/bin/python -m drone_harness.realsim serve --scene find-blue-bottle  # port 8767
-
-# terminal 2: web UI
-cd web/app && FLIGHT_SERVER_URL=http://127.0.0.1:8767 pnpm dev
-```
-
-Type "Find my blue bottle." and, once it has found it, "Get closer." More in
-[server/README.md](server/README.md#finding-things-with-the-camera).
 
 ## How it works
 
