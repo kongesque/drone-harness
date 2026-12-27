@@ -12,6 +12,10 @@ It can't make the TT steadier. What it does is show which failures the *software
 your desk, without a battery or a flight area. Scenes (below) set up the room and the conditions, so a
 demo can be rehearsed in the setup it will be flown in.
 
+To show the project, or to try a camera search on the web page, use the first simulator: it has a
+[3D room](simulator.md#the-room-and-its-camera), and it is the Simulator in the page's switch. Use this one, from the
+command line, to test how the software copes with a drone that misbehaves.
+
 Code: `server/src/drone_harness/realsim/`. Profile: `realsim/tt_profile.json`. Scenes: `realsim/scenes/`.
 
 ## What it rests on

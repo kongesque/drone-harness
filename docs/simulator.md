@@ -43,8 +43,34 @@ Pitch and roll approximate the thrust direction needed for acceleration, braking
 and drag compensation. Flips animate a full rotation but do not model their
 aerodynamics. The SIM view interpolates between timestamped samples at the live
 clock rate, with roughly one sample of visual delay. It never predicts
-motion beyond the received samples. The displayed model remains enlarged for
-visibility; the 1 m grid and flight coordinates retain their real units.
+motion beyond the received samples. On the grid the displayed model is enlarged for
+visibility; the 1 m grid and flight coordinates retain their real units. In the room it has its real size.
+
+## The room and its camera
+
+With the `vision` extra the server's simulator flies in a furnished room, 6.2 m wide and 7 m long, and its drone has a
+camera. So `find` and `near` work without a drone. Everything is in one file, `simroom/room.glb`:
+
+- **One scene, two views.** The server draws the drone's camera from it, and the page its 3D view, with the same light
+  (`simroom/shade.glsl`) and from the simulator's true place and heading. A turn that stops 3° short is 3° off in both.
+- **The camera** is the fitted simulator's: 960 × 720, a focal length of 920 pixels, 10° down. YOLO and DeepSeek get its pictures as
+  they get the TT's. Nothing tells them the answer.
+- **It is light.** All light is baked into the pictures, so a view is a plain drawing. On Linux it uses the processor's own graphics if there are
+  any, and YOLO runs on the processor, so that a graphics card stays free for a local language model.
+- **Without the extra, or if the room cannot be drawn,** the simulator is the one described above, on an empty grid, without a
+  camera and without `find`. The server says why when it starts.
+- **A new mission starts on the landing mat**, if the drone has landed. The drone flies through furniture and walls: nothing in the room stops it.
+  Past the walls the page fades to the grid.
+- **The evaluation has no room**: its simulators have no camera, and its planner is not told of `find`.
+
+The things to find are listed in the file (`things`): among them a blue and a red bottle, a backpack, an apple, a couch, chairs, plants,
+a television and a clock. `scripts/demo-room/` rebuilds the room: `fetch.py` downloads the models (`sources.json`, all CC0) and
+`build.py` furnishes, lights and bakes it.
+
+This is a simulator. Its pictures are never late, lost, blurred or noisy, there is one room, and it was furnished with
+things YOLO recognises. It has not been shown that finding things here predicts finding them with the real drone. The
+[real-TT simulator](real-tt-simulator.md) has late video, lost commands and its own scenes; the scores in
+[evaluation.md](evaluation.md#object-search) come from that one.
 
 ## Injected faults
 

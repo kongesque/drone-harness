@@ -409,8 +409,10 @@ uv pip install --python .venv/bin/python -e ".[vision]"
 .venv/bin/python -m drone_harness.vision
 ```
 
-Without the extra, or in the plain simulator, which has no camera, `find` is not offered. Rehearse it in the
-[real-drone simulator](../docs/real-tt-simulator.md), which has one: `--scene find-backpack`. Turn mission pads
+Without the extra `find` is not offered. With it, the simulator flies in a furnished room and its drone has a camera, so
+"Find my blue bottle." and "Get closer." can be tried on the page without a drone ([the room](../docs/simulator.md#the-room-and-its-camera)).
+There YOLO runs on the processor, and leaves the graphics card to a local language model. The
+[real-drone simulator](../docs/real-tt-simulator.md) is for tests: it adds late video and lost commands. Turn mission pads
 off for a search: the video may disturb them.
 
 **Not tested on the real drone yet.** How sure the model is of your things in your room, how wide the camera
@@ -591,6 +593,7 @@ server/
     flight/describe.py         Flown steps in plain words
     flight/executor.py         Step execution and telemetry checks
     flight/detour.py           A way around something ahead, by fixed rules (blocked-path test)
+    simroom/                   The simulator's 3D room, and the simulated drone's camera in it
     vision/                    What `find` sees with: the watch on the video, YOLO, the things it knows, their distance, and the LLM's check
     planner/llm.py             LLM planning and recovery
     planner/providers.py       The model providers set up in the web UI, and the file that keeps them
@@ -629,7 +632,7 @@ and need no drone.
   It does not model wind, obstacles, collisions, or full flight-controller dynamics.
 - Horizontal position is an estimate, except where a mission pad measures it. The front
   ToF sensor is not used for navigation.
-- The drone's video is only shown in the UI; the planner does not see it. Gestures and the
+- The drone's video is shown in the UI and searched by `find`; the planner does not see it. Gestures and the
   toolkit's other vision features are not included.
 
 ## Credits

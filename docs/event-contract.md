@@ -15,7 +15,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 
 | Scope | Event | Purpose |
 |---|---|---|
-| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), and how much it thinks by default (`thinking`) |
+| Session | `session.started` | Mode (`sim` or `real`), safety limits, schema version, whether an LLM plans, which model plans by default (`model.id`), and how much it thinks by default (`thinking`). `room` names the simulator's 3D room the drone is in; without it the page draws the empty grid |
 | Session | `link.status` | Health of the links UI to server (`ui_pi`), server to drone (`pi_drone`) and server to LLM (`pi_llm`), with latency. The ids are from an older design with a Raspberry Pi |
 | Session | `drone.battery` | The drone's battery now (`batteryPct`), sent when it changes, also between runs; null without a state packet in the last 2 seconds. Not part of saved logs: those show their runs' own samples |
 | Session | `preflight.check` | One pre-flight check passing, failing, or pending. `battery` is pending ("Unknown") while there is no recent reading |
@@ -24,7 +24,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Session | `chat.resumed` | A saved mission (`chatId`) is current again. Its runs follow, re-sent with fresh run ids and backdated times; the UI shows that chat's runs from here on, so earlier copies do not show twice. Not part of saved logs |
 | Session | `limits.changed` | The flight limits were changed in Settings (`limits`, as in `session.started`); they apply from here on |
 | Session | `chat.titled` | The server named a saved mission (`chatId`, `title`) with the planner's LLM, shortly after its first run started. A live notice for the mission list; never part of a saved mission's log, and never replaces a name the user chose |
-| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects a step at most `retryCap` times and sends a lost command again as often, then the run stops) or `llm_replan` (the executor does each once, then the LLM plans the rest again, at most `retryCap` times) |
+| Run | `run.started` | Instruction, strategy, scenario, injected fault label, model, retry cap, and the `room` it was flown in, if any, so that a run saved without one keeps the grid. `strategy` is `open_loop` (nothing is checked, simulator only), `rule_based` (the executor corrects a step at most `retryCap` times and sends a lost command again as often, then the run stops) or `llm_replan` (the executor does each once, then the LLM plans the rest again, at most `retryCap` times) |
 | Run | `llm.call_started`, `llm.call_finished` | LLM call lifecycle, for a plan (`purpose: plan`) or for a recovery from a failed step (`correct`), with latency, tokens, outcome, and the model that answered |
 | Run | `plan.created`, `plan.revised` | Full task list per plan version, interpretations, rationale. Every version has its own `plan.id`. Task ids are stable across versions. `plan.revised` follows a failed step: its tasks are those already flown, the failed one included, then the new ones. With `requiresApproval` the drone hovers until `plan.approve`; a second `plan.approved` follows either way |
 | Run | `plan.approved` | The approval gate was passed (by the user or automatically) |
@@ -41,7 +41,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 | Run | `verify.started`, `verify.result` | Verification of a task: verified, deviated, unverified, or stale, with expected, observed, and residual. The flight server sends only `verify.result`, and never `stale` |
 | Run | `diagnosis.created` | Failure type (no change, partial, overshoot, wrong direction, delayed, stale, rejected, persistent, not found, unknown) and a summary. The flight server does not send delayed, stale or persistent |
 | Run | `correction.chosen` | The decision record: source (`rule` or `llm`), kind (resend, residual, replan, skip step, land and report, abort), rationale. The flight server sends resend, residual and replan. `attempt` counts the run's corrections by rule, and separately those by the LLM |
-| Run | `run.finished` | System-reported outcome, the report text, ground-truth judgment (sim only), and run statistics |
+| Run | `run.finished` | System-reported outcome, the report text, ground-truth judgment (sim only; none for a plan with `find` or `near`, which ends where the thing is), and run statistics |
 
 The simulator's optional `truth.sample` position uses its fixed world frame: `xCm`
 is forward along the initial heading, `yCm` is right, and `headingDeg` is clockwise
@@ -95,10 +95,10 @@ the drone's Wi-Fi. It sends nothing to the drone and is not an event. The UI pol
 move the Drone | Simulator switch by itself (`hooks/useAutoFlightMode.ts`).
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
-JPEG when the real aircraft has a recent frame, 204 while waiting, 404 for the
-simulator, or 503 when temporarily unavailable. The drone sends video while any page
-asks for frames, and stops about 3 s after the last request. The UI asks only while
-**Show live camera** is on (Settings, General; off by default). Camera frames are transient
+JPEG when the real aircraft, or the simulator in its room, has a recent frame, 204 while
+waiting, 404 for a simulator without a room, or 503 when temporarily unavailable. The drone sends video while any page
+asks for frames, and stops about 3 s after the last request. For the real drone the UI asks
+only while **Show live camera** is on (Settings, General; off by default). Camera frames are transient
 and do not enter mission logs.
 
 `POST /api/ui/connection/test` verifies the grounded aircraft's SDK reply
@@ -131,5 +131,5 @@ Inactive viewers also expire.
 
 - The verification of `move` actions is `unverified` unless mission pads measure them (`missionPads`): then `verify.result` carries `expected` with the metric `distance_cm` (the distance asked) and `observed` as how far the move went that way; `task.started` has no expectation for them. A deviation across the move, at the right distance, has the failure type `unknown`.
 - `limits` carries altitude and takeoff battery, and optionally the flight radius, whether flips are allowed (`allowFlips`), the move speed (`speedCmS`), the landing battery (`landBatteryPct`), whether a request's first plan on the drone waits for approval (`approvePlans`), whether a new plan after a failed step does (`approveReplans`), and whether mission pads measure moves (`missionPads`, with `padGapCm`). Logs saved before a field existed lack it. Add fields as the safety layer grows.
-- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, `find`, `near`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`).
+- `ActionSpec` includes the flight server's whole DSL (`go`, `return_home`, `face_takeoff`, `flip`, `say`, `find`, `near`, and left and right moves), added without a schema bump. `session.started` may say whether plans need approval (`requiresApproval`) and whether natural-language planning is on (`llm`). `session.started` and `run.started` may name a `room`, also added without a bump.
 - The flight server samples telemetry at 5 Hz, like the fixtures. The TT's own state rate may differ.

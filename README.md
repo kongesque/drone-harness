@@ -96,8 +96,14 @@ the simulator or the real drone there.
 Without a model, type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land). For plain-English commands, open
 **Settings, Models** and add a provider with its API key. A local model needs no key.
 
-The plain simulator has no camera. To try the camera search without a drone, run `./start.sh practise` (it installs
-PyTorch, some gigabytes), open <http://127.0.0.1:5174> and type "Find my blue bottle." Once it has found it: "Get closer."
+**The camera search is an extra**, because it needs PyTorch (some gigabytes). Install it once, then start again:
+
+```bash
+uv pip install --python server/.venv/bin/python -e "server[vision]"
+```
+
+The simulator then flies in a furnished 3D room, and the page shows the room and what the drone's camera sees in it. Type
+"Find my blue bottle.", and once it has found it, "Get closer." Without the extra the simulator flies over an empty grid.
 
 To start the server and the page by themselves, or with other options, see
 [server/README.md](server/README.md#quick-start).

@@ -89,8 +89,14 @@
 **Settings, Models**，新增模型供應商並輸入 API 金鑰。本機模型不需要金鑰：請見
 [server/README.md](server/README.md#quick-start)（英文）。
 
-一般模擬器沒有鏡頭。想在沒有無人機時練習用鏡頭找東西，請執行 `./start.sh practise`（會安裝 PyTorch，數 GB），
-開啟 <http://127.0.0.1:5174>，輸入 "Find my blue bottle."，找到後再輸入 "Get closer."
+**用鏡頭找東西是選用功能**，因為需要 PyTorch（數 GB）。安裝一次，然後重新啟動：
+
+```bash
+uv pip install --python server/.venv/bin/python -e "server[vision]"
+```
+
+之後模擬器會在一個有家具的 3D 房間裡飛行，網頁會顯示房間，以及無人機鏡頭看到的畫面。輸入 "Find my blue bottle."，
+找到後再輸入 "Get closer." 沒有安裝時，模擬器仍在空白格線上飛行。
 
 ## 運作方式
 
