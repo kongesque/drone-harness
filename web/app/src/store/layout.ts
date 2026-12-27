@@ -66,8 +66,8 @@ export interface LayoutStore {
   /** Setting: show the real drone's camera in the live panel. The drone sends video while any tab does. */
   showLiveCamera: boolean
   /**
-   * Where the next run flies: the simulator or the real drone, as chosen with the switch. Not
-   * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
+   * Where the next run flies: the real drone, unless Simulator is chosen with the switch. Not
+   * remembered by the browser: each page starts on the drone (store/droneSwitch).
    */
   flightMode: Mode
   /** The model the next request plans with; null follows the default in Settings. */
@@ -119,7 +119,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   panelOff: remembered.panelOff,
   showLiveCamera: remembered.showLiveCamera,
-  flightMode: 'sim',
+  flightMode: 'real',
   model: remembered.model,
   thinking: remembered.thinking,
   roomWide: false,

@@ -76,17 +76,18 @@ is cut short without a word.
    If the expansion module is attached, set its switch to direct connection.
 2. On macOS, allow your terminal under **Privacy & Security → Local Network**.
 3. Clear at least a 5 m radius and 2.5 m height around the takeoff point.
-4. Start the server and choose **Drone** in the web UI. To start on the drone
+4. Start the server and open the web UI: it connects to the drone. To start on the drone
    instead, run `./scripts/start-drone.command` (or `.venv/bin/python -m drone_harness --drone`).
 
 The UI's **Drone | Simulator** switch changes what the running server flies
 (`drone.switch`). It refuses while a run is going or the drone is airborne, and
-switching connects without moving the aircraft. The switch also follows the
-drone by itself: it sits on Simulator with no drone, moves to Drone when the
-computer joins the drone's Wi-Fi (`GET /api/ui/drone/nearby`), and falls back to
-Simulator when the drone has been quiet for 8 s. It never does so while a mission
-is on screen, and choosing Simulator by hand holds until the drone has gone away
-and come back. A moved switch only connects: plans still wait for **Approve plan**.
+switching connects without moving the aircraft. The page starts on **Drone** and
+keeps trying to connect until the computer joins the drone's Wi-Fi, though the
+server itself starts in the simulator. It never goes to Simulator by itself, also
+not when the drone goes quiet: to fly without a drone, choose **Simulator**. That
+holds until the page is reloaded, or until the computer joins the drone's Wi-Fi
+again (`GET /api/ui/drone/nearby`). A mission on screen is never switched away.
+Connecting flies nothing: plans still wait for **Approve plan**.
 
 By default, a real-drone plan waits for **Approve plan**. Type `/land` to
 interrupt the current move and land. Type `/kill` and hold Enter

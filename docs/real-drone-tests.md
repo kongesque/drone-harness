@@ -100,10 +100,10 @@ Open <http://127.0.0.1:5173>, click **New mission**, and check that the switch s
   The server may send the takeoff once more after 5 seconds. To prevent that, press **Esc**. Write
   "takeoff sent twice" in `notes` when the page says so.
 - After you change the battery: Ctrl+C, wait for the Wi-Fi, check section 3, start again.
-- If the drone is silent for 8 seconds, the page may go back to **Simulator**. Then restart.
+- If the page says "Drone not connected", check the Wi-Fi. The switch stays on **Drone** and the page keeps trying.
 
 **Practice first (drone switched OFF).** This runs stage G on the simulator, with the same page and
-the same two approvals:
+the same two approvals. Choose **Simulator** on the page first:
 
 ```bash
 .venv/bin/python -m drone_harness --approve --strategy llm_replan --test-short-turns
@@ -247,5 +247,5 @@ systemd-run --user --unit=drone-harness-backend --collect --setenv=PYTHONUNBUFFE
   "$HOME/Projects/drone-harness-flight/server/.venv/bin/python" -m drone_harness --port 8766
 ```
 
-Switch the drone off first: with the drone's Wi-Fi joined, the page moves to the real drone by itself.
-A plan still waits for your approval then.
+Then choose **Simulator** on the page. Switch the drone off first: with the drone's Wi-Fi joined, the page
+moves to the real drone by itself. A plan still waits for your approval then.

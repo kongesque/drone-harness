@@ -92,7 +92,7 @@ an event and is not logged.
 
 `GET /api/ui/drone/nearby` returns `{ "nearby": boolean }`: whether the computer is on
 the drone's Wi-Fi. It sends nothing to the drone and is not an event. The UI polls it to
-move the Drone | Simulator switch by itself (`hooks/useAutoFlightMode.ts`).
+move the Drone | Simulator switch to Drone by itself (`hooks/useAutoFlightMode.ts`).
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft, or the simulator in its room, has a recent frame, 204 while

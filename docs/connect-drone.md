@@ -11,7 +11,8 @@ hardware test ends with the drone grounded.
 ## Starting point
 
 - The web UI on `127.0.0.1:5173` and the flight server on `127.0.0.1:8766`
-  are running. The server starts with the simulator.
+  are running. The server starts with the simulator,
+  and the page asks it to switch to the drone.
 - The Wi-Fi interface is `wlp8s0` in the commands below. Until the computer joins
   the aircraft's Wi-Fi, the route to `192.168.10.1` goes through the regular gateway.
 - The first real flights over this connection were on 2026-12-20. For flight
@@ -51,10 +52,9 @@ the same subnet, without a `via` gateway.
 
 ## 2. Verify the SDK link with the drone grounded
 
-Open **New mission** and choose **Drone**. The server switches from the simulator to
-the aircraft without a restart; the switch also moves by itself when the computer
-joins the aircraft's Wi-Fi. This only connects, and nothing flies. Click **Test
-connection** below the message box. It reports whether the aircraft
+Open **New mission**. It starts on **Drone**: once the computer has joined the aircraft's
+Wi-Fi, the server switches from the simulator to the aircraft without a restart.
+This only connects, and nothing flies. Click **Test connection** below the message box. It reports whether the aircraft
 replied and sent telemetry. After it passes, click **Preview camera** in
 the same panel to check the live feed while the aircraft is grounded.
 Close the panel or click **Stop preview** when you are done.
@@ -98,8 +98,8 @@ cd server
   [the proxied event API](http://127.0.0.1:5173/api/ui/events) shows
   `session.started` with `mode: "real"`, `requiresApproval: true`, and a
   healthy `pi_drone` link. While idle, **Settings, Drone** shows the
-  aircraft's latest telemetry. The **Drone | Simulator** switch shows what the
-  server is flying.
+  aircraft's latest telemetry. The **Drone | Simulator** switch shows
+  **Drone**, with no "Drone not connected" under the message box.
 - Run **Test connection** again while grounded. With the real backend active,
   it checks a battery reply and recent telemetry through the existing SDK session.
 - With the real backend running, **Preview camera** in **Test connection**

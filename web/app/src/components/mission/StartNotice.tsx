@@ -65,7 +65,7 @@ export function StartNotice() {
         </div>
       )}
       {airborne && !running && !trouble && !stopped && <p>The drone is in the air. Type /land to land it.</p>}
-      {real && !trouble && !stopped && !running && !airborne && (
+      {real && flying === 'real' && !trouble && !stopped && !running && !airborne && (
         <div className="flex items-center gap-1">
           <p>Real drone. Clear the area.</p>
           <TestDroneConnection />
