@@ -90,18 +90,17 @@ Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and bash (macOS/Li
 ./start.sh
 ```
 
-It asks one question, installs what is missing, and starts the flight server and the web page together.
-
-| Choice | What you get | Page |
-|---|---|---|
-| 1. Fly | The simulator or the real drone: pick one on the page | <http://127.0.0.1:5173> |
-| 2. Practise camera search | A simulated drone with a camera, in a simulated room. Installs PyTorch (some gigabytes) | <http://127.0.0.1:5174> |
+It installs what is missing, and starts the flight server and the web page together. Open <http://127.0.0.1:5173> and pick
+the simulator or the real drone there.
 
 Without a model, type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land). For plain-English commands, open
 **Settings, Models** and add a provider with its API key. A local model needs no key.
 
-For the camera search, type "Find my blue bottle." and, once it has found it, "Get closer." To start the server and the page
-by themselves, or with other options, see [server/README.md](server/README.md#quick-start).
+The plain simulator has no camera. To try the camera search without a drone, run `./start.sh practise` (it installs
+PyTorch, some gigabytes), open <http://127.0.0.1:5174> and type "Find my blue bottle." Once it has found it: "Get closer."
+
+To start the server and the page by themselves, or with other options, see
+[server/README.md](server/README.md#quick-start).
 
 ## How it works
 

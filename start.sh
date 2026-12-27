@@ -1,37 +1,25 @@
 #!/usr/bin/env bash
 # Start Drone Harness: the flight server and its web page, together. Ctrl+C stops both.
 #
-#   ./start.sh                asks what you want
-#   ./start.sh fly            the drone or the simulator: pick one on the page
-#   ./start.sh practise       camera search in a simulated room, without a drone
+#   ./start.sh                everything: the drone or the simulator, picked on the page
+#   ./start.sh practise       without a drone: camera search in a simulated room
 #
-# What follows goes to the server, for example: ./start.sh fly --speed 30
+# Options go to the server, for example: ./start.sh --speed 30
 # start.local, if there is one, is read first, for example to put Node on the PATH. Git ignores it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [[ -f start.local ]] && . ./start.local
 
-what=${1:-}
-if [[ -z $what ]]; then
-    echo "What do you want to do?"
-    echo "  1  Fly: the drone or the simulator (you pick on the page)"
-    echo "  2  Practise camera search, without the drone"
-    read -rp "1 or 2: " what
-else
+if [[ ${1:-} == practise || ${1:-} == practice ]]; then
     shift
+    extra="[vision]"
+    api=8767 page=5174
+    server=(-m drone_harness.realsim serve --scene find-blue-bottle --port 8767)
+else
+    extra=""
+    api=8766 page=5173
+    server=(-m drone_harness --port 8766)
 fi
-
-case $what in
-    1|fly)
-        extra=""
-        api=8766 page=5173
-        server=(-m drone_harness --port 8766) ;;
-    2|practise|practice)
-        extra="[vision]"
-        api=8767 page=5174
-        server=(-m drone_harness.realsim serve --scene find-blue-bottle --port 8767) ;;
-    *) echo "Choose 1 (fly) or 2 (practise)." >&2; exit 2 ;;
-esac
 
 need() { command -v "$1" >/dev/null || { echo "Install $1 first: $2" >&2; exit 1; }; }
 busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }

@@ -19,7 +19,7 @@ The React app in `../web/` drives the same server live through the [event contra
 Requirements: macOS or Linux, Python 3.10+, [uv](https://docs.astral.sh/uv/), and zsh for the `.command` scripts.
 
 `./start.sh` in the folder above starts the server and its web page together ([README](../README.md#run-it)); options for
-the server go after the choice, for example `./start.sh fly --speed 30`. If Node is not on your PATH, put it there in a file
+the server go after it, for example `./start.sh --speed 30`. If Node is not on your PATH, put it there in a file
 `start.local` next to the script, which git ignores.
 
 For the server alone, double-click **scripts/start-sim.command** in Finder, or from this folder:
