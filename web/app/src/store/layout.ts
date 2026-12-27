@@ -74,6 +74,8 @@ export interface LayoutStore {
   model: string | null
   /** The thinking level chosen for the next request; null follows the server. */
   thinking: ThinkingEffort | null
+  /** The live panel is wide, for a large view of the simulator's room. Not remembered. */
+  roomWide: boolean
   settingsOpen: boolean
   /** The page the settings dialog shows. Not remembered. */
   settingsPage: SettingsPage
@@ -85,6 +87,7 @@ export interface LayoutStore {
   /** Null goes back to the default. */
   setModel: (model: string | null) => void
   setThinking: (thinking: ThinkingEffort) => void
+  setRoomWide: (wide: boolean) => void
   setSettingsOpen: (open: boolean) => void
   setSettingsPage: (page: SettingsPage) => void
   /** Open the settings dialog on one page. */
@@ -119,6 +122,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   flightMode: 'sim',
   model: remembered.model,
   thinking: remembered.thinking,
+  roomWide: false,
   settingsOpen: false,
   settingsPage: 'general',
   searchOpen: false,
@@ -136,6 +140,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
     set({ thinking })
     saveRemembered({ thinking })
   },
+  setRoomWide: (roomWide) => set({ roomWide }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSettingsPage: (settingsPage) => set({ settingsPage }),
   openSettings: (settingsPage) => set({ settingsPage, settingsOpen: true }),

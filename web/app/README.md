@@ -39,7 +39,7 @@ switch back.
 With **Show live camera** on (Settings, General; off by default), the live session panel
 also shows the drone's front camera. Off, the panel starts with the readings and the page
 never asks for a frame, so the drone sends no video. The setting is kept in the browser and
-applies at once in all its open tabs. It does not affect the simulator's 3D view or
+applies at once in all its open tabs. It does not affect the simulator's 3D view, its camera or
 **Preview camera**. The panel itself always opens when a run starts, except on a narrow screen.
 
 With mission pads on (Settings, General), a **Mission pad** row under Battery gives the
@@ -51,10 +51,15 @@ motor-cut command. Use `/land` for a controlled landing.
 ## Simulator 3D view
 
 The view uses the simulator's actual position and attitude when available; older
-saved missions fall back to telemetry. The viewport contains only the 3D scene, with no visible
-buttons, direction labels, or status text. The camera follows the drone in all
+saved missions fall back to telemetry. The camera follows the drone in all
 three axes. Drag to orbit; double-click to reset or retry after a model/WebGL
 failure. Scrolling over the view still scrolls the panel.
+
+When the flight server's simulator has a room (its `vision` extra, see
+[the room](../../docs/simulator.md#the-room-and-its-camera)), the drone is shown in it, at its real size, from behind and above. The small
+picture is what the drone's camera sees, with a box around a thing it found; a click swaps the two. One button makes the
+view larger. Walls and furniture between the view and the drone fade out, and past the walls the room fades to the grid.
+Without a room, and for runs saved without one, the view is the empty grid. The room is drawn only when something in it moves.
 
 Motion follows sample timestamps at 1× live time,
 with a small interpolation delay. Banking follows acceleration and braking.

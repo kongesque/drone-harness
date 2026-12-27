@@ -118,3 +118,28 @@ export const onTheWay = (look: LookState) => look.of === 0
 export function foundLook(looks: LookState[] | undefined): LookState | undefined {
   return looks?.findLast((look) => (look.check || onTheWay(look)) && (look.seen ? look.verdict?.fits !== false : look.verdict?.fits))
 }
+
+/** How far the drone may drift and still show what it found at the same place in its picture. */
+const SAME_VIEW_CM = 6
+const SAME_VIEW_DEG = 2
+
+/**
+ * The picture a thing was found on, while the simulated drone has not moved since: its box then still fits what the
+ * drone's camera sees. Undefined once it moves, and for a real drone, whose true place is not known.
+ */
+export function foundInView(mission: MissionState): LookState | undefined {
+  const runs = mission.runOrder.map((id) => mission.runs[id]).reverse()
+  const now = runs.find((run) => run.truth.length)?.truth.at(-1)
+  for (const run of runs) {
+    const task = run.taskOrder.map((id) => run.tasks[id]).findLast((each) => each?.looks?.length)
+    if (!task) continue
+    const look = task.status === 'verified' ? foundLook(task.looks) : undefined
+    const { finishedAt } = task
+    if (!look?.box || !now || finishedAt === undefined || look !== task.looks!.at(-1)) return undefined
+    const then = run.truth.findLast((point) => point.t <= finishedAt)
+    const apart = then && Math.hypot((now.xCm ?? 0) - (then.xCm ?? 0), (now.yCm ?? 0) - (then.yCm ?? 0), now.altitudeCm - then.altitudeCm)
+    const turn = then && Math.abs(wrapDeg((now.headingDeg ?? 0) - (then.headingDeg ?? 0)))
+    return apart !== undefined && apart <= SAME_VIEW_CM && turn! <= SAME_VIEW_DEG ? look : undefined
+  }
+  return undefined
+}

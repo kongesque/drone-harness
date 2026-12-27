@@ -13,6 +13,7 @@ import { useHasMission, useLiveDrone } from '@/store/live'
 export function RightPanel() {
   const compact = useCompact()
   const wanted = useLayoutStore((state) => state.rightOpen)
+  const wide = useLayoutStore((state) => state.roomWide)
   const setOpen = useLayoutStore((state) => state.setRightOpen)
   const hasMission = useHasMission()
   const liveDrone = useLiveDrone()
@@ -29,7 +30,8 @@ export function RightPanel() {
         className={cn(
           'shrink-0 overflow-hidden bg-background',
           compact && 'absolute inset-y-0 right-0 z-20',
-          open || reserveSpace ? 'w-[22rem] max-w-[calc(100vw-3rem)] border-l-[0.5px] border-border' : 'w-0',
+          open || reserveSpace ? 'max-w-[calc(100vw-3rem)] border-l-[0.5px] border-border' : 'w-0',
+          (open || reserveSpace) && (wide ? 'w-[max(22rem,min(60vw,100vw-46rem))]' : 'w-[22rem]'),
           reserveSpace && 'invisible',
           compact && open && 'shadow-2xl',
         )}
