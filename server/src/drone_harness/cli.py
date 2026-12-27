@@ -101,14 +101,14 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
-def eyes_for(camera):
-    """What `find` looks with, or None without the vision extra: then no plan may use `find`."""
+def eyes_for(camera, device: str | None = None):
+    """What `find` looks with, or None without the vision extra: then no plan may use `find`. `device`: see `Yolo`."""
     from drone_harness.vision import Eyes, yolo
 
     if not yolo.installed():
         print('The drone cannot look for things: uv pip install --python .venv/bin/python -e ".[vision]"', flush=True)
         return None
-    eyes = Eyes(camera, yolo.Yolo())
+    eyes = Eyes(camera, yolo.Yolo(device=device))
     eyes.prepare()  # now, not at the first search: it takes seconds
     return eyes
 
@@ -172,8 +172,13 @@ def main(argv: list[str] | None = None) -> int:
         except (DroneError, OSError):
             opened.close()
             raise
+        if drone_kind == "sim":
+            from drone_harness import simroom
+
+            opened.camera = simroom.open_camera(opened.tello)
         if opened.camera is not None:
-            opened.eyes = eyes_for(opened.camera)
+            # The simulator leaves the graphics card to a local language model: the processor sees as fast as pictures come.
+            opened.eyes = eyes_for(opened.camera, device="cpu" if drone_kind == "sim" else None)
         return opened
 
     def new_session(drone: TelloDriver) -> FlightSession:

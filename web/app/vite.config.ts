@@ -24,6 +24,9 @@ const flightServerProxy: ProxyOptions = {
 /** Vendored in the server (static/models/README.md); imported with `?url`, so builds copy it. */
 const TELLO_MODELS = fileURLToPath(new URL('../../server/src/drone_harness/api/static/models', import.meta.url))
 
+/** The simulator's room and the arithmetic of its light, which the server draws the drone's camera from. */
+const ROOM = fileURLToPath(new URL('../../server/src/drone_harness/simroom', import.meta.url))
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -34,11 +37,12 @@ export default defineConfig({
       '@fixtures': fileURLToPath(new URL('../fixtures', import.meta.url)),
       // The preserved Tello model asset, imported directly from the source checkout.
       '@tello-model': TELLO_MODELS,
+      '@simroom': ROOM,
     },
   },
   server: {
-    // Allow the dev server to serve the shared fixtures folder one level up, and the Tello model.
-    fs: { allow: ['..', TELLO_MODELS] },
+    // Allow the dev server to serve the shared fixtures folder one level up, the Tello model, and the room.
+    fs: { allow: ['..', TELLO_MODELS, ROOM] },
     proxy: { '/api': flightServerProxy },
   },
   preview: {

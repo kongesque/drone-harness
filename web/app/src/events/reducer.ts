@@ -211,6 +211,8 @@ export interface RunState {
   id: RunId
   /** The saved mission (chat) the run belongs to, if the backend saves them. */
   chatId?: string
+  /** The simulator's room it was flown in; none is the empty grid. */
+  room?: string
   instruction: string
   strategy: Strategy
   scenarioId?: string
@@ -252,6 +254,7 @@ export interface MissionState {
     mode: Mode
     limits: SafetyLimits
     requiresApproval?: boolean
+    room?: string
     llm?: boolean
     model?: { id: string }
     thinking?: ThinkingEffort
@@ -395,6 +398,7 @@ function createRun(event: RunStartedEvent): RunState {
   return {
     id: event.runId,
     chatId: event.chatId,
+    room: event.room,
     instruction: event.instruction,
     strategy: event.strategy,
     scenarioId: event.scenarioId,
@@ -456,6 +460,7 @@ export function reduce(state: MissionState, event: UiEvent): MissionState {
         mode: event.mode,
         limits: event.limits,
         requiresApproval: event.requiresApproval,
+        room: event.room,
         llm: event.llm,
         model: event.model,
         thinking: event.thinking,

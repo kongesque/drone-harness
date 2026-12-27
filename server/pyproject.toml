@@ -10,8 +10,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-# What `find` sees with. It brings PyTorch, some gigabytes.
-vision = ["ultralytics>=8.4"]
+# What `find` sees with, and what draws the simulator's room for it. It brings PyTorch, some gigabytes.
+vision = ["ultralytics>=8.4", "moderngl>=5.10"]
 
 [project.scripts]
 drone-harness = "drone_harness.cli:main"
@@ -25,7 +25,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 drone_harness = ["planner/prompts/*", "eval/scenarios/*.json", "eval/scenarios/full/*.json", "eval/commit.txt",
-                 "realsim/tt_profile.json", "realsim/scenes/*.json", "realsim/room/*"]
+                 "realsim/tt_profile.json", "realsim/scenes/*.json", "realsim/room/*",
+                 "simroom/room.glb", "simroom/shade.glsl", "simroom/views.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

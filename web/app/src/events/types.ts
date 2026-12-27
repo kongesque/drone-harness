@@ -210,6 +210,8 @@ export interface SessionStartedEvent extends Base {
   limits: SafetyLimits
   /** Plans wait for `plan.approve` before they fly. */
   requiresApproval?: boolean
+  /** The simulator's room the drone is in, which its camera and the 3D view show. Absent for the empty grid. */
+  room?: string
   /** Natural-language planning is available. Without it only explicit plans (`/dsl ...`) fly. */
   llm?: boolean
   /** The model that plans every run, set on the server. Absent without an LLM. */
@@ -297,6 +299,8 @@ export interface RunStartedEvent extends Base {
   seed?: number
   /** The saved mission (chat) this run belongs to, when the backend saves missions. */
   chatId?: string
+  /** The simulator's room it was flown in, as in `session.started`: a run without one is drawn on the grid. */
+  room?: string
 }
 
 export interface LlmCallStartedEvent extends Base {
@@ -547,7 +551,7 @@ export interface RunFinishedEvent extends Base {
   outcome: RunOutcome
   /** What the system tells the user. */
   report: string
-  /** Simulator ground-truth judgment of the goal. Null in REAL mode. */
+  /** Simulator ground-truth judgment of the goal. Null in REAL mode, and for a plan with a camera search. */
   truth: 'success' | 'failed' | null
   truthDetail?: string
   stats: RunStats

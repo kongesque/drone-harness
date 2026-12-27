@@ -3,6 +3,7 @@ import { Drone } from 'lucide-react'
 import { loadTelloModel } from '@/lib/telloModel'
 import { useLayoutStore } from '@/store/layout'
 import { useMissionStore } from '@/store/mission'
+import { RoomView } from './RoomView'
 
 /** Three.js and the view load on demand, as their own chunk. */
 const SimulationView = lazy(() => import('./SimulationView'))
@@ -49,8 +50,16 @@ export function DroneCamera() {
   return showLiveCamera ? <RecordedFlight /> : null
 }
 
-/** The 3D view follows a simulated flight. */
+/** The 3D view follows a simulated flight, in the room it is flown in or, for one without, over an empty grid. */
 function SimulationCamera() {
+  const room = useMissionStore(({ mission }) => {
+    const latest = mission.runOrder.at(-1)
+    return latest ? mission.runs[latest]?.room : mission.session?.room
+  })
+  return room ? <RoomView room={room} /> : <GridView />
+}
+
+function GridView() {
   const connected = useMissionStore((state) => state.mission.session !== null)
   const [webglFailed, setWebglFailed] = useState(false)
   const onUnavailable = useCallback(() => setWebglFailed(true), [])

@@ -8,6 +8,9 @@ import { useMissionStore } from '@/store/mission'
 import { simulationAt, simulationTrack, simulationTrail, snapSimulation, type SimulationSample } from '@/lib/simulator'
 import { createStandIn, disposeScene, drawSimulationTrail } from '@/lib/simulationScene'
 import { loadTelloModel } from '@/lib/telloModel'
+import { angleBetween, CHASE, outside, reach, turned } from '@/lib/chaseCamera'
+import { loadRoom } from '@/lib/roomFile'
+import { buildRoom, createViewCone, type Room } from '@/lib/roomScene'
 import { cn } from '@/lib/utils'
 import { useLiveStore } from '@/store/live'
 
@@ -20,6 +23,10 @@ import { useLiveStore } from '@/store/live'
  * simulator's world poses when available; older recordings use position estimates. Colors use theme
  * tokens and stay neutral, since color means state elsewhere in the UI. Drag to orbit; double-click resets the view.
  * There is no wheel zoom, so scrolling the panel over the view still scrolls the panel.
+ *
+ * With a `room` the drone flies in it: the drone has its real size, the view follows from behind and turns with it (not
+ * with reduced motion), and what stands between the two is left out. Outside the room's walls, or if the room does not
+ * load, it is the grid again.
  */
 
 type Status = 'loading' | 'ready' | 'model-error' | 'context-lost'
@@ -29,6 +36,15 @@ const MODEL_FOOTPRINT_M = 0.36
 /** The model's origin sits slightly below its skids; lift it so a landed drone rests on the pad. */
 const MODEL_DROP_M = 0.07
 const BODY_LIFT_M = 0.075
+/** In the room, next to furniture, the drone has its real width. */
+const REAL_SIZE = 0.5
+/** The room comes and goes in this long when the drone flies through its walls. */
+const ROOM_FADE_S = 0.6
+/** How fast the view turns after the drone, and moves after it: the part of the way it makes up in a second, as a rate. */
+const TURN_RATE = 2.4
+const FOLLOW_RATE = 7
+const CONE_STRENGTH = 0.3
+const UP = new THREE.Vector3(0, 1, 0)
 /**
  * How long the view waits for the Tello model before it shows the simple stand-in drone. A model
  * that arrives in time is the first drone you see, so there is no blocky drone swapped for the
@@ -91,7 +107,7 @@ function latestTelemetry(): { runId: string | undefined; points: readonly Teleme
   return { runId, points: runId ? (mission.runs[runId]?.telemetry ?? []) : [] }
 }
 
-export default function SimulationView({ onUnavailable }: { onUnavailable: () => void }) {
+export default function SimulationView({ onUnavailable, room: roomName }: { onUnavailable: () => void; room?: string }) {
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
   // The scene fades in once there is a drone to show in it, rather than appearing empty first.
@@ -120,12 +136,13 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
 
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      // The room asks for the processor's own graphics, where there are two: a local language model needs the other.
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: roomName ? 'low-power' : 'default' })
     } catch {
       onUnavailable()
       return
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, roomName ? 1.5 : 2))
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFShadowMap
     renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -137,7 +154,7 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
 
     const scene = new THREE.Scene()
     scene.fog = new THREE.Fog(0x000000, 10, 30)
-    const camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.05, 120)
+    const camera = new THREE.PerspectiveCamera(roomName ? 52 : 42, 4 / 3, 0.05, 120)
     camera.position.copy(CAMERA_HOME)
 
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -147,6 +164,29 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     controls.enablePan = false
     controls.maxPolarAngle = Math.PI / 2 - 0.02
     controls.update()
+
+    // ---- the room, and the view that follows in it
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const bodyScale = roomName ? REAL_SIZE : 1
+    let room: Room | null = null
+    let inside = 0
+    let followedYaw = 0
+    /** Something changed that the drone and the view do not tell: draw the room once more. */
+    let changed3d = true
+    const drawnFrom = new THREE.Matrix4()
+    const drawnDrone = new THREE.Matrix4()
+    const arm = new THREE.Vector3() // from what is looked at to the viewer, before a wall shortens it
+    const ahead = new THREE.Vector3()
+    /** What the view looks at: a little ahead of the drone, so that it stands in the lower half of the picture. */
+    const lookedAt = (from: THREE.Vector3) => ahead.set(0, 0.1, -0.35).applyAxisAngle(UP, followedYaw).add(from)
+    const placeBehind = () => {
+      followedYaw = euler.setFromQuaternion(drone.quaternion, 'YXZ').y
+      const { x, y, z } = turned(CHASE, followedYaw)
+      arm.set(x, y, z)
+      controls.target.copy(lookedAt(drone.position))
+      camera.position.copy(controls.target).add(arm)
+      controls.update()
+    }
     const resetView = () => {
       if (lost || modelFailed) {
         restart()
@@ -155,6 +195,10 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       controls.enableDamping = false
       controls.update()
       controls.enableDamping = true
+      if (roomName) {
+        placeBehind()
+        return
+      }
       camera.position.copy(CAMERA_HOME).add(drone.position)
       controls.target.copy(drone.position)
       controls.update()
@@ -206,6 +250,11 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     tether.frustumCulled = false
     scene.add(tether)
 
+    /** The grid and its pad lie under the room: they are drawn only where there is none. */
+    const showGrid = (shown: boolean) => {
+      for (const each of [ground, pad, ring, grid]) if (each) each.visible = shown
+    }
+
     // ---- theme
     const applyPalette = () => {
       const palette = readPalette(container)
@@ -214,7 +263,9 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       groundMaterial.color.copy(palette.ground)
       padMaterial.color.copy(palette.pad)
       ringMaterial.color.copy(palette.ring)
-      trailMaterial.color.copy(palette.trail)
+      trailMaterial.opacity = roomName ? 0.35 : 0.7
+      if (roomName) trailMaterial.color.set('#ffffff')
+      else trailMaterial.color.copy(palette.trail)
       tetherMaterial.color.copy(palette.tether)
       if (grid) {
         scene.remove(grid)
@@ -222,6 +273,8 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       }
       grid = new THREE.GridHelper(30, 30, palette.gridMajor, palette.gridMinor)
       grid.position.y = 0.002
+      grid.visible = inside < 1
+      changed3d = true
       scene.add(grid)
     }
     applyPalette()
@@ -231,23 +284,54 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
     // ---- the drone
     const drone = new THREE.Group()
     scene.add(drone)
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ')
+    const cone = roomName ? createViewCone() : null
+    if (cone) drone.add(cone)
     const rotors: THREE.Group[] = []
     let rotorSpeed = 0
     let loadedModel: THREE.Object3D | null = null
     const standIn = createStandIn()
+    standIn.scale.setScalar(bodyScale)
     standIn.visible = false
     drone.add(standIn)
     // Shows the scene, with the stand-in drone when the model has not arrived (slow or failed).
+    let roomDue = roomName !== undefined
     const reveal = () => {
-      if (disposed) return
+      if (disposed || roomDue) return
       if (!loadedModel) standIn.visible = true
+      changed3d = true
       setRevealed(true)
     }
-    const standInTimer = window.setTimeout(reveal, STAND_IN_AFTER_MS)
+    if (roomName) {
+      loadRoom(roomName)
+        .then(buildRoom)
+        .then(async (built) => {
+          if (!disposed) await built.prepare(renderer, camera, () => disposed)
+          if (disposed) {
+            built.dispose()
+            return
+          }
+          room = built
+          scene.add(built.group)
+          inside = outside(built.bounds, targetPosition) > 0 ? 0 : 1
+          showGrid(inside < 1)
+          changed3d = true
+        })
+        .catch(() => {}) // the grid is there without it
+        .finally(() => {
+          roomDue = false
+          if (loadedModel || standInDue) reveal()
+        })
+    }
+    let standInDue = false
+    const standInTimer = window.setTimeout(() => {
+      standInDue = true
+      reveal()
+    }, STAND_IN_AFTER_MS)
     // A failed or slow asset must never leave the simulator with an invisible aircraft.
     const modelTimeout = window.setTimeout(() => {
       abortModel.abort()
-      modelFailed = true
+      modelFailed = standInDue = true
       reveal()
       if (!disposed && !lost) setStatus('model-error')
     }, 15_000)
@@ -265,9 +349,9 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
         const bounds = new THREE.Box3().setFromObject(visual)
         const size = bounds.getSize(new THREE.Vector3())
         const center = bounds.getCenter(new THREE.Vector3())
-        const scale = MODEL_FOOTPRINT_M / Math.max(size.x, size.z)
+        const scale = (MODEL_FOOTPRINT_M * bodyScale) / Math.max(size.x, size.z)
         visual.scale.setScalar(scale)
-        visual.position.set(-center.x * scale, -bounds.min.y * scale - MODEL_DROP_M, -center.z * scale)
+        visual.position.set(-center.x * scale, -bounds.min.y * scale - MODEL_DROP_M * bodyScale, -center.z * scale)
         visual.traverse((object) => {
           if (object instanceof THREE.Mesh) {
             object.castShadow = true
@@ -298,22 +382,22 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       }).catch(() => {
         window.clearTimeout(modelTimeout)
         window.clearTimeout(standInTimer)
-        modelFailed = true
+        modelFailed = standInDue = true
         reveal()
         if (!disposed && !lost) setStatus('model-error')
       })
 
     // ---- telemetry
-    const targetPosition = new THREE.Vector3(0, BODY_LIFT_M, 0)
+    const bodyLift = BODY_LIFT_M * bodyScale
+    const targetPosition = new THREE.Vector3(0, bodyLift, 0)
     const targetRotation = new THREE.Quaternion()
-    const euler = new THREE.Euler(0, 0, 0, 'YXZ')
     let flying = false
     let snapped = false
     let lastRun: string | undefined
     let lastPoints: readonly TelemetryPoint[] | null = null
 
     const applyPose = (pose: ScenePose) => {
-      targetPosition.set(pose.x, pose.y + BODY_LIFT_M, pose.z)
+      targetPosition.set(pose.x, pose.y + bodyLift, pose.z)
       targetRotation.setFromEuler(euler.set(pose.pitch, pose.yaw, pose.roll, 'YXZ'))
       if (!snapped) {
         drone.position.copy(targetPosition)
@@ -360,7 +444,9 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
         }
         flying = sample.flying
         applyPose(sample.pose)
-        if (changed) {
+        if (changed && roomName) {
+          placeBehind()
+        } else if (changed) {
           const jump = drone.position.clone().sub(controls.target)
           controls.target.add(jump)
           camera.position.add(jump)
@@ -397,10 +483,50 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       visible = width > 0 && height > 0
       if (!visible) return
       renderer.setSize(width, height, false)
+      changed3d = true
       camera.aspect = width / height
       camera.updateProjectionMatrix()
     })
     resize.observe(container)
+
+    const drawTether = () => {
+      const tetherPositions = tetherGeometry.getAttribute('position') as THREE.BufferAttribute
+      tetherPositions.setXYZ(0, drone.position.x, 0.01, drone.position.z)
+      tetherPositions.setXYZ(1, drone.position.x, drone.position.y, drone.position.z)
+      tetherPositions.needsUpdate = true
+      tether.computeLineDistances()
+      tether.visible = inside < 1 && drone.position.y > bodyLift + 0.05
+    }
+
+    /** The view behind the drone. It turns with the drone, at the angle it was dragged to, and stays inside the walls. */
+    const followRoom = (heading: number, dt: number) => {
+      const calm = still.matches
+      const turn = calm ? 0 : angleBetween(followedYaw, heading) * (1 - Math.exp(-TURN_RATE * dt))
+      followedYaw += turn
+      arm.applyAxisAngle(UP, turn)
+      controls.target.lerp(lookedAt(drone.position), 1 - Math.exp(-FOLLOW_RATE * dt))
+      camera.position.copy(controls.target).add(arm)
+      controls.update() // adds what was dragged
+      arm.copy(camera.position).sub(controls.target)
+      if (room) {
+        const gone = outside(room.bounds, drone.position) > 0
+        const step = calm ? 1 : dt / ROOM_FADE_S
+        inside = Math.min(1, Math.max(0, inside + (gone ? -step : step)))
+        if (inside > 0) camera.position.copy(controls.target).addScaledVector(arm, 1 - inside * (1 - reach(room.bounds, controls.target, arm)))
+        camera.lookAt(controls.target)
+        if (room.update(camera.position, drone.position, inside, calm ? 0 : dt)) changed3d = true
+        showGrid(inside < 1)
+      }
+      if (cone) {
+        const strength = cone.material.uniforms.strength
+        const target = flying ? CONE_STRENGTH * inside : 0
+        const change = target - strength.value
+        strength.value = Math.abs(change) < 0.002 ? target : strength.value + change * (1 - Math.exp(-4 * dt))
+        if (change !== 0) changed3d = true
+        cone.visible = strength.value > 0.01
+      }
+      drawTether()
+    }
 
     let lastTime = performance.now()
     const shift = new THREE.Vector3()
@@ -421,7 +547,7 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
         displayTime = live ? Math.min(latest.t, (displayTime ?? latest.t) + elapsedMs) : latest.t
         const displayed = simulationAt(displaySamples, displayTime)!
         flying = displayed.flying
-        targetPosition.set(displayed.pose.x, displayed.pose.y + BODY_LIFT_M, displayed.pose.z)
+        targetPosition.set(displayed.pose.x, displayed.pose.y + bodyLift, displayed.pose.z)
         targetRotation.setFromEuler(euler.set(displayed.pose.pitch, displayed.pose.yaw, displayed.pose.roll, 'YXZ'))
         drawSimulationTrail(trailGeometry, trailSamples, displayed)
       }
@@ -434,14 +560,23 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       })
       drone.position.copy(targetPosition)
       drone.quaternion.copy(targetRotation)
+      if (roomName) {
+        const heading = euler.setFromQuaternion(drone.quaternion, 'YXZ').y
+        followRoom(heading, dt)
+        camera.updateMatrixWorld()
+        drone.updateMatrixWorld()
+        // A drone that stands still costs nothing: the room is drawn again only when something in the picture moves.
+        if (changed3d || rotorSpeed > 0 || !drawnFrom.equals(camera.matrixWorld) || !drawnDrone.equals(drone.matrixWorld)) {
+          renderer.render(scene, camera)
+          drawnFrom.copy(camera.matrixWorld)
+          drawnDrone.copy(drone.matrixWorld)
+          changed3d = false
+        }
+        return
+      }
       // Follow the drone, keeping the angle you orbited to.
       shift.set(drone.position.x - controls.target.x, drone.position.y - controls.target.y, drone.position.z - controls.target.z)
-      const tetherPositions = tetherGeometry.getAttribute('position') as THREE.BufferAttribute
-      tetherPositions.setXYZ(0, drone.position.x, 0.01, drone.position.z)
-      tetherPositions.setXYZ(1, drone.position.x, drone.position.y, drone.position.z)
-      tetherPositions.needsUpdate = true
-      tether.computeLineDistances()
-      tether.visible = drone.position.y > BODY_LIFT_M + 0.05
+      drawTether()
       shift.multiplyScalar(1 - Math.exp(-3 * dt))
       controls.target.add(shift)
       camera.position.add(shift)
@@ -464,13 +599,17 @@ export default function SimulationView({ onUnavailable }: { onUnavailable: () =>
       renderer.domElement.removeEventListener('webglcontextrestored', contextRestored)
       controls.dispose()
       if (loadedModel) drone.remove(loadedModel)
+      if (room) {
+        scene.remove(room.group)
+        room.dispose()
+      }
       disposeScene(scene)
       if (loadedModel) disposeScene(loadedModel)
       renderer.dispose()
       if (!renderer.getContext().isContextLost()) renderer.forceContextLoss()
       renderer.domElement.remove()
     }
-  }, [onUnavailable, revision, restart])
+  }, [onUnavailable, revision, restart, roomName])
 
   return (
     <div className="relative size-full">

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { currentLimits } from '@/events'
 import { useDroneStatus } from '@/hooks/useDroneStatus'
 import { FLIGHT_STATE_LABEL, missionPadValue } from '@/lib/status'
@@ -92,6 +93,11 @@ function Readings({ runId }: { runId: string }) {
   )
 }
 
+/** The readings and the charts side by side in a wide panel, where the charts would grow too large. */
+function Beside({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div className="grid grid-cols-[1fr_20rem] items-start gap-10">{children}</div> : children
+}
+
 /**
  * The live session panel: what the drone is doing right now, and how far it is from its limits. No
  * title or header (the top bar's toggle and the drone status popover already say what it is), just
@@ -103,6 +109,7 @@ function Readings({ runId }: { runId: string }) {
  */
 export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
   const showLiveCamera = useLayoutStore((state) => state.showLiveCamera)
+  const wide = useLayoutStore((state) => state.roomWide)
   const runId = useMissionStore((state) => state.mission.runOrder.at(-1))
   // With no link to the drone there is no picture to ask for; say so instead of retrying every second.
   // A saved mission's log says nothing about the link now, so only the live stream counts.
@@ -116,10 +123,10 @@ export function StatePanel({ liveDrone }: { liveDrone: boolean }) {
         <DroneCamera />
       )}
       {runId ? (
-        <>
+        <Beside on={wide}>
           <Readings runId={runId} />
           <FlightRecorder runId={runId} />
-        </>
+        </Beside>
       ) : (
         <p className="py-10 text-center text-text-secondary">No telemetry yet</p>
       )}
