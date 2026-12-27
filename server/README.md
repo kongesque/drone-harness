@@ -18,7 +18,11 @@ The React app in `../web/` drives the same server live through the [event contra
 
 Requirements: macOS or Linux, Python 3.10+, [uv](https://docs.astral.sh/uv/), and zsh for the `.command` scripts.
 
-Double-click **scripts/start-sim.command** in Finder, or from this folder:
+`./start.sh` in the folder above starts the server and its web page together ([README](../README.md#run-it)); options for
+the server go after the choice, for example `./start.sh fly --speed 30`. If Node is not on your PATH, put it there in a file
+`start.local` next to the script, which git ignores.
+
+For the server alone, double-click **scripts/start-sim.command** in Finder, or from this folder:
 
 ```bash
 ./scripts/start-sim.command
@@ -26,7 +30,7 @@ Double-click **scripts/start-sim.command** in Finder, or from this folder:
 
 The first run creates `.venv/` and installs the package. The HTTP API listens at
 **http://127.0.0.1:8766**; it does not serve a web page or open a browser.
-Start the [React UI](../README.md#start-the-web-ui) separately and open
+Start the React UI separately (`cd web/app && pnpm install && pnpm dev`) and open
 **http://127.0.0.1:5173**. Type a plan directly, which needs no LLM:
 
 ```text

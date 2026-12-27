@@ -77,23 +77,21 @@
 
 ## 執行
 
-需要 [uv](https://docs.astral.sh/uv/)、Node 24、pnpm 10.28.2 和 zsh（macOS／Linux，Windows 請用 WSL）。
+需要 [uv](https://docs.astral.sh/uv/)、Node 24、pnpm 10.28.2 和 bash（macOS／Linux，Windows 請用 WSL）。
 
 ```bash
-# 終端機 1：飛行伺服器（模擬器）
-cd server && ./scripts/start-sim.command
+./start.sh
 ```
 
-### 啟動網頁介面
+它只問一個問題，會安裝缺少的套件，並同時啟動飛行伺服器與網頁介面。
 
-```bash
-# 終端機 2：網頁介面
-cd web/app && pnpm install && pnpm dev
-```
+| 選項 | 內容 | 網頁 |
+|---|---|---|
+| 1. 飛行 | 模擬器或實體無人機，在網頁上選擇 | <http://127.0.0.1:5173> |
+| 2. 練習用鏡頭找東西 | 有鏡頭的模擬無人機與模擬房間。會安裝 PyTorch（數 GB） | <http://127.0.0.1:5174> |
 
-開啟 <http://localhost:5173>，輸入 `/dsl tk(1);sq(1);ld;`（起飛、飛正方形、降落）。
-
-要用自然語言下指令，請開啟 **Settings, Models**，新增模型供應商並輸入 API 金鑰。本機模型不需要金鑰：請見
+沒有模型時，可輸入 `/dsl tk(1);sq(1);ld;`（起飛、飛正方形、降落）。要用自然語言下指令，請開啟
+**Settings, Models**，新增模型供應商並輸入 API 金鑰。本機模型不需要金鑰：請見
 [server/README.md](server/README.md#quick-start)（英文）。
 
 ## 運作方式
