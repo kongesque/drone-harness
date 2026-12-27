@@ -28,13 +28,13 @@ To go live, start the flight server first (`cd ../../server && ./scripts/start-s
 
 ## Real drone camera and emergency stop
 
-On **New mission**, choose **Drone**. The flight server switches to the aircraft
+**New mission** starts on **Drone**, or on the side you chose last. On **Drone**, the flight server switches to the aircraft
 with no restart; until the computer joins its Wi-Fi, the line under the composer
 says it is not connected, and the page keeps trying. Once connected, **Test
 connection** checks the grounded aircraft's SDK replies and telemetry and reports
 its battery, and **Preview camera** in the same popover shows live video. Closing
 the popover or clicking **Stop preview** pauses the feed. Choose **Simulator** to
-switch back.
+fly without the drone.
 
 With **Show live camera** on (Settings, General; off by default), the live session panel
 also shows the drone's front camera. Off, the panel starts with the readings and the page

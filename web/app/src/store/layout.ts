@@ -10,7 +10,7 @@ import { useModelsStore } from './models'
 /**
  * Which side panels are open, the settings dialog, and what was chosen in the message box. This is a
  * per-viewer convenience, so only the left rail's state, a live panel turned off, the camera
- * setting, and the model and its thinking level are remembered, and reading or writing storage may fail (private windows, blocked
+ * setting, the Drone | Simulator choice, and the model and its thinking level are remembered, and reading or writing storage may fail (private windows, blocked
  * site data) without breaking anything.
  */
 
@@ -21,12 +21,16 @@ interface Remembered {
   /** The live panel was closed by hand beside the conversation: it stays closed until it is opened by hand. */
   panelOff: boolean
   showLiveCamera: boolean
+  /** The side last chosen by hand. */
+  flightMode: Mode
   model: string | null
   thinking: ThinkingEffort | null
 }
 
 function loadRemembered(): Remembered {
-  const remembered: Remembered = { leftOpen: true, panelOff: false, showLiveCamera: false, model: null, thinking: null }
+  const remembered: Remembered = {
+    leftOpen: true, panelOff: false, showLiveCamera: false, flightMode: 'real', model: null, thinking: null,
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
@@ -34,6 +38,7 @@ function loadRemembered(): Remembered {
       if ('leftOpen' in saved) remembered.leftOpen = saved.leftOpen !== false
       if ('panelOff' in saved) remembered.panelOff = saved.panelOff === true
       if ('showLiveCamera' in saved) remembered.showLiveCamera = saved.showLiveCamera === true
+      if ('flightMode' in saved && saved.flightMode === 'sim') remembered.flightMode = 'sim'
       if ('model' in saved && typeof saved.model === 'string') remembered.model = saved.model
       // One the model does not have is passed over wherever it is used (lib/models).
       if ('thinking' in saved && typeof saved.thinking === 'string') remembered.thinking = saved.thinking as ThinkingEffort
@@ -66,8 +71,8 @@ export interface LayoutStore {
   /** Setting: show the real drone's camera in the live panel. The drone sends video while any tab does. */
   showLiveCamera: boolean
   /**
-   * Where the next run flies: the simulator or the real drone, as chosen with the switch. Not
-   * remembered by the browser: it follows what the flight server is flying (store/droneSwitch).
+   * Where the next run flies: the side chosen last with the switch, or the real drone when none
+   * was. It can also follow the flight server for a while (store/droneSwitch).
    */
   flightMode: Mode
   /** The model the next request plans with; null follows the default in Settings. */
@@ -101,6 +106,25 @@ export interface LayoutStore {
 
 const remembered = loadRemembered()
 
+/** The side chosen last, for a browser that stores nothing. */
+let chosenMode = remembered.flightMode
+
+/** Keeps the side of the Drone | Simulator switch that was chosen by hand for the next visit. */
+export function rememberFlightMode(flightMode: Mode): void {
+  chosenMode = flightMode
+  saveRemembered({ flightMode })
+}
+
+/** The side chosen last, in this tab or another. Drone when none was. */
+export function rememberedFlightMode(): Mode {
+  try {
+    if (localStorage.getItem(STORAGE_KEY)) return loadRemembered().flightMode
+  } catch {
+    // Storage unavailable.
+  }
+  return chosenMode
+}
+
 /**
  * Refreshing a saved mission (`/c/<id>`) opens its run, which opens the live panel. Starting with
  * the panel's space held means the loading circle and then the conversation sit where they will
@@ -119,7 +143,7 @@ export const useLayoutStore = create<LayoutStore>()((set, get) => ({
   rightOpen: opensOnAChat(),
   panelOff: remembered.panelOff,
   showLiveCamera: remembered.showLiveCamera,
-  flightMode: 'sim',
+  flightMode: remembered.flightMode,
   model: remembered.model,
   thinking: remembered.thinking,
   roomWide: false,

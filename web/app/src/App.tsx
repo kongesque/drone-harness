@@ -14,7 +14,6 @@ import { QuestionCard } from '@/components/run/QuestionCard'
 import { RunThread } from '@/components/run/RunThread'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useEscapeHold } from '@/hooks/useEscapeHold'
-import { useAutoFlightMode } from '@/hooks/useAutoFlightMode'
 import { useKeepConnecting } from '@/hooks/useKeepConnecting'
 import { useLayoutShortcuts } from '@/hooks/useLayoutShortcuts'
 import { useRail } from '@/hooks/useRail'
@@ -118,7 +117,6 @@ function App() {
   // Esc means Hold, from anywhere.
   useEscapeHold()
   useKeepConnecting()
-  useAutoFlightMode()
   useLayoutShortcuts()
   const rail = useRail()
 
@@ -128,7 +126,7 @@ function App() {
   const available = useLiveStore((state) => state.available === true)
   useEffect(() => (available ? setCommandChannel(createLiveChannel()) : undefined), [available])
   useEffect(() => startSafetyWatcher(), [])
-  // The Drone | Simulator switch shows what the server flies.
+  // The Drone | Simulator switch and the server's session stay together.
   useEffect(() => startFollowingServerSession(), [])
   // The address bar follows the open mission, and Back and Forward move between missions.
   useEffect(() => startRouting(), [])

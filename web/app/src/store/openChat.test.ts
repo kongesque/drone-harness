@@ -56,6 +56,25 @@ describe('openChat', () => {
     expect(useLayoutStore.getState().rightOpen).toBe(true)
   })
 
+  it('puts the switch on the side the live mission flies, so that Settings does not switch it away', async () => {
+    useLayoutStore.getState().setFlightMode('real')
+    await openChat('now')
+    send(0)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(useMissionStore.getState().mission.session?.mode).toBe('sim')
+    expect(useLayoutStore.getState().flightMode).toBe('sim')
+    // New mission goes back to what was chosen.
+    newMission()
+    expect(useLayoutStore.getState().flightMode).toBe('real')
+  })
+
+  it('leaves the switch alone for an earlier mission', async () => {
+    useLayoutStore.getState().setFlightMode('real')
+    await openChat('old')
+    expect(useMissionStore.getState().mission.session?.mode).toBe('sim')
+    expect(useLayoutStore.getState().flightMode).toBe('real')
+  })
+
   it('does not hold a backlog back for long, and says that it is loading', async () => {
     await openChat('now')
     send(0, 5)

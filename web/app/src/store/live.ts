@@ -5,9 +5,10 @@ import { fetchDroneReading } from '@/sources/drone'
 import { sendCommand } from '@/commands/channel'
 import { create } from 'zustand'
 import type { UiEvent } from '@/events'
+import type { Mode } from '@/events/types'
 import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
-import { modelChoice, panelOpensItself, useLayoutStore } from './layout'
+import { modelChoice, panelOpensItself, rememberedFlightMode, useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
 import { useModelsStore } from './models'
 import { usePlayerStore } from './player'
@@ -200,6 +201,11 @@ export function newMission(): void {
   const live = useLiveStore.getState()
   // A mission that is still opening must not take the page back.
   useChatsStore.setState({ opening: null, openingLate: false })
+  // Back to the side that was chosen, after a mission on screen showed its own (openChat). A server
+  // on the real drone stays there.
+  if (!live.active || useMissionStore.getState().mission.session?.mode !== 'real') {
+    useLayoutStore.getState().setFlightMode(rememberedFlightMode())
+  }
   if (live.available) {
     if (live.active) live.startMission()
     else live.connect({ fresh: true })
@@ -250,8 +256,10 @@ export async function openChat(id: string, { sameView = false } = {}): Promise<s
     chats.setState((s) => (s.opening === id ? { opening: null, openingLate: false } : s))
   }
   const giveUp = setTimeout(close, OPEN_TIMEOUT_MS)
-  const done = () => {
+  const done = (session?: { mode: Mode } | null) => {
     clearTimeout(giveUp)
+    // The live mission's side is the one in use: Settings must not switch the server away from it.
+    if (session && chats.getState().opening === id) useLayoutStore.getState().setFlightMode(session.mode)
     // The panel comes with the mission, so the conversation appears where it stays.
     if (chats.getState().opening === id) {
       if (panelOpensItself()) useLayoutStore.getState().setRightOpen(true)
@@ -262,9 +270,9 @@ export async function openChat(id: string, { sameView = false } = {}): Promise<s
   if (live.available && chats.getState().current === id) {
     if (live.active) {
       useLiveStore.setState({ since: 0 })
-      done()
+      done(useMissionStore.getState().mission.session)
     } else {
-      live.connect({ onLoaded: done })
+      live.connect({ onLoaded: () => done(useMissionStore.getState().mission.session) })
     }
     return null
   }
