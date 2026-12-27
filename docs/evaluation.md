@@ -239,6 +239,15 @@ their first try, so the second part shows what understanding the request is wort
 them. The LLM's instructions for this case (`planner/prompts/blocked.txt`) were corrected once after a look at the first
 part's results: it did not try the other side. They then did as well on four other missions with other wordings.
 
+Results, replanning with DeepSeek:
+
+| Part | `open_loop` | `rule_based` | `llm_replan` |
+|---|---|---|---|
+| Find a way around | 0 / 48 | 48 / 48 | 46 / 48 |
+| Do what the request says | 0 / 40 | 8 / 40 | 38 / 40 |
+
+In a later test the LLM read the request once and the rules then flew: see [fair-baseline.md](fair-baseline.md).
+
 **Know when reading the results**
 
 - Strategies are compared mission by mission, not flight by flight, as the flights of one mission are alike. Ten
