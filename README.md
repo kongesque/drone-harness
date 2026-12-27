@@ -46,14 +46,9 @@ purpose, and the code was fixed three times during the session. Every flight is 
 | | No checking | Rules | Rules + LLM replanning |
 |---|---|---|---|
 | Flown correctly, with faults | 120 / 240 | 193 / 240 | 193 / 240 |
-| Found a way around a box it did not know of | 0 / 48 | 48 / 48 | 46 / 48 |
-| Did what the request said to do if blocked | 0 / 40 | 8 / 40 | 38 / 40 |
 
-The fixed rules cannot read a request. In a later test the LLM read it **once** and the rules then
-flew: 40 / 40, and 39 / 40 with new wordings ([details](docs/fair-baseline.md)).
-
-**In short: fixed rules were enough for errors the drone can measure. The LLM was needed to
-understand the request; in these tests it did not need to be asked again in flight.**
+**In short: fixed rules were enough for errors the drone can measure. The LLM is needed to
+understand the request, which the rules cannot read.**
 
 Checking has limits. With noisy readings it did worse than not checking (35 against 40 of 40),
 and no method can correct a sideways move that nothing measures.
