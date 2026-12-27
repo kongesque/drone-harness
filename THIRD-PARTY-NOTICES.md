@@ -7,7 +7,7 @@ below belong to other people and keep their own terms.
 
 | What | Where | License |
 |---|---|---|
-| [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly): the flight DSL, the planner design and the 75 evaluation scenarios are based on it | `server/src/drone_harness/flight/`, `planner/`, `eval/` | MIT, below |
+| The flight DSL, planner design and 75 evaluation scenarios are based on [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) | `server/src/drone_harness/flight/`, `server/src/drone_harness/planner/`, `server/src/drone_harness/eval/` | [MIT](#talk-to-fly-license) |
 | Tello 3D model from [tello-sim](https://github.com/RobotX-Workshops/tello-sim) | `server/src/drone_harness/api/static/models/` | Apache 2.0, see `LICENSE-tello-sim` there |
 | Photos for the simulated camera: a room, [Relax Inn Seaview Suite](https://polyhaven.com/a/relax_inn_seaview_suite) from Poly Haven, made smaller; a [backpack](https://www.flickr.com/photos/76696276@N00/48283093902) and a [bottle](https://www.flickr.com/photo.gne?id=34776192110) from Flickr, cut out (`bottle-red.png` is the same bottle, recoloured) | `server/src/drone_harness/realsim/room/` | CC0 |
 | Models, textures and one photo in the simulator's room, listed below | `server/src/drone_harness/simroom/room.glb` | CC0 |
@@ -36,6 +36,8 @@ rug, chair cane and landing mat are our own.
 
 ## Not included: you download these yourself
 
+- [uv](https://docs.astral.sh/uv/) manages the Python environment and installs server packages.
+- [Ollama](https://ollama.com) runs local models for the evaluation.
 - [Ultralytics](https://github.com/ultralytics/ultralytics) and its YOLO26 model, which `find` sees with (the optional
   `vision` extra): AGPL-3.0.
 - Gemma 4 E4B by Google, the local model in the message box: Apache 2.0.

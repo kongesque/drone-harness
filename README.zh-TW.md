@@ -77,7 +77,7 @@
 
 ## 執行
 
-需要 [uv](https://docs.astral.sh/uv/)、Node 24、pnpm 10.28.2 和 bash（macOS／Linux，Windows 請用 WSL）。
+需要 uv、Node 24、pnpm 10.28.2 和 bash（macOS／Linux，Windows 請用 WSL）。
 
 ```bash
 ./start.sh
@@ -117,10 +117,9 @@ uv pip install --python server/.venv/bin/python -e "server[vision]"
 
 ## 評估（Evaluation）
 
-在模擬器中執行 75 個 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 情境
-（簡單、複合、複雜）並為每次飛行評分，另外比較各策略在模擬故障下的表現。全部從終端機執行，
-不需要啟動伺服器或網頁介面。DeepSeek 模型需要先在 **Settings, Models** 儲存 API 金鑰；
-本機模型需要先啟動 [Ollama](https://ollama.com)。
+在模擬器中執行 75 個情境（簡單、複合、複雜）並為每次飛行評分，另外比較各策略在模擬
+故障下的表現。全部從終端機執行，不需要啟動伺服器或網頁介面。DeepSeek 模型需要先在
+**Settings, Models** 儲存 API 金鑰。本機模型需要先啟動 Ollama。
 
 ```bash
 cd server
@@ -139,14 +138,6 @@ cd server
 - 請使用模擬器。只有在雙方都同意時才飛實體無人機。
 - 不要 commit `providers.json` 或 API 金鑰。
 - 在分支上開發，再開 PR 合併到 `main`。
-
-## 分工
-
-兩人小組。我負責網頁介面、後端與實機飛行測試；組員負責模型測試、基準測試與評估。
-
-飛行語言、規劃器設計與 75 個評估情境以
-[Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) 為基礎
-（[授權聲明](THIRD-PARTY-NOTICES.md)，英文）。
 
 ## 更多文件（英文）
 

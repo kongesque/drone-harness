@@ -84,7 +84,7 @@ the real drone. Method, all scores and limits: [docs/evaluation.md](docs/evaluat
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and bash (macOS/Linux, or WSL on Windows).
+Needs uv, Node 24, pnpm 10.28.2 and bash (macOS/Linux, or WSL on Windows).
 
 ```bash
 ./start.sh
@@ -128,10 +128,9 @@ The planning loop, the execution loop and the feedback between runs are in
 
 ## Evaluation
 
-Flies 75 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly) scenarios
-(simple, compound, complex) in the simulator and grades each flight, and compares how strategies
-cope with simulated faults. It runs from the terminal, with no server or web UI. DeepSeek models
-need the key saved in **Settings, Models**; local models need [Ollama](https://ollama.com) running.
+The evaluation grades 75 scenarios (simple, compound, complex) flown in the simulator and
+compares how strategies cope with simulated faults. It runs from the terminal without the server
+or web UI. DeepSeek models use the API key saved in **Settings, Models**. Local models need Ollama running.
 
 ```bash
 cd server
@@ -150,15 +149,6 @@ add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
 - Use the simulator. Fly the real drone only when you've both agreed to.
 - Don't commit `providers.json` or API keys.
 - Work on a branch and open a PR to `main`.
-
-## Team
-
-A team of two. I did the web UI, the backend and the real-drone flights. My teammate did the model
-tests, benchmarks and evaluation.
-
-The flight language, the planner design and the 75 evaluation scenarios are based on
-[Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly)
-([notices](THIRD-PARTY-NOTICES.md)).
 
 ## More
 
