@@ -91,8 +91,8 @@ packet in the last 2 seconds, `fresh` is false and `state` is empty. It is not
 an event and is not logged.
 
 `GET /api/ui/drone/nearby` returns `{ "nearby": boolean }`: whether the computer is on
-the drone's Wi-Fi. It sends nothing to the drone and is not an event. The UI polls it to
-move the Drone | Simulator switch to Drone by itself (`hooks/useAutoFlightMode.ts`).
+the drone's Wi-Fi. It sends nothing to the drone and is not an event. The UI does not
+use it: on Drone it keeps sending `drone.switch` until the drone answers.
 
 The live camera uses a same-origin `POST /api/ui/camera/frame`. It returns a
 JPEG when the real aircraft, or the simulator in its room, has a recent frame, 204 while

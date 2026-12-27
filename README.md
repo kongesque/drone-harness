@@ -91,7 +91,7 @@ Needs [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10.28.2 and bash (macOS/Li
 ```
 
 It installs what is missing, and starts the flight server and the web page together. Open <http://127.0.0.1:5173>. The
-page starts on the real drone: to fly without one, choose **Simulator** in the message box.
+page starts on the real drone: to fly without one, choose **Simulator** in the message box. It remembers your choice.
 
 Without a model, type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land). For plain-English commands, open
 **Settings, Models** and add a provider with its API key. A local model needs no key.

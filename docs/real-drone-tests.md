@@ -247,5 +247,5 @@ systemd-run --user --unit=drone-harness-backend --collect --setenv=PYTHONUNBUFFE
   "$HOME/Projects/drone-harness-flight/server/.venv/bin/python" -m drone_harness --port 8766
 ```
 
-Then choose **Simulator** on the page. Switch the drone off first: with the drone's Wi-Fi joined, the page
-moves to the real drone by itself. A plan still waits for your approval then.
+Then choose **Simulator** on the page. On **Drone** it connects to the real drone again as soon as its Wi-Fi is
+joined. A plan still waits for your approval then.

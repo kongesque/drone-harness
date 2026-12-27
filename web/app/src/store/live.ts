@@ -8,7 +8,7 @@ import type { UiEvent } from '@/events'
 import type { Mode } from '@/events/types'
 import { LiveConnection, fetchLastSeq, probeLiveServer, type LiveStatus } from '@/sources/live'
 import { startNewChat, useChatsStore } from './chats'
-import { modelChoice, panelOpensItself, useLayoutStore } from './layout'
+import { modelChoice, panelOpensItself, rememberedFlightMode, useLayoutStore } from './layout'
 import { missionSink, useMissionStore } from './mission'
 import { useModelsStore } from './models'
 import { usePlayerStore } from './player'
@@ -201,6 +201,11 @@ export function newMission(): void {
   const live = useLiveStore.getState()
   // A mission that is still opening must not take the page back.
   useChatsStore.setState({ opening: null, openingLate: false })
+  // Back to the side that was chosen, after a mission on screen showed its own (openChat). A server
+  // on the real drone stays there.
+  if (!live.active || useMissionStore.getState().mission.session?.mode !== 'real') {
+    useLayoutStore.getState().setFlightMode(rememberedFlightMode())
+  }
   if (live.available) {
     if (live.active) live.startMission()
     else live.connect({ fresh: true })

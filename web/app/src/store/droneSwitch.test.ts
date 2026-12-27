@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCommandChannel } from '@/commands/channel'
 import type { ClientMessage } from '@/events/types'
 import { useDroneSwitchStore } from './droneSwitch.ts'
-import { useLayoutStore } from './layout.ts'
+import { rememberedFlightMode, rememberFlightMode, useLayoutStore } from './layout.ts'
 
 let restore = () => {}
 afterEach(() => {
   restore()
-  useLayoutStore.getState().setFlightMode('sim')
-  useDroneSwitchStore.setState({ connecting: false, problem: null, armed: true })
+  vi.unstubAllGlobals()
+  rememberFlightMode('real')
+  useLayoutStore.getState().setFlightMode('real')
+  useDroneSwitchStore.setState({ connecting: false, problem: null })
 })
 
 /** Answers each switch from `reply`, recording what was asked for. */
@@ -49,20 +51,25 @@ describe('the Drone | Simulator switch', () => {
     expect(useDroneSwitchStore.getState()).toMatchObject({ connecting: false, problem: null })
   })
 
-  it('moves for the user only as far as the server did, and says nothing when it did not', async () => {
-    channel(async (mode) => (mode === 'real' ? { accepted: false, reason: 'Drone not connected.' } : { accepted: true }))
-    expect(await useDroneSwitchStore.getState().move('real')).toBe(false)
-    expect(useLayoutStore.getState().flightMode).toBe('sim')
-    expect(useDroneSwitchStore.getState()).toMatchObject({ connecting: false, problem: null })
+  it('remembers only what was chosen by hand', async () => {
+    channel(async () => ({ accepted: true }))
+    expect(rememberedFlightMode()).toBe('real')
+    await useDroneSwitchStore.getState().choose('sim')
+    expect(rememberedFlightMode()).toBe('sim')
+    // The switch following the server is not a choice.
     useLayoutStore.getState().setFlightMode('real')
-    expect(await useDroneSwitchStore.getState().move('sim')).toBe(true)
-    expect(useLayoutStore.getState().flightMode).toBe('sim')
+    expect(rememberedFlightMode()).toBe('sim')
   })
 
-  it('moves to the drone when it shows up, unless Simulator was chosen by hand', async () => {
-    channel(async () => ({ accepted: true }))
-    expect(useDroneSwitchStore.getState().armed).toBe(true)
-    await useDroneSwitchStore.getState().choose('sim')
-    expect(useDroneSwitchStore.getState().armed).toBe(false)
+  it('starts on the side the browser remembers, and on Drone without one', async () => {
+    const start = async (saved: string | null) => {
+      vi.stubGlobal('localStorage', { getItem: () => saved, setItem: () => {} })
+      vi.resetModules()
+      return (await import('./layout.ts')).useLayoutStore.getState().flightMode
+    }
+    expect(await start(null)).toBe('real')
+    expect(await start('{"leftOpen":true}')).toBe('real')
+    expect(await start('{"flightMode":"odd"}')).toBe('real')
+    expect(await start('{"flightMode":"sim"}')).toBe('sim')
   })
 })

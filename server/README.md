@@ -81,13 +81,12 @@ is cut short without a word.
 
 The UI's **Drone | Simulator** switch changes what the running server flies
 (`drone.switch`). It refuses while a run is going or the drone is airborne, and
-switching connects without moving the aircraft. The page starts on **Drone** and
-keeps trying to connect until the computer joins the drone's Wi-Fi, though the
-server itself starts in the simulator. It never goes to Simulator by itself, also
-not when the drone goes quiet: to fly without a drone, choose **Simulator**. That
-holds until the page is reloaded, or until the computer joins the drone's Wi-Fi
-again (`GET /api/ui/drone/nearby`). A mission on screen is never switched away.
-Connecting flies nothing: plans still wait for **Approve plan**.
+switching connects without moving the aircraft. The page starts on **Drone** the
+first time and then on the side chosen last, which the browser remembers. The
+server itself starts in the simulator, and on **Drone** the page keeps asking it
+to connect until the computer joins the drone's Wi-Fi. The page never changes side
+because a drone appears or goes quiet. With a server started with `--drone` it shows
+**Drone**. Connecting flies nothing: plans still wait for **Approve plan**.
 
 By default, a real-drone plan waits for **Approve plan**. Type `/land` to
 interrupt the current move and land. Type `/kill` and hold Enter

@@ -63,6 +63,9 @@ describe('openChat', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(useMissionStore.getState().mission.session?.mode).toBe('sim')
     expect(useLayoutStore.getState().flightMode).toBe('sim')
+    // New mission goes back to what was chosen.
+    newMission()
+    expect(useLayoutStore.getState().flightMode).toBe('real')
   })
 
   it('leaves the switch alone for an earlier mission', async () => {

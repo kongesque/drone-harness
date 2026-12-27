@@ -12,7 +12,7 @@ hardware test ends with the drone grounded.
 
 - The web UI on `127.0.0.1:5173` and the flight server on `127.0.0.1:8766`
   are running. The server starts with the simulator,
-  and the page asks it to switch to the drone.
+  and the page asks it to switch when **Drone** is chosen.
 - The Wi-Fi interface is `wlp8s0` in the commands below. Until the computer joins
   the aircraft's Wi-Fi, the route to `192.168.10.1` goes through the regular gateway.
 - The first real flights over this connection were on 2026-12-20. For flight
@@ -52,7 +52,7 @@ the same subnet, without a `via` gateway.
 
 ## 2. Verify the SDK link with the drone grounded
 
-Open **New mission**. It starts on **Drone**: once the computer has joined the aircraft's
+Open **New mission**. It starts on **Drone**, unless you chose **Simulator** last. Once the computer has joined the aircraft's
 Wi-Fi, the server switches from the simulator to the aircraft without a restart.
 This only connects, and nothing flies. Click **Test connection** below the message box. It reports whether the aircraft
 replied and sent telemetry. After it passes, click **Preview camera** in

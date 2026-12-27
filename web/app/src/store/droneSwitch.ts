@@ -2,7 +2,7 @@ import { sendCommand } from '@/commands/channel'
 import type { Mode } from '@/events/types'
 import { create } from 'zustand'
 import { useChatsStore } from './chats'
-import { useLayoutStore } from './layout'
+import { rememberFlightMode, useLayoutStore } from './layout'
 import { useLiveStore } from './live'
 import { useMissionStore } from './mission'
 
@@ -17,17 +17,8 @@ export interface DroneSwitchStore {
   connecting: boolean
   /** Why the server did not switch, the last time it was asked. */
   problem: string | null
-  /**
-   * The switch may move to the drone by itself when its Wi-Fi shows up (hooks/useAutoFlightMode).
-   * Choosing Simulator turns it off until the drone has gone away and come back.
-   */
-  armed: boolean
+  /** The user's choice, remembered by the browser. */
   choose: (mode: Mode) => Promise<void>
-  /**
-   * Moves the switch for the user, when the drone appears: one quiet request, no retry and
-   * no problem to show. The switch follows only if the server did. Returns whether it did.
-   */
-  move: (mode: Mode) => Promise<boolean>
   /** Asks the server to fly the chosen side: after choosing, and to try again. */
   apply: () => Promise<void>
 }
@@ -35,23 +26,11 @@ export interface DroneSwitchStore {
 export const useDroneSwitchStore = create<DroneSwitchStore>()((set, get) => ({
   connecting: false,
   problem: null,
-  armed: true,
   choose: (mode) => {
     useLayoutStore.getState().setFlightMode(mode)
-    set(mode === 'sim' ? { problem: null, armed: false } : { problem: null })
+    rememberFlightMode(mode)
+    set({ problem: null })
     return get().apply()
-  },
-  move: async (mode) => {
-    if (get().connecting) return false
-    set({ connecting: true })
-    try {
-      const result = await sendCommand({ type: 'drone.switch', mode })
-      const moved = result?.accepted === true
-      if (moved) useLayoutStore.getState().setFlightMode(mode)
-      return moved
-    } finally {
-      set({ connecting: false })
-    }
   },
   apply: async () => {
     // The request in flight looks at the choice again when it returns.
@@ -70,7 +49,7 @@ export const useDroneSwitchStore = create<DroneSwitchStore>()((set, get) => ({
 
 /**
  * Keeps the switch and the server's session together. On opening the page, and after the server
- * was away, the switch keeps its side (Drone, unless Simulator was chosen) and the server is asked
+ * was away, the switch keeps its side (the one chosen last, or Drone) and the server is asked
  * to follow (hooks/useKeepConnecting); only a server already on the real drone decides, since a
  * page must not take it off the drone. After that a new session is a switch, by this tab or
  * another, and the switch shows what the server flies, so that two tabs do not fight over it.
