@@ -18,7 +18,7 @@ The TT fits this project's short indoor experiments in rotation and vertical mov
 | Expansion peripherals | RGB LED, 8 × 8 red/blue matrix; 14-pin I²C/UART/SPI/GPIO/PWM interface | Useful for visible status and lightweight sensors. |
 | Expansion range sensor | ToF up to 1.2 m against an indoor white target; DJI quotes 2 cm accuracy | A short-range measurement in one direction, not a room map or all-direction obstacle system. |
 
-Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf), [DJI support FAQ](https://www.dji.com/support/product/robomaster-tt), and [official expansion-kit specifications](https://store.dji.com/product/robomaster-tt-expansion-kit). DJI's support-page specification footnote is inconsistent with its FAQ; the manual and FAQ agree on approximately **8 minutes equipped / 13 minutes bare**. The existing local [drone specification](references/robomaster-tt-toolkit/docs/drone-spec.md) also records that distinction.
+Sources: [DJI user manual, printed pp. 4, 24–25](https://dl.djicdn.com/downloads/RoboMaster%20TT/RoboMaster_TT_Tello_Talent_User_Manual_en.pdf), [DJI support FAQ](https://www.dji.com/support/product/robomaster-tt), and [official expansion-kit specifications](https://store.dji.com/product/robomaster-tt-expansion-kit). DJI's support-page specification footnote is inconsistent with its FAQ; the manual and FAQ agree on approximately **8 minutes equipped / 13 minutes bare**.
 
 ## 2. What the project can verify
 
@@ -39,7 +39,7 @@ The following are engineering conclusions from those interfaces, not manufacture
 
 Keep physical **telemetry-based verification** separate from **independent evaluation truth**. Agreement with yaw telemetry measures consistency with the aircraft's estimate. To measure true verification accuracy, add an external reference such as a calibrated camera or motion capture; mission pads supply another onboard visual reference with their own limitations.
 
-This supports the existing scope in [the proposal](proposal.md) and the [event contract](event-contract.md): prioritize takeoff, landing, relative turns and vertical changes; leave ordinary forward/back distance unverified.
+This supports the existing scope in the [event contract](event-contract.md): prioritize takeoff, landing, relative turns and vertical changes; leave ordinary forward/back distance unverified.
 
 ## 3. SDK and command limits
 
@@ -98,7 +98,7 @@ The ESP32 is an expansion controller, not an open replacement flight controller.
 
 ## 6. Local toolkit findings
 
-These observations are from the checked-in [kit.py](references/robomaster-tt-toolkit/kit.py), not results of hardware tests:
+These observations are from the `kit.py` of a separate toolkit that is not in this repository, not results of hardware tests:
 
 | Finding | Consequence for reuse |
 | --- | --- |
@@ -130,7 +130,7 @@ No application code, reference files or prior design decisions were changed by t
 
 ## 8. Measured on the project's TT
 
-December 21, 2026: a grounded, read-only check, with the motors off and nothing flown. The computer was joined to `TELLO-616446` on a second (USB) Wi-Fi adapter, without a default route.
+December 21, 2026: a grounded, read-only check, with the motors off and nothing flown. The computer was joined to `TELLO-xxxxxx` on a second (USB) Wi-Fi adapter, without a default route.
 
 | Query | Reply | Meaning |
 |---|---|---|

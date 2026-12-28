@@ -24,6 +24,6 @@ venv/
 # Other people's documents, kept on this computer only: their terms do not allow sharing them
 *.pdf
 
-# Local tool state. .claude/launch.json (the preview config) is tracked on purpose.
+# Local tool state
 .claude/settings.local.json
 **/.claude/worktrees/

@@ -6,7 +6,7 @@ All flight commands go through `TelloDriver`, which:
 - uses one attempt per motion command so a slow reply never repeats a move; what telemetry shows the
   drone never got may be sent once more (a takeoff and a landing here, the rest in the executor),
 - keeps the drone alive while it hovers between missions (it lands itself after
-  15 s without a command) by sending a zero-stick `rc 0 0 0 0`, as the toolkit does,
+  15 s without a command) by sending a zero-stick `rc 0 0 0 0`,
 - notices when the drone landed itself anyway, so the next plan starts from the ground,
 - can interrupt a move with the SDK `stop` command (hover immediately),
 - sends nothing of a plan any more once it is cancelled, or once the battery is at the landing
