@@ -49,8 +49,3 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 ## Web (`web/`)
 
 See [web/AGENTS.md](web/AGENTS.md). Use Node 24 and pnpm 10.28.2 from `web/app/`.
-
-## Conventions
-
-- Commit messages: plain imperative summary and body. Do not add Co-Authored-By or other
-  AI attribution lines.
