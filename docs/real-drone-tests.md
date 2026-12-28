@@ -134,7 +134,7 @@ Same command as A.
 
 - **Type:** `Take off to 1 m, hover 5 seconds, then land`
 - **Check the plan:** Take off to 1 m, Hover 5 s, Land. Then **Approve plan**.
-- **You see:** the drone goes up, waits, lands. The page says "The drone has landed."
+- **You see:** the drone goes up, waits, lands. The page says "I've landed."
 - **Pass:** the height on the "Take off" line is 80 to 120 cm, and it lands. (This drone often stops
   at about 80 cm. That is still a pass.)
 - **Stop:** it does not hold its place, or it goes above 1.5 m.
@@ -195,7 +195,7 @@ The terminal must say **TEST FAULT IS ON** and `rule_based`.
 - **Type:** `Take off to 1 m, turn right 90 degrees, then land`
 - **You see:** the page says "Fault injected". The drone turns about 54°, then about 21° more. The
   terminal shows two lines such as `cw 90` was sent to the drone as `cw 54`. Then the page says
-  "Failed", "Stopped at step 2" and "The drone was left hovering."
+  "Failed", "I stopped at step 2" and "I'm still hovering."
 - **Now type `/land`.** It does not land by itself until the battery is low.
 - **Pass:** it stops at about 75°, hovers, and lands when you say so.
 - **Stop:** it turns more than 90°, or it lands or moves by itself.

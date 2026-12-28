@@ -69,7 +69,7 @@ describe('a search in the thread', () => {
     expect(html(<TaskRow runId="r1" taskId="t1" />)).toContain('backpack 77%')
     const found = html(<FoundPhotos runId="r1" />)
     expect(found).toContain('backpack 77%')
-    expect(found).toContain('The model calls it a handbag')
+    expect(found).toContain('It looks like a handbag to me')
   })
 
   const verdict = (fits: boolean | null, what: string, headingDeg = 60): Body => ({
@@ -81,12 +81,14 @@ describe('a search in the thread', () => {
   it('tells what was passed by, and marks the direction it was seen in', () => {
     play(nothing, bottle, again, verdict(false, 'red bottle on a desk'))
     const now = html(<SearchView runId="r1" taskId="t1" />)
-    expect(now).toContain('not a blue bottle')
+    expect(now).toContain('This is a red bottle on a desk, not the blue bottle.')
+    expect(now).toContain('keep looking')
     expect(now.match(/red bottle on a desk/g)).toHaveLength(1) // under the picture, and not again in the list
     expect(now.match(/border-warn/g)).toHaveLength(2) // the box, and one place in the strip
     play(nothing, bottle, again, verdict(false, 'red bottle on a desk'), look({ look: 3, headingDeg: 90 }))
     const later = html(<SearchView runId="r1" taskId="t1" />)
     expect(later).toContain('aria-label="Passed by"')
+    expect(later).not.toContain('keep looking') // said once, when it was passed by
     expect(later).not.toContain('border-ok')
     expect(html(<FoundPhotos runId="r1" />)).toBe('')
   })
@@ -94,9 +96,10 @@ describe('a search in the thread', () => {
   it('names what the LLM recognised in the report, or says that nobody checked', () => {
     play(nothing, bottle, again, verdict(true, 'blue bottle by a lamp'), done('verified'))
     expect(html(<TaskRow runId="r1" taskId="t1" />)).toContain('blue bottle 80%')
-    expect(html(<FoundPhotos runId="r1" />)).toContain('It sees: blue bottle by a lamp')
+    expect(html(<FoundPhotos runId="r1" />)).toContain('I see a blue bottle by a lamp.')
+    expect(html(<FoundPhotos runId="r1" />)).not.toContain('DeepSeek')
     play(nothing, bottle, again, verdict(null, ''), done('verified'))
-    expect(html(<FoundPhotos runId="r1" />)).toContain('No LLM could check that it is a blue bottle')
+    expect(html(<FoundPhotos runId="r1" />)).toContain('check that this is the blue bottle')
   })
 
   it('reports what only the LLM saw, without how sure the model was', () => {
@@ -104,7 +107,7 @@ describe('a search in the thread', () => {
     const row = html(<TaskRow runId="r1" taskId="t1" />)
     expect(row).toContain('blue bottle')
     expect(row).not.toContain('0%')
-    expect(html(<FoundPhotos runId="r1" />)).toContain('DeepSeek')
+    expect(html(<FoundPhotos runId="r1" />)).toContain('I see the blue bottle.')
   })
 
   it('reports no photo for a search that found nothing, whatever it passed', () => {

@@ -13,8 +13,8 @@ from drone_harness.api.bridge import ContractBridge, describe_step
 from drone_harness.drone.camera import CameraUnavailable
 from drone_harness.flight import Envelope
 from drone_harness.flight.dsl import PlanError, PoseState, check_plan, compile_plan
-from drone_harness.flight.executor import run_step
-from drone_harness.mission import FlightSession
+from drone_harness.flight.executor import StepResult, run_step
+from drone_harness.mission import FlightSession, Run, _found_words, _several
 from drone_harness.planner import Planner
 from drone_harness.planner.doubts import doubt, doubt_question
 from drone_harness.planner.llm import _prompt, parse_draft
@@ -664,7 +664,7 @@ def test_a_mission_asks_the_viewers_and_the_page_hears_the_verdict(looking, tmp_
     session = FlightSession(drone, planner=planner, envelope=limits, runtime_dir=tmp_path)
     bridge = ContractBridge(session)
     run = fly(session, "Find my blue bottle, then land")
-    assert run["summary"] == "Found a blue bottle (90%), facing it, about 1.4 m away. DeepSeek sees: blue bottle on a desk. The drone has landed."
+    assert run["summary"] == "I found it, about 1.4 m in front of me. Then I landed."
     (verdict,) = [e for e in bridge.events_after(0) if e["type"] == "find.verdict"]
     assert (verdict["wanted"], verdict["fits"], verdict["what"], verdict["by"]) == ("blue bottle", True, "blue bottle on a desk", "DeepSeek")
     (saved,) = session.folder.glob("run_*.json")
@@ -900,7 +900,7 @@ def test_a_mission_finds_shows_and_lands(looking, tmp_path):
     bridge = ContractBridge(session)
     run = fly(session, "Find my backpack, or else my bottle, then land")
     assert run["result"] == "completed" and not drone.flying
-    assert run["summary"].startswith("Found a bottle (90%), facing it, about 1.4 m away. The drone has landed.")
+    assert run["summary"].startswith("I found the bottle, about 1.4 m in front of me. Then I landed.")
     assert "# Looking for things" in llm.requests[0]["messages"][0]["content"]
     assert drone.eyes.calls[0] == "open" and drone.eyes.calls[-1] == "close"
 
@@ -917,6 +917,30 @@ def test_a_mission_finds_shows_and_lands(looking, tmp_path):
     session.close()
 
 
+def test_the_operator_reads_what_it_did_in_its_own_words_and_no_model_names(looking):
+    def told(*results, plan="tk(1);find(blue bottle);"):
+        return _found_words(list(results), _several(Run(1, "", "ui", plan=plan)))
+
+    def look(dsl, eyes, **judged):
+        drone = looking(**eyes)
+        if judged:
+            drone.eyes.judge = lambda *a: Verdict(judged["fits"], judged.get("what", ""), "DeepSeek", "deepseek-flash", 700)
+        return search(drone, dsl + ";")[0]
+    bottle = {"things": {"bottle": (0, 0.9)}}
+    seen = look("find(blue bottle)", bottle, fits=True, what="blue bottle by a lamp")
+    assert told(seen) == ["I found it, about 1.4 m in front of me."] and "DeepSeek sees" in seen.reason
+    near = StepResult(compile_plan("near;")[0], "verified", "", {}, {"near": "blue bottle"}, said="I moved closer, from about 1.4 m to 1.1 m.")
+    assert told(seen, near) == ["I found it and moved closer, from about 1.4 m to 1.1 m."]
+    assert told(near) == [near.said]
+    assert told(seen, near, plan="tk(1);find(cup);find(blue bottle);near;") == [
+        "I found the blue bottle and moved closer, from about 1.4 m to 1.1 m."]
+    assert told(look("find(blue bottle)", bottle, fits=None)) == [
+        "I found a bottle, about 1.4 m in front of me, but I couldn't check that it is the blue bottle."]
+    assert look("find(cup,dog)", {}).say() == "I looked all the way around and couldn't find the cup or the dog."
+    assert look("find(cup)", {}).say() == "I looked all the way around and couldn't find it."
+    assert look("find(scissors)", {}).say().endswith("couldn't find the scissors.")
+
+
 def test_nothing_found_still_lands_and_says_so(looking):
     drone = looking()
     session = FlightSession(drone, strategy="rule_based")
@@ -924,7 +948,7 @@ def test_nothing_found_still_lands_and_says_so(looking):
     run = fly(session, "/dsl tk(1);find(cup);ld;")
     assert run["result"] == "failed" and not drone.flying
     assert [s["status"] for s in run["steps"]] == ["verified", "failed", "verified"]
-    assert "did not see a cup" in run["summary"]
+    assert "I looked all the way around and couldn't find it." in run["summary"]
     (why,) = [e for e in bridge.events_after(0) if e["type"] == "diagnosis.created"]
     assert why["failure"] == "not_found"
     session.close()
@@ -946,7 +970,7 @@ def test_a_replan_does_not_hide_that_nothing_was_found(looking, request_, plans,
     llm = FakeLLM(*plans)
     session = FlightSession(looking(), planner=Planner(llm, model="m", envelope=limits), envelope=limits, strategy="llm_replan")
     run = fly(session, request_)
-    assert run["result"] == result and (result == "completed" or "did not see a cup" in run["summary"])
+    assert run["result"] == result and (result == "completed" or "I looked all the way around and couldn't find it." in run["summary"])
     session.close()
 
 
@@ -966,7 +990,7 @@ def test_the_model_replans_a_search_that_found_nothing(looking):
     run = fly(session, "Find a cup. If there is none, do something clever")
     asked = llm.requests[-1]["messages"]
     assert "# Nothing was found" in asked[0]["content"] and '"not_seen": [\n  "cup"' in asked[1]["content"]
-    assert run["result"] == "completed" and "Found a dog" in run["summary"]
+    assert run["result"] == "completed" and "I found the dog, " in run["summary"] and "replanned once" in run["summary"]
     session.close()
 
 
@@ -986,7 +1010,7 @@ def test_nothing_found_lands_even_if_the_model_cannot_be_asked(looking):
     session = FlightSession(drone, planner=Planner(llm, model="m", envelope=limits), envelope=limits, strategy="llm_replan")
     run = fly(session, "Find a cup, then land")
     assert run["result"] == "failed" and not drone.flying
-    assert "did not see a cup" in run["summary"] and "on the ground" in run["summary"]
+    assert "I looked all the way around and couldn't find it." in run["summary"] and "on the ground" in run["summary"]
     session.close()
 
 
@@ -996,7 +1020,7 @@ def test_a_replan_that_only_lands_says_what_was_not_seen(looking):
     session = FlightSession(drone, planner=Planner(llm, model="m", envelope=limits), envelope=limits, strategy="llm_replan")
     run = fly(session, "Find a cup, then land")
     assert run["result"] == "failed" and not drone.flying
-    assert run["summary"].startswith("Not finished: looked all the way round and did not see a cup.")
+    assert run["summary"].startswith("I didn't finish: I looked all the way around and couldn't find it.")
     session.close()
 
 

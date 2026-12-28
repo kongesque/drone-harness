@@ -667,8 +667,8 @@ class ContractBridge:
             self._emit("diagnosis.created", runId=run.id, taskId=task.id,
                        failure=("not_found" if observed_raw.get("found", "") is None or observed_raw.get("ended") == "lost" else
                                 _failure(status, reason, expected, observed)),
-                       summary=f"{reason.rstrip('.')}. " + ("The drone holds its position." if self.drone.flying else
-                                                             "The drone is on the ground."))
+                       summary=f"{(e.get('said') or reason).rstrip('.')}. " + ("I'm holding my position." if self.drone.flying else
+                                                                               "I'm on the ground."))
 
     def _run_finished(self, run: _Run, e: dict):
         run.finished = True

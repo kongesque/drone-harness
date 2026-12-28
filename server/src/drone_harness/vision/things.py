@@ -120,6 +120,15 @@ def kind_of(name: str) -> str:
     return next((kind for kind, group in ALIKE.items() if name in group), name)
 
 
+_TAKES_NO_ARTICLE = {"a", "an", "the", "one", "two", "three", "four", "some", "several", "many"}
+
+
 def a_thing(name: str) -> str:
     """The name with its article: "a backpack", "an apple", "scissors"."""
     return name if name in _PLURAL else f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
+
+
+def in_a_sentence(what: str) -> str:
+    """What a vision LLM saw, with an article if it takes one: "a red bottle on a desk", "two red bottles"."""
+    first = what.split()[0].lower()
+    return what if first in _TAKES_NO_ARTICLE or first in _PLURAL else a_thing(what)

@@ -169,6 +169,35 @@ class EventLog:
             return [e for e in self._events if e["seq"] > seq]
 
 
+def _several(run: Run) -> bool:
+    """Whether a run looked for more than one thing, new plans and all, so that "it" would not say which."""
+    plans = [run.plan, *(r["plan"] for r in run.recoveries)]
+    return len({thing for dsl in plans if dsl for step in compile_plan(dsl) if step.name == "find" for thing in step.args}) > 1
+
+
+def _clause(result, by_name: bool) -> str:
+    """What a step came to, to go on with after a colon."""
+    text = (result.say(by_name) or result.reason).rstrip(".")
+    return text if re.match(r"I\b", text) else text[0].lower() + text[1:]
+
+
+_FOUND = re.compile(r"I found (.+?), about [\d.]+ m in front of me\.")
+
+
+def _found_words(done: list, by_name: bool) -> list[str]:
+    """What the searches of a run and the flights up to things came to, in the drone's words. How far a thing was when it was
+    found is left out if the drone then moved closer: that says it again."""
+    results = [r for r in done if r.step.name in ("find", "near")]
+    told: list[str] = []
+    for result in results:
+        text = result.say(by_name) or f"{result.reason}."
+        if told and text.startswith("I moved closer") and (before := _FOUND.fullmatch(told[-1])):
+            told[-1] = f"I found {before[1]} and {text[2:]}"
+        else:
+            told.append(text)
+    return told
+
+
 class FlightSession:
     def __init__(self, drone: TelloDriver, *, planner=None, envelope: Envelope | None = None,
                  require_approval: bool | None = False, runtime_dir: Path | None = None,
@@ -924,14 +953,14 @@ class FlightSession:
 
     def _whereabouts(self) -> str:
         """How a run that did not finish left the drone. It is saved, so it must stay true later; the
-        message box says what can be typed next."""
+        message box says what can be typed next. The drone tells it itself, like all that the operator reads of a run."""
         if self.drone.emergency_requested:
             return "Emergency stop sent."
         if not self.drone.flying:
-            return "The drone is on the ground."
+            return "I'm on the ground."
         if self._land_requested:
-            return "The drone was told to land."
-        return "The drone was left hovering."
+            return "I was told to land."
+        return "I'm still hovering."
 
     def _mission(self, text: str, source: str, dsl: str | None, effort: str | None = None,
                  model: str | None = None):
@@ -1063,10 +1092,10 @@ class FlightSession:
             wanted = [failed.step, *steps[flown:]]
             base, steps = base + flown, recovery
             if self._gave_up(wanted, recovery, failed):
-                why = (f"{failed.reason[0].lower()}{failed.reason[1:]}" if failed.found_nothing or failed.not_approached else
-                       "the planner chose to land instead of finishing")
+                why = (_clause(failed, _several(run)) if failed.found_nothing or failed.not_approached else
+                       "I chose to land instead of finishing")
         if missed is not None and report.success and not why and (missed.not_approached or not _OTHERWISE.search(run.text)):
-            why = f"{missed.reason[0].lower()}{missed.reason[1:]}"
+            why = _clause(missed, _several(run))
         self._close_run(run, report, done, base, tries, why)
         return done
 
@@ -1133,25 +1162,26 @@ class FlightSession:
             moves = f"{unverified} horizontal move{'s' if unverified > 1 else ''}"
             missing = (f"no mission pad measured {'them' if unverified > 1 else 'it'}" if self.drone.mission_pads
                        else "the TT cannot measure horizontal distance")
-            note = f" {moves} could not be verified: {missing}." if unverified else ""
+            notes = [f"I couldn't verify {moves}: {missing}."] if unverified else []
             if self.strategy == "open_loop":
-                note = " Open loop: no step was checked."
-            recovered = f" A failed step was replanned {'once' if tries == 1 else f'{tries} times'}." if tries else ""
-            found = [f"{r.reason}. " for r in done if r.step.name in ("find", "near")]
-            summary = "".join(found) + ("The drone is hovering, ready for your next command." if self.drone.flying
-                                        else "The drone has landed.") + recovered + note
-            self._finish(run, "completed", summary)
+                notes = ["Open loop: no step was checked."]
+            if tries:
+                notes.insert(0, f"I replanned {'once' if tries == 1 else f'{tries} times'} on the way.")
+            found = _found_words(done, _several(run))
+            told = ([*found, *notes, "I'm hovering here. What should I do next?"] if self.drone.flying else
+                    [*found, "Then I landed." if found else "I've landed.", *notes])
+            self._finish(run, "completed", " ".join(told))
             return
         failed = report.failed
         if self._cancel.is_set() or (failed is not None and failed.status == "cancelled"):
             summary, result = "", "cancelled"  # the outcome, "Stopped", is shown on its own
         elif failed is not None and (failed.found_nothing or failed.not_approached):
-            summary, result = f"{failed.reason}. " + (f"{why[0].upper()}{why[1:]}. " if why else ""), "failed"
+            summary, result = f"{failed.say(_several(run)) or f'{failed.reason}.'} " + (f"{why[0].upper()}{why[1:]}. " if why else ""), "failed"
         elif failed is None:
-            summary, result = f"Not finished: {why}. ", "failed"
+            summary, result = f"I didn't finish: {why}. ", "failed"
         else:
             step = base + report.results.index(failed) + 1
-            summary, result = f"Stopped at step {step}: {failed.reason}. ", "failed"
+            summary, result = f"I stopped at step {step}: {failed.reason}. ", "failed"
             if why:
                 summary += f"{why[0].upper()}{why[1:]}. "
         self._finish(run, result, (summary + self._whereabouts()).strip())

@@ -352,10 +352,12 @@ camera's pictures through [YOLO26](https://docs.ultralytics.com/models/yolo26/) 
   on there. If nobody answers in 8 s, what YOLO saw counts, and the result says that it was not checked. Only a plainly wrong colour
   is still passed by then: a red bottle is not the blue one (`vision/colour.py`).
 - **DeepSeek also looks at each whole picture**, while the drone turns on, as YOLO misses things that are plain to see. Where it sees what you asked for, the
-  drone turns back. If YOLO still does not see it then, DeepSeek has to see it once more, in the middle of a new picture. The result says that only
-  DeepSeek saw it, without a distance. Qwen is not asked for this: it saw things that were not there.
+  drone turns back. If YOLO still does not see it then, DeepSeek has to see it once more, in the middle of a new picture. The result then says
+  that it cannot tell how far away the thing is. Qwen is not asked for this: it saw things that were not there.
 - **A "yes" that its own words contradict counts as no**: "yes, a red bottle" is not the yellow one. That happens with Qwen.
 - **All that follows from the LLM's word is a turn on the spot**, checked as any other. How far the drone flies towards a thing always comes from YOLO.
+- **The page tells it as the drone would**: "I found it, about 1.4 m in front of me." It names no model. The step's `reason` in the run
+  logs has the facts, with the model's name and how sure YOLO was, and is what the LLM gets when it replans.
 - **It only turns.** Flying to the thing is `near`, below, and only when you ask. The way it then faces is not known beforehand, so a plan
   with a move sideways after `find` is refused unless `o` (face the takeoff heading) comes first.
 - **It can recognise 80 things** (COCO: `vision/things.py`), also by other words: a rucksack is a backpack.

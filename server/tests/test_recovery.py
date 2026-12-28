@@ -88,7 +88,7 @@ def test_a_short_turn_gets_a_plan_for_the_rest_of_it(drone):
 def test_a_recovery_that_fails_too_gets_one_more_try_and_then_the_run_ends(drone):
     run, llm = fly(drone, "tcw(90);mf(1);ld;", "tcw(90);mf(1);ld;", fault=Fault("lost_command", TURNS, times=9))
     assert run.result == "failed" and len(run.recoveries) == MAX_RECOVERIES == 2 and len(llm.requests) == 2
-    assert run.summary.startswith("Stopped at step 4:") and "No more than 2 recoveries" in run.summary
+    assert run.summary.startswith("I stopped at step 4:") and "No more than 2 recoveries" in run.summary
     assert [s["status"] for s in run.steps] == ["verified", "failed", "failed", "failed", "pending", "pending"]
     assert [r["after_step"] for r in run.recoveries] == [2, 3]
     assert "earlier_failures" in llm.requests[1]["messages"][1]["content"]

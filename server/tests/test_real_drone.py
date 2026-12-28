@@ -143,7 +143,7 @@ def test_by_the_rules_the_turn_and_its_correction_fall_short_and_the_drone_hover
     assert r.moves() == ["takeoff", "cw 54", "cw 21"]  # of 90, then of the 36 that were left
     assert run.result == "failed" and [s["status"] for s in run.steps] == ["verified", "deviated", "pending"]
     assert run.steps[1]["observed"] == {"yaw_deg": 75.0, "residual_deg": 15.0}
-    assert "left hovering" in run.summary and len(r.llm.requests) == 1 and not run.recoveries
+    assert "still hovering" in run.summary and len(r.llm.requests) == 1 and not run.recoveries
     time.sleep(2 * AUTO_LAND_S)
     assert r.drone.flying and r.sim.truth()["flying"]
     assert r.send("safety.stop", action="land") == (True, None)
@@ -403,7 +403,7 @@ def test_without_the_llm_the_drone_hovers_says_why_and_can_land(rig, error, says
     r.fly()
     wait_idle(r.session)
     report = r.events("run.finished")[-1]["report"]
-    assert says in report and "left hovering" in report and "Heading 75° (target 90°)" in report, report
+    assert says in report and "still hovering" in report and "Heading 75° (target 90°)" in report, report
     assert r.session.run.llm_calls[-1]["outcome"] == "error"
     time.sleep(2 * AUTO_LAND_S)
     assert r.sim.truth()["flying"]
@@ -610,7 +610,7 @@ def test_a_takeoff_lost_twice_fails_on_the_ground(rig, monkeypatch):
     wait_idle(r.session)
     run = r.session.run.to_dict()
     assert run["result"] == "failed" and air.takeoffs() == 2 and not r.drone.flying
-    assert run["summary"].endswith("the drone sent no reply within 20 s. The drone is on the ground.")
+    assert run["summary"].endswith("the drone sent no reply within 20 s. I'm on the ground.")
     assert run["steps"][0]["resends"] == 1
 
 
