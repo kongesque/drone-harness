@@ -6,8 +6,7 @@ such as *"take off and fly a 1 metre square"*; an LLM turns it into a small
 flight-plan DSL, the plan is checked against an indoor flight area, and the drone
 flies it one step at a time while live telemetry checks each step.
 
-It runs on the Tello SDK 3.0 through [djitellopy](https://github.com/damiafuentes/DJITelloPy),
-the same library as the [toolkit reference](../docs/references/robomaster-tt-toolkit/README.md).
+It runs on the Tello SDK 3.0 through [djitellopy](https://github.com/damiafuentes/DJITelloPy).
 A built-in simulator speaks the same SDK commands, so everything works without
 the drone. The React web UI shows a live 3D view, the plan, each step's
 result, and safety controls.
@@ -106,7 +105,8 @@ The camera shares the command link with the flight, which goes first: a camera c
 sent only when the link is free. A `/land` waits at most 0.5 s for the camera, any other
 flight command until the camera's reply or 2 s, and Hold and `/kill` do not wait. A move that
 was waiting for the link when Hold came is not flown. The backend receives the camera stream on
-UDP `11111`. See the [direct connection guide](../docs/connect-drone.md) for a grounded check.
+UDP `11111`. To check the link with the drone on the ground, run
+`.venv/bin/python scripts/check-drone.py <Wi-Fi interface>` (Linux).
 
 **Recovery on the drone.** By default a failed step is corrected once, and then the LLM plans the
 rest. The new plan waits for your approval for up to 2 minutes, unless **Approve replans** is off in
@@ -327,7 +327,7 @@ plans, each LLM call with its time, the battery at the start and end, the strate
 
 The session keeps conversation history, so follow-ups like *"now come back"* work.
 The drone hovers between requests; a zero-stick `rc 0 0 0 0` every 5 s stops its
-15-second auto-land (as the toolkit does), and
+15-second auto-land, and
 it lands itself at the landing battery (10% unless changed in Settings, Safety).
 
 ## Finding things with the camera
@@ -634,8 +634,8 @@ and need no drone.
   It does not model wind, obstacles, collisions, or full flight-controller dynamics.
 - Horizontal position is an estimate, except where a mission pad measures it. The front
   ToF sensor is not used for navigation.
-- The drone's video is shown in the UI and searched by `find`; the planner does not see it. Gestures and the
-  toolkit's other vision features are not included.
+- The drone's video is shown in the UI and searched by `find`; the planner does not see it. Gestures are not
+  included.
 
 ## Credits
 

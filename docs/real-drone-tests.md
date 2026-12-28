@@ -47,19 +47,19 @@ command can reach it in that time. Stay back and wait. Do not catch it.
 
 | Adapter | Use it for |
 |---|---|
-| `wlp8s0` (inside the computer) | Internet. Leave it on your normal Wi-Fi. Do not touch it |
-| `wlxbcec4343748b` (USB) | The drone |
+| `wlan0` (inside the computer) | Internet. Leave it on your normal Wi-Fi |
+| `wlan1` (USB) | The drone |
+
+These names, and `TELLO-xxxxxx` below, are examples. `nmcli device` and `nmcli connection` show yours (Linux).
 
 1. Plug in the USB adapter. Switch the drone on. Wait about 30 seconds.
-2. The USB adapter joins the drone by itself. If it does not, type this:
+2. Join the drone's Wi-Fi with the USB adapter:
 
    ```bash
-   nmcli connection up "TELLO-616446 1"
+   nmcli device wifi connect "TELLO-xxxxxx" ifname wlan1
    ```
 
-   **The name must end with a space and a 1.** The other saved name, `TELLO-616446`, uses the
-   internet adapter and would cut your internet. Use this command, not the Wi-Fi menu: the menu
-   may pick the wrong one.
+   Name the adapter, as here. The Wi-Fi menu may pick the internet adapter and cut your internet.
 3. Check both ways:
 
    ```bash
@@ -70,17 +70,16 @@ command can reach it in that time. Stay back and wait. Do not catch it.
 
    | Line | Good | Bad |
    |---|---|---|
-   | 1 (drone) | `dev wlxbcec4343748b`, and no word `via` | `via ...` or `dev wlp8s0`: the USB adapter is not on the drone's Wi-Fi |
-   | 2 (internet) | `dev wlp8s0` | Anything else: stop |
+   | 1 (drone) | `dev wlan1`, and no word `via` | `via ...` or `dev wlan0`: the USB adapter is not on the drone's Wi-Fi |
+   | 2 (internet) | `dev wlan0` | Anything else: stop |
    | 3 (DeepSeek) | A number such as `401` | `000`: no internet |
 
 ## 4. Start and stop the server
 
-First stop the simulator server. It uses the same port.
+First stop any other Drone Harness server. It uses the same port. Then, from the project folder:
 
 ```bash
-systemctl --user stop drone-harness-backend
-cd ~/Projects/drone-harness-flight/server
+cd server
 ```
 
 Then type the command of the stage. Keep the terminal where you can see it. **Before every
@@ -242,9 +241,8 @@ flights at once, with the same server.
 Press Ctrl+C, switch the drone off, then:
 
 ```bash
-systemd-run --user --unit=drone-harness-backend --collect --setenv=PYTHONUNBUFFERED=1 \
-  --working-directory="$HOME/Projects/drone-harness-flight/server" \
-  "$HOME/Projects/drone-harness-flight/server/.venv/bin/python" -m drone_harness --port 8766
+cd ..
+./start.sh
 ```
 
 Then choose **Simulator** on the page. On **Drone** it connects to the real drone again as soon as its Wi-Fi is

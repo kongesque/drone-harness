@@ -9,8 +9,7 @@ React web UI. Read [README.md](README.md) first.
 |---|---|---|
 | `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API for the React UI | [server/README.md](server/README.md) |
 | `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
-| `docs/` | Proposal, evaluation, event contract, hardware context, simulator, real-drone test guide, TT toolkit reference | |
-| `docs/references/robomaster-tt-toolkit/` | Trimmed third-party TT toolkit, for reference only. Do not edit or import it | |
+| `docs/` | Evaluation, event contract, hardware context, simulators, real-drone test guide and flights | |
 
 The React app drives the server live through `server/src/drone_harness/api/bridge.py`,
 which translates the flight session's events into [docs/event-contract.md](docs/event-contract.md)
@@ -50,8 +49,3 @@ and serves them at `/api/ui/*` (Vite proxies `/api` in development). Field shape
 ## Web (`web/`)
 
 See [web/AGENTS.md](web/AGENTS.md). Use Node 24 and pnpm 10.28.2 from `web/app/`.
-
-## Conventions
-
-- Commit messages: plain imperative summary and body. Do not add Co-Authored-By or other
-  AI attribution lines.

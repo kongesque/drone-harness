@@ -81,7 +81,7 @@ export type FlightState = 'landed' | 'taking_off' | 'hovering' | 'moving' | 'lan
 export type HorizontalDirection = 'forward' | 'back' | 'left' | 'right'
 
 /**
- * The supported action set (proposal section B), plus the rest of the flight server's DSL
+ * The supported action set, plus the rest of the flight server's DSL
  * (`go`, `return_home`, `face_takeoff`, `flip`, `say`). Horizontal moves (`move`, `go`,
  * `return_home`) cannot be verified from basic telemetry.
  */

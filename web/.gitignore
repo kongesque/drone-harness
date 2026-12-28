@@ -21,5 +21,5 @@ __pycache__/
 .venv/
 venv/
 
-# Local tool state. .claude/launch.json (the preview config) is tracked on purpose.
+# Local tool state
 .claude/settings.local.json

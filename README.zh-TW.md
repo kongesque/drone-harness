@@ -1,156 +1,181 @@
-![Drone Harness：從上方看的紅色 RoboMaster TT，藍色格線背景（AI 修圖）](docs/images/banner.webp)
+<p align="center">
+  <img src="docs/images/banner.webp" alt="Drone Harness：從上方看的紅色 RoboMaster TT，藍色格線背景（AI 修圖）" width="100%">
+</p>
+
+# Drone Harness
 
 [English](README.md) | 繁體中文
 
-**用平常的話說出你要做什麼。LLM 寫飛行計畫，程式檢查是否安全，
-每一步都用無人機自己的感測器核對。**
+**輸入「找到我的可樂」，無人機就會起飛去找。**
 
-用自然語言操控 DJI RoboMaster TT 無人機與內建模擬器，是碩士班期末專題。
+LLM 規劃飛行，程式檢查每一步。適用於 DJI RoboMaster TT，沒有無人機也可以用模擬器。
 
-- **起飛前先檢查計畫。** 超出飛行限制的計畫會被拒絕；實體無人機的每個計畫都要由你核准。
-- **每一步都檢查。** 讀回高度、航向與挑戰卡資料，和這一步應有的結果比對。
-- **失敗時會處理。** 先由固定規則修正或重送；還是不行，才請 LLM 寫新計畫。
-- **用鏡頭找東西。** 說「找我的藍色瓶子」，無人機會原地旋轉直到看見它；說「靠近一點」就飛過去。
-  目前只在模擬器中測試過。
-- **全部看得到。** React 網頁介面即時顯示規劃、核准、每個步驟與遙測資料。
-- **不需要無人機也能試用。** 模擬器使用相同的驅動程式介面。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>「起飛到 1 公尺，右轉 90 度，再降落」</b></p>
+      <img src="docs/images/demo1-turn.webp" alt="無人機起飛、右轉、降落，網頁同時檢查每一步" width="100%">
+      <p>每一步都檢查過才飛下一步：高度 96 公分，轉了 88 度。</p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>「找到我的可樂，靠近一點，再降落」</b></p>
+      <img src="docs/images/demo2-find-coke.webp" alt="無人機看到綠茶，繼續旋轉，找到可樂後降落" width="100%">
+      <p>先看到綠茶，判斷不是，就繼續轉，直到找到可樂。</p>
+    </td>
+  </tr>
+</table>
 
-## 結果
+以上為實機飛行，以 2 倍速播放。
 
-### 實體無人機：30 次紀錄飛行（2026-12-25）
+## 可以做什麼
 
-| 測試 | 通過 | 情況 |
-|---|---|---|
-| 起飛、懸停、降落 | 5 / 5 | 高度 80–97 公分 |
-| 右轉 90 度 | 4 / 5 | 86–90 度；1 次起飛沒有回覆 |
-| 前進 1 公尺，不用挑戰卡 | 1 / 5 | 有量到的 3 次離標記 30–64 公分 |
-| 四張挑戰卡上方飛正方形 | 0 / 5 | 量得到的 6 邊為 64–74 公分 |
-| 故意讓旋轉不足，只用規則 | 0 / 5 | 跑完的 4 次都安全停在 71–72 度 |
-| 同上，加上 LLM 重新規劃 | 5 / 5 | 結束時 87–89 度 |
+- **聽得懂平常的話。** 在網頁輸入要求，無人機動作前，你會先看到計畫。
+- **拒絕不安全的計畫。** 超出飛行範圍的計畫不會起飛。使用實體無人機時，每個計畫都要由你核准。
+- **發現錯誤。** 轉彎不夠或指令遺失時，程式會修正。還是不行，無人機會懸停，由 LLM 重新規劃。
+- **找東西。** 無人機用鏡頭四處看，能分辨哪一瓶才是你的。
+- **自由選擇 LLM。** 支援 DeepSeek、OpenAI、Google Gemini、OpenRouter，也可以用 Ollama 或 LM Studio 執行本機模型。
 
-在實體無人機上，規則對每個步驟只修正一次，因此 LLM 組的嘗試次數較多：這代表重新規劃在實機上
-可行，不代表它勝過規則。旋轉不足是刻意製造的，測試期間程式也修正了三次。每一次飛行都記錄在
-[docs/real-drone-flights.csv](docs/real-drone-flights.csv)，通過標準見
-[測試指南](docs/real-drone-tests.md)（英文）。本系統於 2026-12-20 首次在實體 TT 上飛行。
+## 試用
 
-### 模擬器
-
-每種方法各飛 240 次，遇到相同的故障，重新規劃使用 DeepSeek：
-
-| | 不檢查 | 規則 | 規則 + LLM 重新規劃 |
-|---|---|---|---|
-| 有故障時仍正確完成 | 120 / 240 | 193 / 240 | 193 / 240 |
-
-**簡單說：無人機量得到的錯誤，固定規則就夠了。需要 LLM 的地方是看懂要求，
-因為規則看不懂文字。**
-
-檢查也有限制。讀數有雜訊時，檢查反而比不檢查差（40 次中 35 次對 40 次）；
-量不到的左右位移，任何方法都無法修正。
-
-在撰寫計畫本身（75 個情境各三次），DeepSeek 搭配本系統提供的情境資訊有 99% 正確，
-六個本機模型為 62% 到 97%。
-
-### 用鏡頭找東西（模擬器）
-
-「找我的藍色瓶子」會變成 `find(blue bottle)`。無人機原地旋轉，由 YOLO 尋找瓶子，再由 DeepSeek
-檢查畫面，因此會略過紅色的瓶子。說「靠近一點」，它就飛過去，停在約 1.1 到 1.35 公尺外。
-
-成績來自一組盲測：24 個模擬房間，各飛兩次。題目由一個 AI 撰寫、另一個 AI 審查，
-負責改進系統的 AI 從未看過。
-
-| 正確完成的飛行（由 DeepSeek 規劃） | 改進前 | 改進後 |
-|---|---|---|
-| YOLO，加上 DeepSeek 檢查畫面 | 32 / 48 | 46 / 48 |
-| 只用 YOLO | 24 / 48 | 42 / 48 |
-
-這是小型測試，只有一張房間照片和三種可擺放的物品，而且 `find` 還沒有在實體無人機上飛過。
-方法、完整成績與限制見 [docs/evaluation.md](docs/evaluation.md#object-search)（英文）。
-
-## 實機飛行學到的事
-
-| 問題 | 狀態 |
-|---|---|
-| 無人機自己降落了，程式卻以為還在飛 | 已修正：在地面且馬達停止 3 秒即視為已降落 |
-| 起飛指令有時沒有回覆（30 次中 2 次） | 若無人機完全沒有動作，5 秒後再送一次。原因尚未證實 |
-| 挑戰卡讀數不見 | 尚未解決。量不到的移動會標記出來，不用猜的 |
-| 沒有挑戰卡時，TT 量不到距離 | 尚未解決。該步驟標記為未驗證 |
-
-## 執行
-
-需要 uv、Node 24、pnpm 10.28.2 和 bash（macOS／Linux，Windows 請用 WSL）。
+需要 macOS、Linux，或使用 WSL 的 Windows，並安裝 [uv](https://docs.astral.sh/uv/)、[Node 24](https://nodejs.org) 和 [pnpm 10](https://pnpm.io/installation)。
 
 ```bash
+git clone https://github.com/kongesque/drone-harness.git
+cd drone-harness
 ./start.sh
 ```
 
-它會安裝缺少的套件，並同時啟動飛行伺服器與網頁介面。開啟 <http://127.0.0.1:5173>，網頁預設使用實體無人機；沒有無人機時，請在輸入框中選擇 **Simulator**，網頁會記住你的選擇。
+第一次啟動會安裝套件。接著開啟 <http://127.0.0.1:5173>，在輸入框中選擇 **Simulator**。
 
-沒有模型時，可輸入 `/dsl tk(1);sq(1);ld;`（起飛、飛正方形、降落）。要用自然語言下指令，請開啟
-**Settings, Models**，新增模型供應商並輸入 API 金鑰。本機模型不需要金鑰：請見
-[server/README.md](server/README.md#quick-start)（英文）。
+**不用 LLM：** 自己輸入計畫。下面這行會起飛、飛一個正方形，再降落：
 
-**用鏡頭找東西是選用功能**，因為需要 PyTorch（數 GB）。安裝一次，然後重新啟動：
+```text
+/dsl tk(1);sq(1);ld;
+```
+
+**用平常的話：** 先在 **Settings, Models** 加入一個 LLM。雲端模型需要 API 金鑰。本機模型不需要金鑰，請安裝 [Ollama](https://ollama.com)，並執行 `ollama pull gemma4:e4b-it-qat`（6 GB）。接著輸入，例如：
+
+```text
+起飛，飛一個邊長 1 公尺的正方形，再降落
+```
+
+**找東西：** 安裝鏡頭搜尋，需要數 GB，完成後重新啟動：
 
 ```bash
 uv pip install --python server/.venv/bin/python -e "server[vision]"
 ```
 
-之後模擬器會在一個有家具的 3D 房間裡飛行，網頁會顯示房間，以及無人機鏡頭看到的畫面。輸入 "Find my blue bottle."，
-找到後再輸入 "Get closer." 沒有安裝時，模擬器仍在空白格線上飛行。
+模擬器會顯示有家具的 3D 房間。輸入 "Find my blue bottle."，找到後再輸入 "Get closer."
+
+## 飛實體無人機
+
+1. 清空無人機周圍的場地。
+2. 開啟 RoboMaster TT，連上它的 Wi-Fi（`RMTT-xxxxxx` 或 `TELLO-xxxxxx`）。
+3. 在網頁選擇 **Drone**，等待連線。
+4. 輸入要求，看過計畫後按 **Approve plan**。
+
+電腦連上無人機的 Wi-Fi 時，雲端 LLM 仍然需要網路，請使用第二個網路，或改用本機模型。在 macOS 上如果找不到無人機，請在「隱私權與安全性」的「區域網路」允許終端機。
+
+**起飛前，請先知道怎麼停止：**
+
+| 停止方式 | 結果 |
+|---|---|
+| Esc | 無人機停止並懸停 |
+| `/land` | 無人機降落 |
+| `/kill`，再按住 Enter 1 秒 | 馬達立即停止，飛行中的無人機會墜落 |
+
+Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會自行降落。因此請低飛，並保持下方淨空。
+
+預設最高飛 2.5 公尺、離起點最遠 5 公尺，電量低於 20% 時不會起飛。可以在 **Settings, Safety** 修改。
 
 ## 運作方式
 
-```
-你的話 → LLM 計畫 → 限制檢查 → 你核准 → 飛一步 → 檢查感測器
-            ↑                                        │
-            └────── 規則修不好時，寫新計畫 ──────────┘
-```
+![LLM 寫計畫，筆電檢查計畫並逐步飛行，無人機傳回感測器讀數](docs/images/architecture-zh.png)
 
-規劃迴圈、執行迴圈與飛行請求之間的回饋，見 [ARCHITECTURE.md](ARCHITECTURE.md)（英文）。
+1. **規劃。** LLM 把你的要求寫成簡短的計畫。要求不清楚時，它會先問你。
+2. **檢查。** 程式用飛行限制檢查每一步，也比對計畫和你說的話。如果少了什麼，例如沒有降落，LLM 就要重寫。
+3. **飛行。** 無人機飛一步，程式再讀取高度和航向。
+4. **修正。** 某一步出錯時，先由固定規則修正。仍然不對，LLM 就根據感測器讀數重新規劃。
 
-## 測試
+**找東西。** 電腦上的 YOLO26 找出所有瓶子，再由 LLM 看圖判斷哪一瓶是你的。
+
+**為什麼可以放心用 LLM。** LLM 不會直接控制無人機，只能用幾個簡單的指令寫計畫，而且程式會檢查每一個指令：
+
+| 指令 | 作用 |
+|---|---|
+| `tk(1)` `ld` `rtl` | 起飛到 1 公尺、降落、飛回起點並降落 |
+| `mf(1)` `mb(1)` `ml(1)` `mr(1)` | 前進、後退、左移、右移，單位為公尺 |
+| `mu(0.5)` `md(0.5)` | 上升、下降 |
+| `tcw(90)` `tccw(90)` | 右轉、左轉，單位為度 |
+| `hv(5)` | 懸停 5 秒 |
+| `sq(1)` `crc(1)` | 飛正方形或圓形 |
+| `4{mf(1);tcw(90)}` | 重複 4 次 |
+| `find(coke bottle)` `near` | 旋轉到鏡頭看到它，再飛近 |
+
+更多細節請見 [ARCHITECTURE.md](ARCHITECTURE.md)（英文）。
+
+## 效果如何
+
+| 測試 | 在哪裡測 | 通過 |
+|---|---|:---:|
+| 為新的要求寫出正確的計畫 | 沒有飛行 | 58 / 60 |
+| 指令遺失，或轉向、升降不足時，修正回來 | 模擬器 | 78 / 80 |
+| 找到正確的東西 | 模擬器 | 46 / 48 |
+| 懸停，或轉 90 度 | 實體無人機 | 9 / 10 |
+| 前進 1 公尺，誤差在 30 公分內 | 實體無人機 | 1 / 5 |
+| 找到正確的瓶子 | 實體無人機 | 9 / 11 |
+
+最後一列共飛了 17 次，其中 6 次不列入計算：4 次是電池或連線問題，2 次由我們手動停止。
+
+**飛無人機需要 LLM 嗎？** 要理解要求，LLM 很有幫助：只看關鍵字的程式，60 個計畫只對了 46 個。要修正錯誤，在這些測試中並不需要：簡單的規則和加上 LLM 的結果一樣好。
+
+**該選哪個模型？** 同樣 75 個指令，每個模型在模擬器中各飛 3 次：
+
+| 模型 | 正確的飛行 |
+|---|:---:|
+| DeepSeek Flash（雲端） | 99% |
+| Qwen 3.5 9B | 97% |
+| Gemma 4 E4B | 95% |
+| Granite 4.1 8B | 93% |
+| Qwen 3.5 2B | 84% |
+| Gemma 4 E2B | 83% |
+| Qwen 3.5 0.8B | 62% |
+
+模擬器測試的做法、更多結果與限制，請見 [docs/evaluation.md](docs/evaluation.md)（英文）。第一次有計畫的實機測試共飛 30 次，通過 15 次，每次的紀錄都在 [docs/real-drone-flights.csv](docs/real-drone-flights.csv)。
+
+## 目前做不到的事
+
+- **量測距離。** TT 量不到自己往前或往旁邊飛了多遠。程式會把這一步標記為「未驗證」，也無法修正：在模擬器中，有這種錯誤的 40 次飛行全都沒有修正回來。
+- **避開障礙物。** 飛近目標時，如果有人擋在路上，無人機會停下。但它看不到牆壁和家具。
+- **什麼都找得到。** YOLO26 認得 80 種東西。測試中只找過瓶子和背包。
+
+## 修改程式
+
+伺服器使用 Python，網頁使用 React 與 TypeScript。測試不需要無人機，也不需要 LLM。請先執行一次 `./start.sh`：
 
 ```bash
 (cd server && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/python -m pytest)
 (cd web/app && pnpm test)
 ```
 
-## 評估（Evaluation）
+以下文件為英文：
 
-在模擬器中執行 75 個情境（簡單、複合、複雜）並為每次飛行評分，另外比較各策略在模擬
-故障下的表現。全部從終端機執行，不需要啟動伺服器或網頁介面。DeepSeek 模型需要先在
-**Settings, Models** 儲存 API 金鑰。本機模型需要先啟動 Ollama。
+| 文件 | 內容 |
+|---|---|
+| [server/README.md](server/README.md) | 飛行指令、限制、實體無人機與 API |
+| [web/app/README.md](web/app/README.md) | 網頁 |
+| [docs/evaluation.md](docs/evaluation.md) | 如何執行模擬器測試 |
+| [docs/real-drone-tests.md](docs/real-drone-tests.md) | 如何用實體無人機測試 |
+| [docs/real-tt-simulator.md](docs/real-tt-simulator.md) | 依照實機飛行紀錄調整的模擬器 |
 
-```bash
-cd server
-.venv/bin/python -m drone_harness.eval models --quick                  # 本機模型：只檢查 3 個情境
-.venv/bin/python -m drone_harness.eval models                          # 本機模型：75 個情境 × 3 次，三種設定
-.venv/bin/python -m drone_harness.eval models --models deepseek-flash  # 同樣的測試，改用 DeepSeek
-.venv/bin/python -m drone_harness.eval feedback                        # 故障實驗
-```
+歡迎在 issue 提出想法或回報問題。要修改程式，請先在模擬器中測試，再對 `main` 發 pull request。
 
-結果存放在 `server/runtime/models/` 與 `server/runtime/feedback/<時間戳記>/`，表格在其中的
-`summary.md`。中斷的 `models` 用同一指令即可接續；`feedback` 請加上 `--out <資料夾>`。
-詳見 [docs/evaluation.md](docs/evaluation.md)（英文）。
+## 致謝
 
-## 規則
+飛行指令、規劃器設計與 75 個測試指令來自 [Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly)，`find` 和 `near` 是這個專案新增的。無人機連線使用 [DJITelloPy](https://github.com/damiafuentes/DJITelloPy)，鏡頭搜尋使用 [Ultralytics YOLO26](https://github.com/ultralytics/ultralytics)。
 
-- 請使用模擬器。只有在雙方都同意時才飛實體無人機。
-- 不要 commit `providers.json` 或 API 金鑰。
-- 在分支上開發，再開 PR 合併到 `main`。
-
-## 更多文件（英文）
-
-- [ARCHITECTURE.md](ARCHITECTURE.md)：規劃、執行與回饋迴圈
-- [server/README.md](server/README.md)：飛行 DSL、安全限制、實體無人機、API
-- [web/app/README.md](web/app/README.md)：前端程式結構
-- [docs/real-drone-tests.md](docs/real-drone-tests.md)：實體無人機測試指南
-- [docs/real-drone-flights.csv](docs/real-drone-flights.csv)：30 次紀錄飛行
-- [docs/fair-baseline.md](docs/fair-baseline.md)：LLM 只讀一次要求與重新規劃的比較
-- [docs/proposal.md](docs/proposal.md)：專案要驗證的問題
-- [PROGRESS.md](PROGRESS.md)：已完成與尚待進行的工作
+這個專案最初是兩位碩士生的課程專案，並使用 AI 程式助理（Claude Code）協助撰寫程式與文件。
 
 ## 授權
 
-[MIT](LICENSE)。部分檔案屬於其他作者，依其各自的授權條款：請見
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+本專案採用 [MIT 授權](LICENSE)。部分檔案屬於他人，依其各自的授權條款；選用的鏡頭搜尋會安裝 YOLO26，其授權為 AGPL-3.0。詳見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
