@@ -33,6 +33,11 @@ export function aThing(name: string): string {
   return `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`
 }
 
+/** What a vision LLM saw, with an article if it takes one: "a red bottle on a desk", "two red bottles". */
+export function inASentence(what: string): string {
+  return /^(an?|the|one|two|three|four|some|several|many|skis|scissors)\b/i.test(what) ? what : aThing(what)
+}
+
 /** Plain-language description of an action, for the task details. */
 export function describeAction(action: ActionSpec): string {
   switch (action.kind) {

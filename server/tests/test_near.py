@@ -591,6 +591,8 @@ def test_it_is_looked_at_again_from_near_by(world, fits, status, said):
     room.judge = lambda *a: Verdict(fits, "blue bottle on a desk", "DeepSeek", "deepseek-flash", 700)
     result, events = near(room)
     assert result.status == status and said in result.reason
+    assert result.said == ("I moved closer, from about 2.0 m to 1.1 m." if fits else
+                           "From close up I see a blue bottle on a desk, not the blue bottle.")
     assert [e["fits"] for e in events if e["type"] == "find.verdict"] == [fits]
 
 
@@ -635,7 +637,7 @@ def test_find_and_then_get_closer(world):
     assert fly(session, "Find my blue bottle")["result"] == "completed" and not room.moves
     run = fly(session, "Get closer")
     assert run["result"] == "completed" and 1.0 <= room.left < 1.25
-    assert run["summary"].startswith("Flew up to a blue bottle: from about 2.0 m") and "could not be verified" not in run["summary"]
+    assert run["summary"].startswith("I moved closer, from about 2.0 m") and "couldn't verify" not in run["summary"]
     assert "The last find found: blue bottle. near; flies up to it." in llm.requests[-1]["messages"][-1]["content"]
     looks = [e for e in bridge.events_after(0) if e["type"] == "find.look" and e["of"] == 0]
     assert [e["distanceCm"] for e in looks][0] == pytest.approx(200, abs=5) and len(looks) == len(room.moves) + 1
@@ -689,7 +691,7 @@ def test_giving_up_after_it_was_lost_is_not_a_success(world, rest):
     room = world(away=3.0)
     room.blind_after = 1
     session, run = replanned(room, "Get closer to it", "Parts: x\nPlan: near;", rest)
-    assert run["result"] == "failed" and "no longer sees a blue bottle" in run["summary"]
+    assert run["result"] == "failed" and "I lost sight of it" in run["summary"]
     session.close()
 
 

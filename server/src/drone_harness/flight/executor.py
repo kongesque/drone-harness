@@ -107,6 +107,15 @@ class StepResult:
     left: str | None = None  # what the sensors show is still to fly of it, as DSL; None if they cannot tell
     blocked: float | None = None  # how far ahead something stands in the way, in metres
     lost: bool = False     # the drone no longer knows where it is, so nothing may fly it sideways
+    # What came of a `find` or a `near` as the drone tells the operator, with "{it}" for the thing. `reason` has the facts, for
+    # the logs and for the LLM that replans.
+    said: str = ""
+
+    def say(self, by_name: bool = False) -> str:
+        """`said`, with the thing called "it" unless that could be more than one."""
+        thing = self.observed.get("found") or next(iter(self.step.args), "") if self.step.name == "find" else ""
+        by_name = by_name or len(self.step.args) > 1 or a_thing(thing or "it") == thing  # "scissors" are not an "it"
+        return self.said.replace("{it}", f"the {thing}" if thing and by_name else "it")
 
     @property
     def ok(self) -> bool:
@@ -129,7 +138,8 @@ class StepResult:
     def to_dict(self) -> dict:
         return {"command": self.step.rendered, "status": self.status, "reason": self.reason,
                 "expected": self.expected, "observed": self.observed, "corrected": bool(self.corrected),
-                "resent": bool(self.resent), "corrections": self.corrected, "resends": self.resent}
+                "resent": bool(self.resent), "corrections": self.corrected, "resends": self.resent,
+                **({"said": self.say()} if self.said else {})}
 
 
 @dataclass
@@ -382,24 +392,30 @@ def _find(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, f
         if others:
             reason += f". Not what was asked for: {'; '.join(dict.fromkeys(others))}"
         return StepResult(step, "failed", reason, expected, {
-            "found": None, "looks": search.looks, **({"rejected": search.rejected} if others else {})})
+            "found": None, "looks": search.looks, **({"rejected": search.rejected} if others else {})},
+            said="I looked all the way around and couldn't find "
+                 + ("{it}." if len(step.args) == 1 else f"{' or '.join(f'the {name}' for name in step.args)}."))
     sight, verdict, name = found.sight, found.verdict, search.things[found.wanted]
     drone.found = Target(found.wanted, found.heading, down=found.down)
     if sight is None:
         return StepResult(step, "verified", f"Found {a_thing(found.wanted)}, facing it. {verdict.by} sees it there, YOLO does not", expected,
-                          {"found": found.wanted, "heading_deg": round(_yaw(drone), 1), "looks": search.looks, "checked_by": verdict.model})
+                          {"found": found.wanted, "heading_deg": round(_yaw(drone), 1), "looks": search.looks, "checked_by": verdict.model},
+                          said="I found {it}, right in front of me, but I can't tell how far away it is.")
     away = search.away(found.wanted, sight)
     facing = "facing it" + (f", about {away:.1f} m away" if away else "")
+    ahead = f", about {away:.1f} m in front of me" if away else ", right in front of me"
     observed = {"found": found.wanted, "seen_as": sight.name, "confidence": round(sight.confidence, 2),
                 "heading_deg": round(_yaw(drone), 1), "looks": search.looks,
                 **({"distance_m": round(away, 1)} if away else {}), **({"rejected": search.rejected} if others else {})}
     if verdict is not None and verdict.fits:
         seen = f". {verdict.by} sees: {verdict.what}" if verdict.what else ""
         return StepResult(step, "verified", f"Found {a_thing(found.wanted)} ({sight.confidence:.0%}), {facing}{seen}", expected,
-                          {**observed, "checked_by": verdict.model, "what": verdict.what})
+                          {**observed, "checked_by": verdict.model, "what": verdict.what}, said=f"I found {{it}}{ahead}.")
     what = a_thing(name) if sight.name == name else f"{a_thing(kind_of(name))}, most likely the {name}"
     unsure = f". No LLM could check that it is {a_thing(found.wanted)}" if found.wanted != name else ""
-    return StepResult(step, "verified", f"Found {what} ({sight.confidence:.0%}), {facing}{unsure}", expected, observed)
+    return StepResult(step, "verified", f"Found {what} ({sight.confidence:.0%}), {facing}{unsure}", expected, observed,
+                      said=f"I found {what if unsure or sight.name != name else '{it}'}{ahead}"
+                           + (f", but I couldn't check that it is the {found.wanted}." if unsure else "."))
 
 
 def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit, fixes: int) -> StepResult:
@@ -428,22 +444,28 @@ def _fly_up(drone: TelloDriver, step: Step, cancel: threading.Event, emit: Emit,
                 **({"distance_m": round(end.away, 2)} if end.away else {})}
     if not end.ok:
         went = f" It had flown {approach.moves} move{'s' if approach.moves > 1 else ''} towards it" if approach.moves else ""
-        return StepResult(step, "failed", f"Stopped: {end.why}.{went}".rstrip("."), expected, observed)
+        return StepResult(step, "failed", f"Stopped: {end.why}.{went}".rstrip("."), expected, observed, said=end.said)
     away = f"about {end.away:.1f} m"
     if not approach.moves:
-        said = f"Already {away} from {a_thing(wanted)}"
-        said += {"near": "", "picture": ". Any nearer, the camera would not see all of it",
-                 "area": ". The flight area ends here"}[end.ended]
+        reason = f"Already {away} from {a_thing(wanted)}"
+        reason += {"near": "", "picture": ". Any nearer, the camera would not see all of it",
+                   "area": ". The flight area ends here"}[end.ended]
+        said = f"I'm already {away} from it." + {"near": "", "picture": " Any closer and I couldn't see all of it.",
+                                                 "area": " My flight area ends here."}[end.ended]
     else:
-        said = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
-        said += {"near": "", "picture": ", as near as the camera sees it",
-                 "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
+        reason = f"Flew up to {a_thing(wanted)}: from about {approach.first:.1f} m to {away} away"
+        reason += {"near": "", "picture": ", as near as the camera sees it",
+                   "reach": f". It flies no more than {REACH_M:g} m for one request", "area": ". The flight area ends here"}[end.ended]
+        said = f"I moved closer, from about {approach.first:.1f} m to {end.away:.1f} m." + {
+            "near": "", "picture": " Any closer and I couldn't see all of it.",
+            "reach": f" I fly no more than {REACH_M:g} m for one request.", "area": " My flight area ends here."}[end.ended]
     if approach.resized:
-        said += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"
+        reason += f". It is smaller than expected, about {approach.tall * 100:.0f} cm tall"
+        said += f" It is smaller than I expected, about {approach.tall * 100:.0f} cm tall."
     if end.verdict is not None and end.verdict.what:
-        said += f". {end.verdict.by} sees: {end.verdict.what}"
+        reason += f". {end.verdict.by} sees: {end.verdict.what}"
         observed["what"] = end.verdict.what
-    return StepResult(step, "verified", said, expected, observed)
+    return StepResult(step, "verified", reason, expected, observed, said=said)
 
 
 def _offset(forward: float, right: float) -> str:

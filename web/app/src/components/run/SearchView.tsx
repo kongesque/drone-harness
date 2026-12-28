@@ -1,7 +1,7 @@
 import { Check, X } from 'lucide-react'
 import { foundLook, onTheWay, type LookState } from '@/events'
 import { SightBox } from '@/components/state/SightBox'
-import { aThing, distanceOf } from '@/lib/labels'
+import { aThing, distanceOf, inASentence } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/store/hooks'
 
@@ -13,26 +13,31 @@ function lookInWords(look: LookState): string {
     return `${aThing(seen)}, ${look.distanceCm ? `about ${distanceOf(look)} away` : 'too near to measure'}`
   }
   const what = seen
-    ? `${check ? 'Checked: ' : ''}${aThing(seen)}${seenAs ? ` (the model calls it ${aThing(seenAs)})` : ''}`
+    ? `${check ? 'Checked: ' : ''}${aThing(seen)}${seenAs ? ` (it looks like ${aThing(seenAs)})` : ''}`
     : check
       ? 'Checked: not there'
       : 'Not here'
   return `${what} · heading ${headingDeg}°`
 }
 
-/** What the vision LLM said of a thing that was found, or that it was not asked. */
-function Verdict({ verdict, className }: { verdict: NonNullable<LookState['verdict']>; className?: string }) {
-  const { wanted, fits, what, by } = verdict
-  if (fits === null) {
-    return <span className={cn('text-xs text-warn', className)}>No LLM could check that it is {aThing(wanted)}.</span>
-  }
+/** What the drone says of a thing it looked at closely, in the vision LLM's words, or that no LLM could check it. */
+function verdictInWords({ wanted, fits, what }: NonNullable<LookState['verdict']>): string {
+  if (fits === null) return `I couldn't check that this is the ${wanted}.`
+  if (fits) return `I see ${what ? inASentence(what) : `the ${wanted}`}.`
+  return what ? `This is ${inASentence(what)}, not the ${wanted}.` : `This isn't the ${wanted}.`
+}
+
+/** `searching` while the search goes on after a thing that was not the one. */
+function Verdict({ verdict, className, searching = false }: { verdict: NonNullable<LookState['verdict']>; className?: string; searching?: boolean }) {
+  const { fits } = verdict
+  if (fits === null) return <span className={cn('text-xs text-warn', className)}>{verdictInWords(verdict)}</span>
   const Icon = fits ? Check : X
   return (
     <span className={cn('flex gap-1.5 text-sm leading-5', className)}>
       <Icon className={cn('mt-0.5 size-4 shrink-0', fits ? 'text-ok' : 'text-warn')} strokeWidth={2.5} aria-hidden />
       <span>
-        <span className="font-medium">{by}:</span> {fits ? aThing(wanted) : `not ${aThing(wanted)}`}
-        {what && <span className="text-text-secondary">. It sees: {what}</span>}
+        {verdictInWords(verdict)}
+        {!fits && searching && <span className="text-text-secondary"> I'll keep looking.</span>}
       </span>
     </span>
   )
@@ -70,7 +75,7 @@ export function SearchView({ runId, taskId }: { runId: string; taskId: string })
         <figure className="max-w-sm">
           <Photo look={newest} />
           <figcaption className="mt-1.5 text-xs tabular-nums text-muted-foreground">
-            {newest.verdict ? <Verdict verdict={newest.verdict} className="text-foreground" /> : lookInWords(newest)}
+            {newest.verdict ? <Verdict verdict={newest.verdict} searching className="text-foreground" /> : lookInWords(newest)}
           </figcaption>
         </figure>
       )}
@@ -154,7 +159,7 @@ export function FoundPhotos({ runId }: { runId: string }) {
           )}
           {look.seenAs && !look.verdict?.fits && (
             <figcaption className="mt-1.5 text-xs text-muted-foreground">
-              The model calls it {aThing(look.seenAs)}: it mixes up bags.
+              It looks like {aThing(look.seenAs)} to me, but I sometimes mix up bags.
             </figcaption>
           )}
         </figure>

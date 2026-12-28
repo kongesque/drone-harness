@@ -23,7 +23,7 @@ from drone_harness.flight.search import FACING_DEG, TURNS, Search, Stopped, Targ
 from drone_harness.vision.distance import ALIVE, EDGE, HIGHEST, USUAL_M, Whole, cut_off, distance_m, top_seen_m
 from drone_harness.vision.eyes import CLOSE_SEEN, SEEN, SURE, VIEW_DEG, Look, Sight
 from drone_harness.vision.judge import Verdict
-from drone_harness.vision.things import CLOSE_ALIKE, a_thing
+from drone_harness.vision.things import CLOSE_ALIKE, a_thing, in_a_sentence
 
 STOP_M = 1.0             # as near as it goes
 REACH_M = NEAR_REACH_M   # as far as it flies for one request
@@ -49,6 +49,7 @@ TOO_FAST = 1.35          # and came nearer by this many times what it flew, the 
 # Why it ended before STOP_M. The first four are as near as it may go; after the others something is wrong.
 VIEW, REACH, AREA, NEAR = "picture", "reach", "area", "near"
 LOST, STUCK, PERSON, UNKNOWN, WRONG = "lost", "stuck", "person", "unknown", "wrong"
+PERSON_SAID = "I stopped because a person is in the way."
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Arrival:
     why: str = ""            # the same in words, for one that went wrong
     away: float | None = None
     verdict: Verdict | None = None
+    said: str = ""           # `why` as the drone tells the operator
 
     @property
     def ok(self) -> bool:
@@ -95,10 +97,13 @@ class Approach(Search):
 
     def run(self) -> Arrival:
         if self.thing in ALIVE:
-            return Arrival(UNKNOWN, f"the drone does not fly towards {a_thing(self.thing)}")
+            return Arrival(UNKNOWN, f"the drone does not fly towards {a_thing(self.thing)}",
+                           said=f"I don't fly towards {a_thing(self.thing)}, so I stayed where I was.")
         if not self.tall:
             return Arrival(UNKNOWN, f"nobody told it how tall {a_thing(self.target.wanted)} is, and without that "
-                                    "it cannot tell the distance")
+                                    "it cannot tell the distance",
+                           said="I don't know how tall it is, so I can't tell how far away it is. Tell me its height and "
+                                "I'll try again.")
         self._open_eyes()
         with self.drone.eyes.hunting(close=(*self.names, *CLOSE_ALIKE.get(self.thing, ()))):
             self._face(self.toward)
@@ -119,7 +124,8 @@ class Approach(Search):
                 continue
             if place.away is None:
                 return self._end(VIEW, place) if self.stops else Arrival(
-                    UNKNOWN, f"the picture cuts off {wanted}, so its distance cannot be told")
+                    UNKNOWN, f"the picture cuts off {wanted}, so its distance cannot be told",
+                    said="I can't see all of it, so I can't tell how far away it is.")
             if self.stops and self.stops[-1][0] == self.flown:  # looked at again from the same place
                 self.stops.pop()
             self.stops.append((self.flown, place.away))
@@ -127,7 +133,8 @@ class Approach(Search):
             if left < MIN_MOVE_M:
                 return self._end(NEAR, place)
             if self._stuck():
-                return Arrival(STUCK, f"two moves did not bring it nearer to {wanted}, still about {place.away:.1f} m away", place.away)
+                return Arrival(STUCK, f"two moves did not bring it nearer to {wanted}, still about {place.away:.1f} m away", place.away,
+                               said=f"I stopped about {place.away:.1f} m away because my last two moves didn't get me closer.")
             if self._level(place):
                 place = self._locate()
                 continue
@@ -136,7 +143,8 @@ class Approach(Search):
                 return self._end(ended, place)
             if abs(place.sight.bearing) > (FACING_DEG if turns else AIM_DEG):
                 if turns == TURNS:
-                    return Arrival(LOST, f"it could not keep {wanted} in the middle of the picture")
+                    return Arrival(LOST, f"it could not keep {wanted} in the middle of the picture",
+                                   said="I stopped because I couldn't keep it in the middle of my picture.")
                 self._face(place.heading)
                 turns, place = turns + 1, self._locate()  # no move but after a picture of where it leads
                 continue
@@ -266,10 +274,11 @@ class Approach(Search):
         if not places or max(p.sight.confidence for p in places) < (CLOSE_SEEN if len(places) > 1 else SEEN):
             self._show(looks[-1], None)
             if self._person_ahead(looks, self._across(self.toward - here)):  # who may stand before it
-                return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}")
+                return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}", said=PERSON_SAID)
             if (last := self.last) and last.away and last.sight.box[3] > 1 - EDGE and last.away - step <= STOP_M + SUNK_M:
                 return self._end(VIEW, replace(last, away=last.away - step))
-            return Arrival(LOST, f"it no longer sees {a_thing(self.target.wanted)}")
+            return Arrival(LOST, f"it no longer sees {a_thing(self.target.wanted)}",
+                           said="I stopped because I lost sight of it.")
         whole = [place for place in places if place.away is not None]
         if len(whole) * 2 >= len(places):
             middle = median_low([place.away for place in whole])
@@ -283,7 +292,7 @@ class Approach(Search):
         self.toward, self.last = place.heading, place
         self._show(place.look, place)
         if self._person_ahead(looks, (place.sight.box[0] + place.sight.box[2]) / 2):
-            return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}", place.away)
+            return Arrival(PERSON, f"a person is in the way to {a_thing(self.target.wanted)}", place.away, said=PERSON_SAID)
         return place
 
     def _place(self, look: Look, here: float, step: float) -> Place | None:
@@ -352,14 +361,18 @@ class Approach(Search):
         wanted, (at, was) = a_thing(self.target.wanted), self.stops[-1]
         away = place.away if place.away is not None else max(0.0, was - (self.flown - at))
         if not self.moves and ended == REACH:
-            return Arrival(UNKNOWN, f"it flies no more than {REACH_M:g} m for one request, and {wanted} is still about {away:.1f} m away", away)
+            return Arrival(UNKNOWN, f"it flies no more than {REACH_M:g} m for one request, and {wanted} is still about {away:.1f} m away", away,
+                           said=f"I'm still about {away:.1f} m away from it. I fly no more than {REACH_M:g} m for one request.")
         if not self.moves and ended == AREA:
-            return Arrival(UNKNOWN, f"the flight area ends here, and {wanted} is still about {away:.1f} m away", away)
+            return Arrival(UNKNOWN, f"the flight area ends here, and {wanted} is still about {away:.1f} m away", away,
+                           said=f"I'm still about {away:.1f} m away from it, but my flight area ends here.")
         if abs(place.sight.bearing) > AIM_DEG and place.away is not None:
             self._face(place.heading)
         shown = self.clear if self.clear and cut_off(place.sight.box) else place  # of a part, the LLM may not see what it is
         verdict = self._ask(self.target.wanted, shown.look, shown.sight, shown.heading) if self.moves else None
         if verdict is not None and verdict.fits is False:
             seen = f": it sees {verdict.what}" if verdict.what else ""
-            return Arrival(WRONG, f"from near by, {verdict.by} says this is not {wanted}{seen}", away, verdict)
+            return Arrival(WRONG, f"from near by, {verdict.by} says this is not {wanted}{seen}", away, verdict,
+                           said=f"From close up I see {in_a_sentence(verdict.what)}, not the {self.target.wanted}." if verdict.what else
+                                f"From close up I see that this isn't the {self.target.wanted}.")
         return Arrival(ended, away=away, verdict=verdict)

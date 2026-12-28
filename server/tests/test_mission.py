@@ -143,7 +143,7 @@ def test_land_while_a_step_waits_for_the_tof_is_not_cut_short_by_its_own_stop(si
     session.close()
 
 
-@pytest.mark.parametrize("stop, says", [("land", "told to land"), ("hold", "left hovering"),
+@pytest.mark.parametrize("stop, says", [("land", "told to land"), ("hold", "still hovering"),
                                         ("emergency", "Emergency stop sent.")])
 def test_a_stopped_run_says_how_it_left_the_drone(sim_drone, stop, says):
     session = FlightSession(sim_drone)
@@ -395,8 +395,8 @@ def test_a_simulated_flight_records_no_raw_state(sim_drone, tmp_path):
     assert not (session.folder / "state.csv").exists()
 
 
-@pytest.mark.parametrize("pads, says", [(False, "1 horizontal move could not be verified: the TT cannot measure"),
-                                        (True, "1 horizontal move could not be verified: no mission pad measured it")])
+@pytest.mark.parametrize("pads, says", [(False, "I couldn't verify 1 horizontal move: the TT cannot measure"),
+                                        (True, "I couldn't verify 1 horizontal move: no mission pad measured it")])
 def test_the_summary_says_why_moves_were_not_measured(sim_drone, monkeypatch, pads, says):
     monkeypatch.setattr(sim_drone, "time_scale", sim_drone.tello.time_scale)  # the pad waits at its pace
     session = FlightSession(sim_drone)
