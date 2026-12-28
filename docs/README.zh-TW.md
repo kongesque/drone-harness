@@ -1,25 +1,25 @@
 <p align="center">
-  <img src="docs/images/banner.webp" alt="Drone Harness：從上方看的紅色 RoboMaster TT，藍色格線背景（AI 修圖）" width="100%">
+  <img src="images/banner.webp" alt="Drone Harness：從上方看的紅色 RoboMaster TT，藍色格線背景（AI 修圖）" width="100%">
 </p>
 
 # Drone Harness
 
-[English](README.md) | 繁體中文
+[English](../README.md) | 繁體中文
 
-**輸入「找到我的可樂」，無人機就會起飛去找。**
+**用平常的話說出你想做的事，無人機就照著飛。** LLM 寫飛行計畫，程式檢查計畫是否安全，每飛完一步，再讀取無人機的感測器，確認有沒有做到。
 
-LLM 規劃飛行，程式檢查每一步。適用於 DJI RoboMaster TT，沒有無人機也可以用模擬器。
+適用於 DJI RoboMaster TT。沒有無人機？可以用模擬器，在有家具的 3D 房間裡試飛。
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <p align="center"><b>「起飛到 1 公尺，右轉 90 度，再降落」</b></p>
-      <img src="docs/images/demo1-turn.webp" alt="無人機起飛、右轉、降落，網頁同時檢查每一步" width="100%">
+      <img src="images/demo1-turn.webp" alt="無人機起飛、右轉、降落，網頁同時檢查每一步" width="100%">
       <p>每一步都檢查過才飛下一步：高度 96 公分，轉了 88 度。</p>
     </td>
     <td width="50%" valign="top">
       <p align="center"><b>「找到我的可樂，靠近一點，再降落」</b></p>
-      <img src="docs/images/demo2-find-coke.webp" alt="無人機看到綠茶，繼續旋轉，找到可樂後降落" width="100%">
+      <img src="images/demo2-find-coke.webp" alt="無人機看到綠茶，繼續旋轉，找到可樂後降落" width="100%">
       <p>先看到綠茶，判斷不是，就繼續轉，直到找到可樂。</p>
     </td>
   </tr>
@@ -34,6 +34,27 @@ LLM 規劃飛行，程式檢查每一步。適用於 DJI RoboMaster TT，沒有�
 - **發現錯誤。** 轉彎不夠或指令遺失時，程式會修正。還是不行，無人機會懸停，由 LLM 重新規劃。
 - **找東西。** 無人機用鏡頭四處看，能分辨哪一瓶才是你的。
 - **自由選擇 LLM。** 支援 DeepSeek、OpenAI、Google Gemini、OpenRouter，也可以用 Ollama 或 LM Studio 執行本機模型。
+
+## 沒有無人機？用模擬器
+
+模擬的無人機在 3D 客廳裡飛行，也有自己的鏡頭。網頁、計畫和飛行限制都和實體無人機相同。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>房間</b></p>
+      <img src="images/simulator-room.webp" alt="模擬器的客廳：沙發、桌子、椅子、兩扇窗和起降墊，左邊有紅色瓶子，後面有藍色瓶子" width="100%">
+      <p>藍色瓶子在沙發旁，紅色瓶子在書桌上。還有背包、蘋果和時鐘可以找。</p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>「找到我的藍色瓶子」、「靠近一點」、「降落」</b></p>
+      <img src="images/simulator-find.webp" alt="模擬的無人機看到紅色瓶子，繼續旋轉，找到藍色瓶子，飛近後降落" width="100%">
+      <p>先看到紅色瓶子，判斷不是，再找到藍色瓶子，然後從 2.2 公尺飛近到 1.1 公尺。以 3 倍速播放。</p>
+    </td>
+  </tr>
+</table>
+
+實機飛行前，可以先在這裡測試新的要求。不過實體無人機沒有這麼準確，模擬的無人機也會直接穿過牆壁和家具。3D 房間需要安裝鏡頭搜尋（見下方），沒有安裝時，無人機會在空白的格線上飛行。
 
 ## 試用
 
@@ -65,7 +86,7 @@ cd drone-harness
 uv pip install --python server/.venv/bin/python -e "server[vision]"
 ```
 
-模擬器會顯示有家具的 3D 房間。輸入 "Find my blue bottle."，找到後再輸入 "Get closer."
+模擬器會顯示 3D 房間。輸入 "Find my blue bottle."，找到後再輸入 "Get closer."
 
 ## 飛實體無人機
 
@@ -90,7 +111,7 @@ Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會�
 
 ## 運作方式
 
-![LLM 寫計畫，筆電檢查計畫並逐步飛行，無人機傳回感測器讀數](docs/images/architecture-zh.png)
+![LLM 寫計畫，筆電檢查計畫並逐步飛行，無人機傳回感測器讀數](images/architecture-zh.png)
 
 1. **規劃。** LLM 把你的要求寫成簡短的計畫。要求不清楚時，它會先問你。
 2. **檢查。** 程式用飛行限制檢查每一步，也比對計畫和你說的話。如果少了什麼，例如沒有降落，LLM 就要重寫。
@@ -112,7 +133,7 @@ Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會�
 | `4{mf(1);tcw(90)}` | 重複 4 次 |
 | `find(coke bottle)` `near` | 旋轉到鏡頭看到它，再飛近 |
 
-更多細節請見 [ARCHITECTURE.md](ARCHITECTURE.md)（英文）。
+更多細節請見 [architecture.md](architecture.md)（英文）。
 
 ## 效果如何
 
@@ -141,7 +162,7 @@ Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會�
 | Gemma 4 E2B | 83% |
 | Qwen 3.5 0.8B | 62% |
 
-模擬器測試的做法、更多結果與限制，請見 [docs/evaluation.md](docs/evaluation.md)（英文）。第一次有計畫的實機測試共飛 30 次，通過 15 次，每次的紀錄都在 [docs/real-drone-flights.csv](docs/real-drone-flights.csv)。
+模擬器測試的做法、更多結果與限制，請見 [docs/evaluation.md](evaluation.md)（英文）。第一次有計畫的實機測試共飛 30 次，通過 15 次，每次的紀錄都在 [docs/real-drone-flights.csv](real-drone-flights.csv)。
 
 ## 目前做不到的事
 
@@ -162,11 +183,12 @@ Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會�
 
 | 文件 | 內容 |
 |---|---|
-| [server/README.md](server/README.md) | 飛行指令、限制、實體無人機與 API |
-| [web/app/README.md](web/app/README.md) | 網頁 |
-| [docs/evaluation.md](docs/evaluation.md) | 如何執行模擬器測試 |
-| [docs/real-drone-tests.md](docs/real-drone-tests.md) | 如何用實體無人機測試 |
-| [docs/real-tt-simulator.md](docs/real-tt-simulator.md) | 依照實機飛行紀錄調整的模擬器 |
+| [server/README.md](../server/README.md) | 飛行指令、限制、實體無人機與 API |
+| [web/app/README.md](../web/app/README.md) | 網頁 |
+| [docs/evaluation.md](evaluation.md) | 如何執行模擬器測試 |
+| [docs/real-drone-tests.md](real-drone-tests.md) | 如何用實體無人機測試 |
+| [docs/simulator.md](simulator.md) | 模擬器和 3D 房間 |
+| [docs/real-tt-simulator.md](real-tt-simulator.md) | 另一個依照實機飛行紀錄調整的模擬器 |
 
 歡迎在 issue 提出想法或回報問題。要修改程式，請先在模擬器中測試，再對 `main` 發 pull request。
 
@@ -178,4 +200,4 @@ Wi-Fi 中斷時，這些指令都傳不到無人機，無人機約 15 秒後會�
 
 ## 授權
 
-本專案採用 [MIT 授權](LICENSE)。部分檔案屬於他人，依其各自的授權條款；選用的鏡頭搜尋會安裝 YOLO26，其授權為 AGPL-3.0。詳見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+本專案採用 [MIT 授權](../LICENSE)。部分檔案屬於他人，依其各自的授權條款；選用的鏡頭搜尋會安裝 YOLO26，其授權為 AGPL-3.0。詳見 [third-party-notices.md](third-party-notices.md)。
