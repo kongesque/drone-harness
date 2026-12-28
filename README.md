@@ -1,168 +1,198 @@
-![Drone Harness: a red RoboMaster TT seen from above on a blue grid (AI-edited photo)](docs/images/banner.webp)
+<p align="center">
+  <img src="docs/images/banner.webp" alt="Drone Harness: a red RoboMaster TT seen from above on a blue grid (AI-edited photo)" width="100%">
+</p>
+
+# Drone Harness
 
 English | [繁體中文](README.zh-TW.md)
 
-**Say what you want in plain words. An LLM writes the flight plan, code checks that it is safe,
-and every step is checked against the drone's own sensors.**
+**Type "find my Coke bottle", and the drone takes off and looks for it.**
 
-A natural-language flight harness for the DJI RoboMaster TT and its simulator, built as a
-master's final project.
+An LLM plans the flight, and the code checks every step. For the DJI RoboMaster TT, or the simulator if you have no drone.
 
-- **Plans are checked before they fly.** A plan outside the flight limits is refused, and on the
-  real drone you approve the plan before takeoff.
-- **Every step is checked.** Height, heading and mission pads are read back and compared with
-  what the step should have done.
-- **Failures are handled.** Fixed rules correct or resend a step. If that is not enough, the LLM
-  writes a new plan, which passes the same check and, on the real drone, your approval
-  (Settings can turn that off).
-- **It finds things with its camera.** "Find my blue bottle" turns the drone until it sees one, and
-  "Get closer" flies up to it. Tried only in the simulator so far.
-- **Everything is visible.** A React web UI shows planning, approval, each step and telemetry live.
-- **No drone needed to try it.** The same driver interface runs a simulator.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>"Take off to 1 m, turn right 90 degrees, then land"</b></p>
+      <img src="docs/images/demo1-turn.webp" alt="The drone takes off, turns right and lands, while the web page checks each step" width="100%">
+      <p>It checks each step before the next one: 96 cm high, turned 88°.</p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>"Find my coke bottle, get closer, and land"</b></p>
+      <img src="docs/images/demo2-find-coke.webp" alt="The drone sees the green tea, keeps turning, finds the Coke and lands" width="100%">
+      <p>It sees the green tea first, says no, and keeps turning until it finds the Coke.</p>
+    </td>
+  </tr>
+</table>
 
-## Results
+Real flights, shown at 2x speed.
 
-### Real drone: 30 recorded flights (2026-12-25)
+## What it can do
 
-| Test | Passed | What happened |
-|---|---|---|
-| Take off, hover, land | 5 / 5 | Height 80–97 cm |
-| Turn right 90° | 4 / 5 | 86–90°; one takeoff got no reply |
-| Forward 1 m, without mission pads | 1 / 5 | 30–64 cm from the mark in the three flights measured |
-| Square over four mission pads | 0 / 5 | The 6 sides that could be measured were 64–74 cm |
-| Turn cut short on purpose, rules only | 0 / 5 | The 4 tests that ran through stopped safely at 71–72° |
-| The same, with LLM replanning | 5 / 5 | Ended at 87–89° |
+- **Understand plain words.** Type a request in the web page. You see the plan before the drone moves.
+- **Refuse unsafe plans.** A plan that leaves the flight area never takes off. On the real drone, you approve each plan.
+- **Notice mistakes.** If a turn is too short or a command gets lost, it corrects the step. If that fails, the LLM writes a
+  new plan while the drone hovers.
+- **Find things.** It looks around with its camera and can tell your bottle from another one.
+- **Use the LLM you like.** DeepSeek, OpenAI, Google Gemini, OpenRouter, or a local model with Ollama or LM Studio.
 
-On the real drone the rules correct a step once, so the LLM flights had more tries: this shows
-that replanning works on hardware, not that it beats the rules. The short turn was caused on
-purpose, and the code was fixed three times during the session. Every flight is in
-[docs/real-drone-flights.csv](docs/real-drone-flights.csv), and what counts as a pass is in the
-[test guide](docs/real-drone-tests.md). The TT first flew with this harness on 2026-12-20.
+## Try it
 
-### Simulator
-
-240 flights for each method, with the same faults, replanning with DeepSeek:
-
-| | No checking | Rules | Rules + LLM replanning |
-|---|---|---|---|
-| Flown correctly, with faults | 120 / 240 | 193 / 240 | 193 / 240 |
-
-**In short: fixed rules were enough for errors the drone can measure. The LLM is needed to
-understand the request, which the rules cannot read.**
-
-Checking has limits. With noisy readings it did worse than not checking (35 against 40 of 40),
-and no method can correct a sideways move that nothing measures.
-
-For writing the plan itself (75 scenarios, three times each), DeepSeek with the harness's context
-was right in 99% of flights, and the six local models in 62% to 97%.
-
-### Finding things with the camera (simulator)
-
-"Find my blue bottle" becomes `find(blue bottle)`. The drone turns on the spot, YOLO looks for a bottle,
-and DeepSeek checks the picture, so a red one is passed by. "Get closer" flies up to it and stops
-about 1.1 to 1.35 m away.
-
-This was scored on a blind test: 24 simulated rooms, two flights each, written by one AI, reviewed by
-another, and never shown to the one that improved the harness.
-
-| Flights done right, planned by DeepSeek | Before the improvement | After |
-|---|---|---|
-| YOLO, with DeepSeek checking the picture | 32 / 48 | 46 / 48 |
-| YOLO alone | 24 / 48 | 42 / 48 |
-
-It is a small test, with one room photo and three things to place in it, and `find` has not flown on
-the real drone. Method, all scores and limits: [docs/evaluation.md](docs/evaluation.md#object-search).
-
-## What the real drone taught us
-
-| Problem | State |
-|---|---|
-| It landed by itself while the software still thought it was flying | Fixed: on the ground with its motors off for 3 s now counts as landed |
-| A takeoff sometimes got no reply (2 of 30 flights) | It is sent once more after 5 s if the drone never began. The cause is not proven |
-| Mission pad readings got lost | Not solved. A move that could not be measured is marked, not guessed |
-| Without pads the TT cannot measure distance | Not solved. The step is marked unverified |
-
-## Run it
-
-Needs uv, Node 24, pnpm 10.28.2 and bash (macOS/Linux, or WSL on Windows).
+You need macOS, Linux, or Windows with WSL, and also [uv](https://docs.astral.sh/uv/), [Node 24](https://nodejs.org) and
+[pnpm 10](https://pnpm.io/installation).
 
 ```bash
+git clone https://github.com/kongesque/drone-harness.git
+cd drone-harness
 ./start.sh
 ```
 
-It installs what is missing, and starts the flight server and the web page together. Open <http://127.0.0.1:5173>. The
-page starts on the real drone: to fly without one, choose **Simulator** in the message box. It remembers your choice.
+The first start installs the packages. Then open <http://127.0.0.1:5173> and choose **Simulator** in the message box.
 
-Without a model, type `/dsl tk(1);sq(1);ld;` (take off, fly a square, land). For plain-English commands, open
-**Settings, Models** and add a provider with its API key. A local model needs no key.
+**Without an LLM,** type a plan yourself. This one takes off, flies a square and lands:
 
-**The camera search is an extra**, because it needs PyTorch (some gigabytes). Install it once, then start again:
+```text
+/dsl tk(1);sq(1);ld;
+```
+
+**With plain words,** first add an LLM in **Settings, Models**. A cloud model needs an API key. A local model needs no key:
+install [Ollama](https://ollama.com) and run `ollama pull gemma4:e4b-it-qat` (6 GB). Then type, for example:
+
+```text
+Take off, fly a square with 1 m sides, then land
+```
+
+**To find things,** install the camera search. It needs some gigabytes. Then start again:
 
 ```bash
 uv pip install --python server/.venv/bin/python -e "server[vision]"
 ```
 
-The simulator then flies in a furnished 3D room, and the page shows the room and what the drone's camera sees in it. Type
-"Find my blue bottle.", and once it has found it, "Get closer." Without the extra the simulator flies over an empty grid.
+The simulator now shows a furnished 3D room. Type "Find my blue bottle." and, when it is found, "Get closer."
 
-To start the server and the page by themselves, or with other options, see
-[server/README.md](server/README.md#quick-start).
+## Fly a real drone
+
+1. Clear the area around the drone.
+2. Turn on the RoboMaster TT and join its Wi-Fi (`RMTT-xxxxxx` or `TELLO-xxxxxx`).
+3. Choose **Drone** on the web page and wait until it is connected.
+4. Type a request, read the plan, and press **Approve plan**.
+
+A cloud LLM needs the internet while your computer is on the drone's Wi-Fi, so use a second network, or a local model. If the
+page does not find the drone on macOS, allow the terminal under Privacy & Security, Local Network.
+
+**Know how to stop it before you fly:**
+
+| To stop | What happens |
+|---|---|
+| Esc | The drone stops and hovers |
+| `/land` | The drone lands |
+| `/kill`, then hold Enter for 1 second | The motors stop at once. A flying drone falls |
+
+If the Wi-Fi drops, none of these can reach the drone. It then lands by itself after about 15 seconds. So fly low, over
+clear space.
+
+By default it flies at most 2.5 m high and 5 m from the start, and it does not take off below 20% battery. You can change this
+in **Settings, Safety**.
 
 ## How it works
 
-```
-your words → LLM plan → limit check → your approval → fly a step → check the sensors
-                ↑                                                        │
-                └──── new plan, if the rules cannot put it right ────────┘
-```
+![The LLM writes the plan, the laptop checks it and flies step by step, the drone sends back readings](docs/images/architecture-en.png)
 
-The planning loop, the execution loop and the feedback between runs are in
-[ARCHITECTURE.md](ARCHITECTURE.md).
+1. **Plan.** The LLM turns your request into a short plan. If the request is not clear, it asks you.
+2. **Check.** The code checks every step against the flight limits, and compares the plan with your words. If something is
+   missing, such as the landing, the LLM must write it again.
+3. **Fly.** The drone flies one step. The code then reads its height and heading.
+4. **Correct.** If a step is wrong, a fixed rule corrects it. If it is still wrong, the LLM gets the readings and writes a
+   new plan.
 
-## Test
+**Finding things.** YOLO26 runs on your computer and finds every bottle. The LLM then looks at the picture and says which
+one is yours.
+
+**Why the LLM is safe to use here.** It never controls the drone directly. It can only write a plan with a few simple
+commands, and the code reads each one:
+
+| Command | What it does |
+|---|---|
+| `tk(1)` `ld` `rtl` | Take off to 1 m, land, return to the start and land |
+| `mf(1)` `mb(1)` `ml(1)` `mr(1)` | Move forward, back, left, right, in metres |
+| `mu(0.5)` `md(0.5)` | Go up, go down |
+| `tcw(90)` `tccw(90)` | Turn right, turn left, in degrees |
+| `hv(5)` | Hover for 5 seconds |
+| `sq(1)` `crc(1)` | Fly a square or a circle |
+| `4{mf(1);tcw(90)}` | Repeat 4 times |
+| `find(coke bottle)` `near` | Turn until the camera sees it, then fly up to it |
+
+More detail is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## How well it works
+
+| Test | Where | Passed |
+|---|---|:---:|
+| Write a correct plan for a new request | Not flown | 58 / 60 |
+| Recover from a lost command, or a turn or climb that was too short | Simulator | 78 / 80 |
+| Find the right thing | Simulator | 46 / 48 |
+| Hover, or turn 90° | Real drone | 9 / 10 |
+| Fly forward 1 m and stop within 30 cm | Real drone | 1 / 5 |
+| Find the right bottle | Real drone | 9 / 11 |
+
+For the last row there were 17 flights. Six are not counted: 4 had a battery or connection problem, and 2 were stopped by
+hand.
+
+**Do you need an LLM to fly a drone?** To understand a request, it helps a lot: a program that only looks for keywords got 46
+of the 60 plans right. To fix a mistake, not in these tests: simple rules recovered just as often as rules with the LLM.
+
+**Which model?** The same 75 commands, three times each in the simulator:
+
+| Model | Correct flights |
+|---|:---:|
+| DeepSeek Flash (cloud) | 99% |
+| Qwen 3.5 9B | 97% |
+| Gemma 4 E4B | 95% |
+| Granite 4.1 8B | 93% |
+| Qwen 3.5 2B | 84% |
+| Gemma 4 E2B | 83% |
+| Qwen 3.5 0.8B | 62% |
+
+How the simulator tests were done, with more results and limits: [docs/evaluation.md](docs/evaluation.md). The first planned
+test on the real drone was 30 flights, and 15 passed. Every one is in
+[docs/real-drone-flights.csv](docs/real-drone-flights.csv).
+
+## What it cannot do yet
+
+- **Measure distance.** The TT cannot tell how far it flew sideways or forward. The code marks such a step as
+  "unverified" and cannot correct it: in the simulator, 0 of 40 flights with this mistake recovered.
+- **Avoid obstacles.** It stops for a person in its way when it flies up to something, but it does not see walls or furniture.
+- **Find everything.** YOLO26 knows 80 kinds of things. In the tests it looked only for bottles and a backpack.
+
+## Work on the code
+
+The server is Python. The web page is React and TypeScript. The tests need no drone and no LLM. Run `./start.sh` once first:
 
 ```bash
 (cd server && uv pip install --python .venv/bin/python -e ".[dev]" && .venv/bin/python -m pytest)
 (cd web/app && pnpm test)
 ```
 
-## Evaluation
+| Read this | For |
+|---|---|
+| [server/README.md](server/README.md) | Flight commands, limits, real drone and API |
+| [web/app/README.md](web/app/README.md) | The web page |
+| [docs/evaluation.md](docs/evaluation.md) | How to run the simulator tests |
+| [docs/real-drone-tests.md](docs/real-drone-tests.md) | How to test on the real drone |
+| [docs/real-tt-simulator.md](docs/real-tt-simulator.md) | The simulator fitted to real flight logs |
 
-The evaluation grades 75 scenarios (simple, compound, complex) flown in the simulator and
-compares how strategies cope with simulated faults. It runs from the terminal without the server
-or web UI. DeepSeek models use the API key saved in **Settings, Models**. Local models need Ollama running.
+Ideas and bug reports are welcome as issues. For a change, open a pull request to `main`, and test it in the simulator first.
 
-```bash
-cd server
-.venv/bin/python -m drone_harness.eval models --quick                  # local models: check 3 scenarios
-.venv/bin/python -m drone_harness.eval models                          # local models: 75 × 3, in three settings
-.venv/bin/python -m drone_harness.eval models --models deepseek-flash  # the same with DeepSeek
-.venv/bin/python -m drone_harness.eval feedback                        # the fault experiment
-```
+## Credits
 
-Results are in `server/runtime/models/` and `server/runtime/feedback/<time>/`; the tables are in
-their `summary.md`. A stopped `models` run goes on when the command is run again; for `feedback`,
-add `--out <its folder>`. See [docs/evaluation.md](docs/evaluation.md).
+The flight commands, the planner design and the 75 test commands come from
+[Talk-to-Fly](https://github.com/jackm-morgan/Talk-to-Fly). `find` and `near` are new here. The drone connection uses
+[DJITelloPy](https://github.com/damiafuentes/DJITelloPy), and the camera search uses
+[Ultralytics YOLO26](https://github.com/ultralytics/ultralytics).
 
-## Rules
-
-- Use the simulator. Fly the real drone only when you've both agreed to.
-- Don't commit `providers.json` or API keys.
-- Work on a branch and open a PR to `main`.
-
-## More
-
-- [ARCHITECTURE.md](ARCHITECTURE.md): planning, execution and feedback loops
-- [server/README.md](server/README.md): flight DSL, safety limits, real drone, API
-- [web/app/README.md](web/app/README.md): UI code structure
-- [docs/real-drone-tests.md](docs/real-drone-tests.md): test guide for the real drone
-- [docs/real-tt-simulator.md](docs/real-tt-simulator.md): a simulator fitted to the real TT's flight logs
-- [docs/real-drone-flights.csv](docs/real-drone-flights.csv): the 30 recorded flights
-- [docs/fair-baseline.md](docs/fair-baseline.md): the LLM reading a request once, against replanning
-- [docs/proposal.md](docs/proposal.md): what the project is trying to prove
-- [PROGRESS.md](PROGRESS.md): what is done and what is still open
+This started as a master's project by two students. An AI coding assistant (Claude Code) helped write the code and documents.
 
 ## License
 
-[MIT](LICENSE). Some files belong to other people and keep their own terms: see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). Some files belong to other people and keep their own terms, and the optional camera search installs YOLO26,
+which is AGPL-3.0. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
