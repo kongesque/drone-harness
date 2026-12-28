@@ -9,7 +9,7 @@ React web UI. Read [README.md](README.md) first.
 |---|---|---|
 | `server/` | Python flight server: TT driver and simulator, flight DSL, LLM planner, HTTP API for the React UI | [server/README.md](server/README.md) |
 | `web/` | React + TypeScript UI (`app/`) and shared JSONL replay fixtures (`fixtures/`) | [web/AGENTS.md](web/AGENTS.md) |
-| `docs/` | Evaluation, event contract, hardware context, simulators, real-drone test guide and flights | |
+| `docs/` | Architecture, evaluation, event contract, hardware context, simulators, real-drone test guide and flights, third-party notices, Chinese README | |
 
 The React app drives the server live through `server/src/drone_harness/api/bridge.py`,
 which translates the flight session's events into [docs/event-contract.md](docs/event-contract.md)

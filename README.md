@@ -4,11 +4,12 @@
 
 # Drone Harness
 
-English | [繁體中文](README.zh-TW.md)
+English | [繁體中文](docs/README.zh-TW.md)
 
-**Type "find my Coke bottle", and the drone takes off and looks for it.**
+**Say what you want in plain words, and the drone flies it.** An LLM writes the flight plan. The code checks that it is
+safe, then reads the drone's sensors after every step to see if it worked.
 
-An LLM plans the flight, and the code checks every step. For the DJI RoboMaster TT, or the simulator if you have no drone.
+It flies a DJI RoboMaster TT. No drone? Try it in the simulator, a furnished 3D room.
 
 <table>
   <tr>
@@ -35,6 +36,31 @@ Real flights, shown at 2x speed.
   new plan while the drone hovers.
 - **Find things.** It looks around with its camera and can tell your bottle from another one.
 - **Use the LLM you like.** DeepSeek, OpenAI, Google Gemini, OpenRouter, or a local model with Ollama or LM Studio.
+
+## No drone? Use the simulator
+
+The simulated drone flies in a 3D living room and has its own camera. The web page, the plans and the flight limits are the
+same as for the real drone.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>The room</b></p>
+      <img src="docs/images/simulator-room.webp" alt="The simulator's living room: a couch, tables, chairs, two windows and a landing mat, with a red bottle on the left and a blue one at the back" width="100%">
+      <p>The blue bottle is beside the couch, and a red one is on the desk. There are also a backpack, apples and a clock to
+      find.</p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>"Find my blue bottle", "Get closer", "Land"</b></p>
+      <img src="docs/images/simulator-find.webp" alt="The simulated drone sees the red bottle, keeps turning, finds the blue one, flies up to it and lands" width="100%">
+      <p>It sees the red bottle first, says no, and finds the blue one. Then it flies from 2.2 m to 1.1 m away. Shown at 3x
+      speed.</p>
+    </td>
+  </tr>
+</table>
+
+You can test new requests here before a real flight. But a real drone is less exact, and the simulated one flies through
+walls and furniture. The room needs the camera search (see below); without it, the drone flies over an empty grid.
 
 ## Try it
 
@@ -68,7 +94,7 @@ Take off, fly a square with 1 m sides, then land
 uv pip install --python server/.venv/bin/python -e "server[vision]"
 ```
 
-The simulator now shows a furnished 3D room. Type "Find my blue bottle." and, when it is found, "Get closer."
+The simulator now shows the 3D room. Type "Find my blue bottle." and, when it is found, "Get closer."
 
 ## Fly a real drone
 
@@ -122,7 +148,7 @@ commands, and the code reads each one:
 | `4{mf(1);tcw(90)}` | Repeat 4 times |
 | `find(coke bottle)` `near` | Turn until the camera sees it, then fly up to it |
 
-More detail is in [ARCHITECTURE.md](ARCHITECTURE.md).
+More detail is in [docs/architecture.md](docs/architecture.md).
 
 ## How well it works
 
@@ -179,7 +205,8 @@ The server is Python. The web page is React and TypeScript. The tests need no dr
 | [web/app/README.md](web/app/README.md) | The web page |
 | [docs/evaluation.md](docs/evaluation.md) | How to run the simulator tests |
 | [docs/real-drone-tests.md](docs/real-drone-tests.md) | How to test on the real drone |
-| [docs/real-tt-simulator.md](docs/real-tt-simulator.md) | The simulator fitted to real flight logs |
+| [docs/simulator.md](docs/simulator.md) | The simulator and its 3D room |
+| [docs/real-tt-simulator.md](docs/real-tt-simulator.md) | A second simulator, fitted to real flight logs |
 
 Ideas and bug reports are welcome as issues. For a change, open a pull request to `main`, and test it in the simulator first.
 
@@ -195,4 +222,4 @@ This started as a master's project by two students. An AI coding assistant (Clau
 ## License
 
 [MIT](LICENSE). Some files belong to other people and keep their own terms, and the optional camera search installs YOLO26,
-which is AGPL-3.0. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+which is AGPL-3.0. See [docs/third-party-notices.md](docs/third-party-notices.md).

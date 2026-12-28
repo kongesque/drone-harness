@@ -1,11 +1,11 @@
 # Architecture
 
-[README](README.md)
+[README](../README.md)
 
 `FlightSession` owns one active run and its conversation history. It runs a
 planning loop to produce a checked plan, then hands that plan to the executor's
 step loop. A new operator request starts the next run.
-[Session code](server/src/drone_harness/mission.py)
+[Session code](../server/src/drone_harness/mission.py)
 
 ## Planning loop
 
@@ -37,8 +37,8 @@ planning allows four planner calls in total, including calls that lead to a
 clarification question. At most two questions are shown to the operator. The
 final check and approval policy also apply to presets and direct DSL. Real flights
 require approval by default.
-[Planning and approval code](server/src/drone_harness/mission.py) ·
-[DSL compiler and envelope](server/src/drone_harness/flight/dsl.py)
+[Planning and approval code](../server/src/drone_harness/mission.py) ·
+[DSL compiler and envelope](../server/src/drone_harness/flight/dsl.py)
 
 ## Execution loop
 
@@ -76,8 +76,8 @@ horizontal move, the executor still verifies height using fresh telemetry. It ma
 horizontal distance as unverified and the driver estimates position from commanded
 motion, unless mission pads are on and measure the move. Hold, Land, and Emergency can
 interrupt execution or a wait for model or operator input. Hold blocks new runs until released. Land requests a landing,
-and Emergency blocks new runs until restart. [Executor](server/src/drone_harness/flight/executor.py) ·
-[Tello driver](server/src/drone_harness/drone/driver.py)
+and Emergency blocks new runs until restart. [Executor](../server/src/drone_harness/flight/executor.py) ·
+[Tello driver](../server/src/drone_harness/drone/driver.py)
 
 ## Feedback between runs
 
@@ -86,4 +86,4 @@ execution, the session adds the accepted steps and the run outcome to its
 conversation history. On a follow-up request, the planner receives the latest
 12 commands and the current aircraft state. SQLite stores the event log for
 replay and the conversation history for resuming a saved mission.
-[Event contract](docs/event-contract.md)
+[Event contract](event-contract.md)

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Drone Harness is under the [MIT License](LICENSE). That license covers our own work only. The files
+Drone Harness is under the [MIT License](../LICENSE). That license covers our own work only. The files
 below belong to other people and keep their own terms.
 
 ## Included, with an open license
