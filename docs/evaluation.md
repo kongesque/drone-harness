@@ -184,9 +184,19 @@ Three repeats are enough because the models run at temperature 0 and nearly repe
 show how steady a model is, and do not count as new commands: the 95% interval is that of 75 scenarios, not of
 225 flights. `summary.md` also says in how many scenarios each layer did better or worse than without it, with an
 exact sign test. Runs that differ in code version, repeats or limits are marked as not to be compared. The main score needs both the Talk-to-Fly
-requirements and a flown path that follows a reference plan (see
-[scenario suite and grading](../server/README.md#scenario-suite-and-grading)). Empty and unreadable replies are counted
+requirements (totals such as height, path length and turn) and a flown path that follows a reference plan in order, within
+0.3 m and 108° of heading. All lengths are half of Talk-to-Fly's, to fit indoors. Empty and unreadable replies are counted
 apart, so a setup fault does not look like a bad model.
+
+| Model | Correct flights |
+|---|:---:|
+| DeepSeek Flash (cloud) | 99% |
+| Qwen 3.5 9B | 97% |
+| Gemma 4 E4B | 95% |
+| Granite 4.1 8B | 93% |
+| Qwen 3.5 2B | 84% |
+| Gemma 4 E2B | 83% |
+| Qwen 3.5 0.8B | 62% |
 
 **Feedback.** Ten missions × six tests × four repeats = 240 flights for each of three strategies,
 which start from the same correct plan and meet the same faults with the same random seed.
@@ -217,7 +227,7 @@ The harness and the LLM never see the true position or that a fault was injected
 An extra test, outside those counts, pushes the drone 0.4 m sideways with mission pads on. It is
 judged by where the drone ends: the push alone takes it further off the path than the tolerance.
 It can also take the pad out of the camera's view; in the simulator the drone then looks for it (see
-[mission pads](../server/README.md#how-a-request-is-flown)).
+[mission pads](../server/README.md#mission-pads)).
 
 **Blocked path.** Part of the feedback command, and counted apart from the faults above. Something the plan does
 not know of stands on one of its forward moves, somewhere different in each flight and the same for every

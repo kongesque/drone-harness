@@ -9,7 +9,7 @@ Status: draft, schema version 1. The exact field shapes live in [app/src/events/
 - **Session-scoped** events have no `runId`. **Run-scoped** events carry `runId`. Telemetry is run-scoped because the UI shows it with the run it belongs to.
 - A `session.started` event resets the UI's state. It is always the first event.
 - Fixtures and live streams use the same format, so a recorded run replays identically.
-- The flight server (`server/src/drone_harness/api/bridge.py`) serves the stream as Server-Sent Events at `/api/ui/stream`, with ids `<session>:<seq>` so a reconnect resumes, and takes requests at `POST /api/ui/command`. See the [server README](../server/README.md#for-the-react-ui).
+- The flight server (`server/src/drone_harness/api/bridge.py`) serves the stream as Server-Sent Events at `/api/ui/stream`, with ids `<session>:<seq>` so a reconnect resumes, and takes requests at `POST /api/ui/command`.
 
 ## Server to UI events
 
