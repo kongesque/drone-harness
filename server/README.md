@@ -29,16 +29,17 @@ or long prompts are cut short without a warning.
 Read [how to stop it](../README.md#fly-a-real-drone) first. For a planned test, follow
 [real-drone-tests.md](../docs/real-drone-tests.md).
 
-- After `/kill`, restart the server. Ctrl+C in the terminal lands the drone first.
+- After `/kill`, restart the server. Ctrl+C in the terminal tries to land the drone first.
 - If the drone does not answer after a Wi-Fi drop, switch it off and on.
-- If a takeoff gets no reply and the drone is still on the ground after 5 seconds, the command is sent once more. Stay back
-  until the page says that the step failed.
+- If a takeoff gets no reply and the drone is still on the ground after 5 seconds, the command may be sent once
+  more. Stay back until the page says that the step failed.
 - A new plan after a failed step waits up to 2 minutes for your approval, unless **Approve replans** is off.
 - Keep **Show live camera** off when you fly with mission pads. Pad readings sometimes stopped while the video was on.
 
 ## Flight limits
 
-Change these in **Settings, Safety** while the drone is on the ground. The simulator never asks for approval.
+Change these in **Settings, Safety** while the drone is on the ground. The simulator asks for approval only
+with `--approve`.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -69,7 +70,7 @@ Units are metres, degrees and seconds. `/dsl` in the message box flies a plan wi
 | `crc(r)` `crcccw(r)` `circlen(r,n)` | Circle, or a circle with `n` sides |
 | `find(a)` `find(a,b,c)` | Turn until the camera sees `a`, or else `b` or `c` |
 | `near` `near(h)` | Fly up to what `find` found; `h` is how tall it is |
-| `flip(f\|b\|l\|r)` | Flip, if allowed and above 50% battery |
+| `flip(f\|b\|l\|r)` | Flip, if allowed, from 50% battery |
 | `l("text")` | Message to you |
 | `4{mf(1);tcw(90);};` | Repeat 4 times |
 
@@ -84,8 +85,8 @@ Units are metres, degrees and seconds. `/dsl` in the message box flies a plan wi
 | Strategy | What happens |
 |---|---|
 | `llm_replan` (default) | The LLM plans the rest from the sensor readings, at most twice |
-| `rule_based` | The plan stops and the drone hovers |
-| `open_loop` | Nothing is checked (simulator only) |
+| `rule_based` | The plan stops and the drone hovers. In the simulator, a step is first corrected up to three times |
+| `open_loop` | Nothing is checked in flight (simulator only) |
 
 Each run is saved in `runtime/runs/<session>/`.
 
@@ -98,7 +99,7 @@ simulator, the drone also looks for a pad that it has lost.
 
 ## Finding things with the camera
 
-Install it while you have internet. The second line downloads the YOLO model:
+Install it from this folder while you have internet. The second line downloads the YOLO model:
 
 ```bash
 uv pip install --python .venv/bin/python -e ".[vision]"
@@ -106,11 +107,12 @@ uv pip install --python .venv/bin/python -e ".[vision]"
 ```
 
 `find` turns the drone 45° at a time. YOLO26 finds the right kind of thing, and an LLM says which one is yours: DeepSeek, or
-Qwen 3.5 2B in Ollama if DeepSeek does not answer. The 80 kinds of things are in `vision/things.py`.
+Qwen 3.5 2B in Ollama if DeepSeek does not answer. For Qwen, run `ollama pull qwen3.5:2b-q4_K_M`, then open
+**Settings, Models** once. Without either, a search may stop at the wrong one. The 80 kinds of things are in `vision/things.py`.
 
 `near` flies at most 2 m, in short moves, and stops about 1 m from the thing. It judges the distance by how tall the thing
-looks, so say its height if you know it: "Get closer, it is 25 cm tall". It stops if a person is in the way, but **it does not
-see walls or furniture**. Keep the way clear and a finger on Esc.
+looks, so say its height if you know it: "Get closer, it is 25 cm tall". It stops if it sees a person in the way, but
+**it does not see walls or furniture**. Keep the way clear and a finger on Esc.
 
 Check the distance before the first flight, with the motors off and the server stopped. Hold the drone 1 m and then 2 m from
 the thing, and compare with a tape measure:
